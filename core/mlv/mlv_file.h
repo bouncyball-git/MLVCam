@@ -16,7 +16,7 @@
 
 struct iovec;
 
-namespace mlvrec {
+namespace mlvcam {
 
 class FileSink {
 public:
@@ -81,4 +81,4 @@ private:
     std::vector<uint8_t> headers_;
 };
 
-}  // namespace mlvrec
+}  // namespace mlvcam

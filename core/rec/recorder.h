@@ -41,7 +41,7 @@
 #include <thread>
 #include <vector>
 
-namespace mlvrec {
+namespace mlvcam {
 
 struct RecorderConfig {
     RecordingInfo info;  // the frames as stored (their size, bits, LJ92 or not...)
@@ -177,4 +177,4 @@ private:
     std::string errorText_;  // (under mutex_)
 };
 
-}  // namespace mlvrec
+}  // namespace mlvcam

@@ -1,9 +1,9 @@
-# mlvrec's MLV files: phone metadata
+# MLVCam's MLV files: phone metadata
 
-mlvrec writes MLV v2.0 files: Magic Lantern's blocks, byte for byte (`core/mlv/mlv_blocks.h`),
+MLVCam writes MLV v2.0 files: Magic Lantern's blocks, byte for byte (`core/mlv/mlv_blocks.h`),
 `"v2.0"` in MLVI. A phone's raw frames need more than MLV v2.0 holds: two colour matrices, the
 forward matrices, and for each frame its white balance, its black and white levels, its noise
-profile and its lens shading map. mlvrec stores those in two records, **PCAM** (the camera, once)
+profile and its lens shading map. MLVCam stores those in two records, **PCAM** (the camera, once)
 and **PFRM** (a frame), defined here.
 
 ## Where the records go
@@ -61,7 +61,7 @@ Once, in the first file, after the standard headers.
 | u32 | storedCfa | the recorded frames' CFA (RAWI says the same) |
 | i32[4] | activeArray | the sensor's active array: left, top, right, bottom, pixels |
 | i32[4] | recordedArea | the area of the active array the frames show, the same way, in the active array's pixels (a smaller RAW16 output of the sensor's is taken as the active array's centre at the integer scale that fits) |
-| u8 | binX | pixels of the active array in one recorded pixel, across: the sensor mode's scale times mlvrec's binning (1, 2, 4) |
+| u8 | binX | pixels of the active array in one recorded pixel, across: the sensor mode's scale times MLVCam's binning (1, 2, 4) |
 | u8 | binY | down |
 | u16 | sensorOrientation | degrees (SENSOR_ORIENTATION) |
 | u8 | lensFacing | 0 back, 1 front, 2 external |
@@ -73,7 +73,7 @@ Once, in the first file, after the standard headers.
 | string | manufacturer | "Google" |
 | string | model | "Pixel 9 Pro XL" |
 | string | cameraId | the camera Android recorded with: the physical camera's ID if known, else the logical one |
-| string | software | what wrote the file: "mlvrec 0.1.0" |
+| string | software | what wrote the file: "MLVCam 0.1.0" |
 
 ## PFRM, version 1: a frame
 
@@ -91,7 +91,7 @@ Before each VIDF, in the same file, with that frame's number.
 | f32 | focalLength | mm (a zooming camera's) |
 | f32 | aperture | f-number |
 | srational[3] | asShotNeutral | SENSOR_NEUTRAL_COLOR_POINT |
-| f32[4] | black | SENSOR_DYNAMIC_BLACK_LEVEL, per CFA position of the **stored** frame, row by row, of the stored values (binned by mlvrec: four times the sensor's) |
+| f32[4] | black | SENSOR_DYNAMIC_BLACK_LEVEL, per CFA position of the **stored** frame, row by row, of the stored values (binned by mlvcam: four times the sensor's) |
 | f32 | white | SENSOR_DYNAMIC_WHITE_LEVEL, of the stored values (binned: four times) |
 | u16 | orientation | the device's rotation when the frame was captured, degrees |
 | u16 | 0 | |
@@ -110,15 +110,15 @@ Before each VIDF, in the same file, with that frame's number.
   (Magic Lantern's "1/canon_gain": the inverse of dcraw's multipliers; mlv_dump writes them as
   AsShotNeutral).
 - RAWC: `sensor_res` the active array, `binning_x/y` as PCAM's, the offsets where `recordedArea` starts.
-- MLV-App ignores `cfa_pattern` and takes every frame as RGGB. mlvrec starts a non-RGGB sensor's
+- MLV-App ignores `cfa_pattern` and takes every frame as RGGB. MLVCam starts a non-RGGB sensor's
   frames one row and/or column in, so they are RGGB (`storedCfa`), and PCAM's `recordedArea` says
   where they are.
 
 ## Recording modes
 
-mlvrec records a RAW16 output of the camera (the full sensor, or a smaller mode of its own: a
+MLVCam records a RAW16 output of the camera (the full sensor, or a smaller mode of its own: a
 crop, a binned readout), cropped (a centred window starting on an R) and optionally binned 2x2 by
-mlvrec: each stored value the sum of the four values of its colour in a 4x4 block, so a 10-bit
+mlvcam: each stored value the sum of the four values of its colour in a 4x4 block, so a 10-bit
 sensor's binned frames are 12-bit, nothing rounded off. RAWI, PFRM and PCAM describe the stored
 values and where they come from.
 

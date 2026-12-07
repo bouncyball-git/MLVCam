@@ -11,7 +11,7 @@
 #include <random>
 #include <vector>
 
-namespace mlvrec {
+namespace mlvcam {
 
 struct BayerSynth {
     int width = 4000, height = 3000;
@@ -48,4 +48,4 @@ inline std::vector<uint16_t> makeBayer(const BayerSynth& p, int frame = 0) {
     return v;
 }
 
-}  // namespace mlvrec
+}  // namespace mlvcam

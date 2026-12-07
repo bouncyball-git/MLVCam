@@ -10,7 +10,7 @@
 #include <sys/uio.h>
 #include <unistd.h>
 
-namespace mlvrec {
+namespace mlvcam {
 namespace {
 
 std::string Errno(const std::string& what, const std::string& path) {
@@ -248,4 +248,4 @@ bool FileSink::close(uint32_t fileFlags, std::string* error) {
     return ok;
 }
 
-}  // namespace mlvrec
+}  // namespace mlvcam

@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-using namespace mlvrec;
+using namespace mlvcam;
 
 static int failures = 0;
 #define CHECK(cond)                                                              \
@@ -89,7 +89,7 @@ void Check(const std::string& dir, int bits, uint32_t cfa, bool lossless, size_t
             buf[size_t(y) * stride + x] = uint16_t(std::clamp(v, 0, (1 << bits) - 1));
         }
     PhoneCamera cam = synthCamera();
-    cam.software = "mlvrec test";
+    cam.software = "MLVCam test";
     PhoneFrame fr = synthFrameMeta(3, true);
     fr.white = float((1 << bits) - 1);
     dng::Still s;

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace mlvrec {
+namespace mlvcam {
 
 FrameEncoder::FrameEncoder(const Writer& writer, bool reuseTable)
     : writer_(writer),
@@ -37,4 +37,4 @@ size_t FrameEncoder::encode(const lj92::Image& im, uint8_t* out, size_t capacity
     return bytes;
 }
 
-}  // namespace mlvrec
+}  // namespace mlvcam

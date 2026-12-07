@@ -1,4 +1,4 @@
-// mlvrec's phone metadata records, PCAM (the camera) and PFRM (a frame): doc/MLV-PHONE.md.
+// MLVCam's phone metadata records, PCAM (the camera) and PFRM (a frame): doc/MLV-PHONE.md.
 // Encoded as DEBG blocks (every MLV reader skips them) or as blocks of their own.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace mlvrec {
+namespace mlvcam {
 
 constexpr uint32_t kDebgTypePhone = 0x4E4F4850u;  // "PHON" read as a little-endian u32
 constexpr uint16_t kPcamVersion = 1;
@@ -86,4 +86,4 @@ bool recordInBlock(const uint8_t* block, size_t blockSize, RecordView* out);
 bool decodeBody(const uint8_t* body, size_t size, PhoneCamera* out);
 bool decodeBody(const uint8_t* body, size_t size, PhoneFrame* out);
 
-}  // namespace mlvrec
+}  // namespace mlvcam

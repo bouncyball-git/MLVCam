@@ -3,7 +3,7 @@
 // rates, ISO range; the codecs, ISOs and shutter speeds offered.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
-package org.mlvrec.app
+package org.mlvcam.app
 
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics

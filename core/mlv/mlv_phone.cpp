@@ -5,7 +5,7 @@
 
 #include <cstring>
 
-namespace mlvrec {
+namespace mlvcam {
 namespace {
 
 struct Out {
@@ -264,4 +264,4 @@ bool decodeBody(const uint8_t* body, size_t size, PhoneFrame* f) {
     return in.ok;
 }
 
-}  // namespace mlvrec
+}  // namespace mlvcam

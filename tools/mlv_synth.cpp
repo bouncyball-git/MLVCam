@@ -18,14 +18,14 @@ int main(int argc, char** argv) {
                      argv[0]);
         return 2;
     }
-    mlvrec::SynthOptions o;
+    mlvcam::SynthOptions o;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         const bool more = i + 1 < argc;
         if (a == "--frames" && more) o.frames = std::atoi(argv[++i]);
         else if (a == "--size" && more) std::sscanf(argv[++i], "%dx%d", &o.width, &o.height);
         else if (a == "--bpp" && more) o.bitsPerPixel = std::atoi(argv[++i]);
-        else if (a == "--native") o.metaForm = mlvrec::MetaForm::Native;
+        else if (a == "--native") o.metaForm = mlvcam::MetaForm::Native;
         else if (a == "--split" && more) o.splitBytes = std::strtoull(argv[++i], nullptr, 0);
         else if (a == "--no-audio") o.audio = false;
         else if (a == "--direct") o.direct = true;
@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
     }
     std::string error;
     double seconds = 0;
-    if (!mlvrec::writeSynthetic(argv[1], o, &error, &seconds)) {
+    if (!mlvcam::writeSynthetic(argv[1], o, &error, &seconds)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }

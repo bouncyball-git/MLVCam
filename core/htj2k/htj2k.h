@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace mlvrec::htj2k {
+namespace mlvcam::htj2k {
 
 bool available();   // built with OpenJPH
 
@@ -56,4 +56,4 @@ private:
 // raw values)
 bool decode(const uint8_t* data, size_t size, int width, int height, std::vector<uint16_t>& codes, std::string* error = nullptr);
 
-}  // namespace mlvrec::htj2k
+}  // namespace mlvcam::htj2k

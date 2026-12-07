@@ -18,7 +18,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace mlvrec::lj92 {
+namespace mlvcam::lj92 {
 
 enum class Layout { MlvApp, Camera };
 
@@ -72,4 +72,4 @@ private:
     Table table_;
 };
 
-}  // namespace mlvrec::lj92
+}  // namespace mlvcam::lj92

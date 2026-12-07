@@ -14,7 +14,7 @@
 
 #include <vector>
 
-namespace mlvrec {
+namespace mlvcam {
 
 class FrameEncoder {
 public:
@@ -33,4 +33,4 @@ private:
     std::vector<uint16_t> gather_;  // (a strided image whose rows don't end on a packed word)
 };
 
-}  // namespace mlvrec
+}  // namespace mlvcam

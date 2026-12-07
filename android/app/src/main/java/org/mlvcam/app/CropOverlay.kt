@@ -1,6 +1,6 @@
 // The recorded part of the frame, drawn over the preview: the rest dimmed, a frame around it.
 // SPDX-License-Identifier: GPL-2.0-or-later
-package org.mlvrec.app
+package org.mlvcam.app
 
 import android.content.Context
 import android.graphics.Canvas

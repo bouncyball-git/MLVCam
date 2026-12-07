@@ -18,7 +18,7 @@ command -v adb >/dev/null && [ "$(adb get-state 2>/dev/null)" = device ] || {
     echo "built in build-android/ (no phone connected to run them on)"
     exit 0
 }
-D=/data/local/tmp/mlvrec
+D=/data/local/tmp/MLVCam
 adb shell "mkdir -p $D"
 adb push build-android/lj92bench build-android/test_lj92 build-android/test_mlv build-android/test_dng build-android/test_recorder $D/ >/dev/null
 echo "== $(adb shell getprop ro.product.manufacturer) $(adb shell getprop ro.product.model)," \

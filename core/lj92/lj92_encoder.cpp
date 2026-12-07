@@ -3,7 +3,7 @@
 
 #include <cstring>
 
-namespace mlvrec::lj92 {
+namespace mlvcam::lj92 {
 namespace {
 
 constexpr int kRange = 2048;  // the lookup table: differences -2048 .. 2047
@@ -333,4 +333,4 @@ size_t Encoder::encode(const Image& im, uint8_t* out, size_t capacity) {
     return w;
 }
 
-}  // namespace mlvrec::lj92
+}  // namespace mlvcam::lj92

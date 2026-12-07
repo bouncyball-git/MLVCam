@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace mlvrec::play {
+namespace mlvcam::play {
 
 // How a frame is turned into a picture: from the recording's camera and the frame's metadata
 struct Look {
@@ -33,4 +33,4 @@ void pictureSize(const Look& look, int width, int height, int* outWidth, int* ou
 // `raw`: width x height values (RGGB); `out`: RGBA8888 (R in the lowest byte), `outStride` pixels a row
 void renderHalf(const uint16_t* raw, int width, int height, const Look& look, uint32_t* out, int outStride);
 
-}  // namespace mlvrec::play
+}  // namespace mlvcam::play

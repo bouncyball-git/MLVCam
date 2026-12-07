@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace mlvrec::dng {
+namespace mlvcam::dng {
 
 struct Still {
     const uint16_t* data = nullptr;   // top-left value
@@ -37,4 +37,4 @@ bool writeStill(const std::string& path, const Still& still, std::string* error,
 // EXIF / TIFF Orientation for a picture to be turned clockwise by `degrees` (0, 90, 180, 270)
 int tiffOrientation(int degrees);
 
-}  // namespace mlvrec::dng
+}  // namespace mlvcam::dng

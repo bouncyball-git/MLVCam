@@ -16,7 +16,7 @@
 #include <deque>
 #include <vector>
 
-namespace mlvrec {
+namespace mlvcam {
 
 class SoundAligner {
 public:
@@ -62,4 +62,4 @@ private:
     int corrections_ = 0;
 };
 
-}  // namespace mlvrec
+}  // namespace mlvcam

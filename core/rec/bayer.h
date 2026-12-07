@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace mlvrec {
+namespace mlvcam {
 
 // `width` x `height` values from `in` (`inStride` values a row) to `out` (`width` a row), each
 // at most `top`.
@@ -20,4 +20,4 @@ void copyClipped(const uint16_t* in, size_t inStride, int width, int height, uin
 // `top`. `width` and `height` even.
 void binBayer2x2(const uint16_t* in, size_t inStride, int width, int height, uint16_t top, uint16_t* out);
 
-}  // namespace mlvrec
+}  // namespace mlvcam

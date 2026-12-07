@@ -6,11 +6,11 @@
  * raw_info.buffer, a pointer on the camera, is a uint32_t here, so the struct has the camera's
  * size on arm64 and x86-64 too.
  *
- * Copyright (C) 2013 Magic Lantern Team, (C) 2026 the mlvrec authors.
+ * Copyright (C) 2013 Magic Lantern Team, (C) 2026 the MLVCam authors.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-#ifndef MLVREC_MLV_BLOCKS_H
-#define MLVREC_MLV_BLOCKS_H
+#ifndef MLVCAM_MLV_BLOCKS_H
+#define MLVCAM_MLV_BLOCKS_H
 
 #include <stdint.h>
 
@@ -220,7 +220,7 @@ typedef struct {
     uint8_t blockType[4]; /* DEBG */
     uint32_t blockSize;
     uint64_t timestamp;
-    uint32_t type;   /* 0: text log; MLVREC_DEBG_TYPE_PHONE: mlvrec's metadata */
+    uint32_t type;   /* 0: text log; MLVCAM_DEBG_TYPE_PHONE: MLVCam's metadata */
     uint32_t length; /* bytes of data that follow (the block is padded after them) */
 } mlv_debg_hdr_t;
 

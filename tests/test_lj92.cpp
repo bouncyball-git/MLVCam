@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-using namespace mlvrec;
+using namespace mlvcam;
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -40,11 +40,11 @@ static bool Decode(const uint8_t* data, size_t size, int w, int h, bool fast, st
     return ok;
 }
 
-static const char* Name(mlvrec::lj92::Layout l) { return l == mlvrec::lj92::Layout::Camera ? "camera" : "mlvapp"; }
+static const char* Name(mlvcam::lj92::Layout l) { return l == mlvcam::lj92::Layout::Camera ? "camera" : "mlvapp"; }
 
 // Encodes, checks the guard bytes and both decoders; returns the stream's size (0: failed)
-static size_t RoundTrip(mlvrec::lj92::Encoder& enc, const mlvrec::lj92::Image& im, const std::string& what) {
-    const size_t cap = mlvrec::lj92::Encoder::worstCase(size_t(im.width) * im.height);
+static size_t RoundTrip(mlvcam::lj92::Encoder& enc, const mlvcam::lj92::Image& im, const std::string& what) {
+    const size_t cap = mlvcam::lj92::Encoder::worstCase(size_t(im.width) * im.height);
     std::vector<uint8_t> buf(cap + 64, 0xA5);
     const size_t n = enc.encode(im, buf.data(), cap);
     if (!n) {
@@ -79,18 +79,18 @@ static size_t RoundTrip(mlvrec::lj92::Encoder& enc, const mlvrec::lj92::Image& i
 
 int main() {
     std::mt19937 rng(7);
-    const mlvrec::lj92::Layout layouts[] = {mlvrec::lj92::Layout::MlvApp, mlvrec::lj92::Layout::Camera};
+    const mlvcam::lj92::Layout layouts[] = {mlvcam::lj92::Layout::MlvApp, mlvcam::lj92::Layout::Camera};
 
-    for (mlvrec::lj92::Layout layout : layouts) {
+    for (mlvcam::lj92::Layout layout : layouts) {
         for (bool reuse : {false, true}) {
-            mlvrec::lj92::Encoder::Options opt;
+            mlvcam::lj92::Encoder::Options opt;
             opt.layout = layout;
             opt.reuseTable = reuse;
             const std::string tag = std::string(Name(layout)) + (reuse ? " 1-pass" : " 2-pass");
 
             // noise at every depth, odd-ish sizes
             for (int bits : {10, 12, 14, 16}) {
-                mlvrec::lj92::Encoder enc(opt);
+                mlvcam::lj92::Encoder enc(opt);
                 for (int f = 0; f < 3; ++f) {  // (1-pass: the 2nd and 3rd frames use the 1st's table)
                     const int w = 66, h = 34;
                     std::vector<uint16_t> v(size_t(w) * h);
@@ -100,7 +100,7 @@ int main() {
             }
             // flat (one category), then extremes: differences past the table and the 16-bit wrap
             {
-                mlvrec::lj92::Encoder enc(opt);
+                mlvcam::lj92::Encoder enc(opt);
                 std::vector<uint16_t> v(64 * 16, 512);
                 RoundTrip(enc, {v.data(), 64, 16, 64, 10}, tag + " flat");
                 for (size_t i = 0; i < v.size(); ++i) v[i] = (i / 3) & 1 ? 65535 : 0;
@@ -109,7 +109,7 @@ int main() {
             }
             // a crop out of a wider buffer, from an odd row (as an RGGB start on a GRBG sensor)
             {
-                mlvrec::lj92::Encoder enc(opt);
+                mlvcam::lj92::Encoder enc(opt);
                 const int bw = 100, bh = 50;
                 std::vector<uint16_t> big(size_t(bw) * bh);
                 for (auto& x : big) x = uint16_t(rng() & 1023);
@@ -117,7 +117,7 @@ int main() {
             }
             // photo-like, a few frames (10 bits: the encoder's groups of four; 12 and 14: its pairs)
             for (int bits : {10, 12, 14}) {
-                mlvrec::lj92::Encoder enc(opt);
+                mlvcam::lj92::Encoder enc(opt);
                 BayerSynth p;
                 p.width = 640;
                 p.height = 480;
@@ -136,7 +136,7 @@ int main() {
 
     // A buffer too small: 0, and nothing past it
     {
-        mlvrec::lj92::Encoder enc;
+        mlvcam::lj92::Encoder enc;
         std::vector<uint16_t> v(64 * 64);
         for (auto& x : v) x = uint16_t(rng() & 1023);
         for (size_t cap : {size_t(0), size_t(100), size_t(300), size_t(4000)}) {
@@ -149,7 +149,7 @@ int main() {
     }
     // Invalid images
     {
-        mlvrec::lj92::Encoder enc;
+        mlvcam::lj92::Encoder enc;
         std::vector<uint16_t> v(16, 0);
         std::vector<uint8_t> buf(4096);
         CHECK(enc.encode({v.data(), 3, 4, 3, 10}, buf.data(), buf.size()) == 0);   // odd width
@@ -164,8 +164,8 @@ int main() {
         p.width = 640;
         p.height = 480;
         auto v = makeBayer(p);
-        mlvrec::lj92::Encoder enc;
-        std::vector<uint8_t> buf(mlvrec::lj92::Encoder::worstCase(v.size()));
+        mlvcam::lj92::Encoder enc;
+        std::vector<uint8_t> buf(mlvcam::lj92::Encoder::worstCase(v.size()));
         const size_t ours = enc.encode({v.data(), p.width, p.height, size_t(p.width), 10}, buf.data(), buf.size());
         uint8_t* theirs = nullptr;
         int theirsLen = 0;

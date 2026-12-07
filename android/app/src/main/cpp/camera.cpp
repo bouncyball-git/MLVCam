@@ -14,10 +14,10 @@
 #include <ctime>
 #include <unistd.h>
 
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "mlvrec", __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "mlvrec", __VA_ARGS__)
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MLVCam", __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "MLVCam", __VA_ARGS__)
 
-namespace mlvrec::app {
+namespace mlvcam::app {
 namespace {
 
 constexpr int kRawImages = 4;        // the image reader's buffers
@@ -163,7 +163,7 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
     p.manufacturer = make_;
     p.model = model_;
     p.cameraId = physicalId_.empty() ? id_ : id_ + "/" + physicalId_;
-    p.software = "mlvrec 0.1.0";
+    p.software = "MLVCam 0.1.0";
 
     // the frame rate: the one asked for, if RAW16 at full size is that fast; an AE range ending there
     int64_t minDuration = 0;
@@ -426,7 +426,7 @@ PhoneFrame Camera::FrameOf(const ACameraMetadata* r, const ACameraMetadata* fall
     PhoneFrame f;
     ACameraMetadata_const_entry e;
     auto Entry = [&](const ACameraMetadata* m, uint32_t tag, ACameraMetadata_const_entry* out) {
-        return ::mlvrec::app::Entry(m, tag, out) || ::mlvrec::app::Entry(fallback, tag, out);
+        return ::mlvcam::app::Entry(m, tag, out) || ::mlvcam::app::Entry(fallback, tag, out);
     };
     if (Entry(r, ACAMERA_SENSOR_TIMESTAMP, &e)) f.sensorTimestamp = e.data.i64[0];
     if (Entry(r, ACAMERA_SENSOR_EXPOSURE_TIME, &e)) f.exposureTime = e.data.i64[0];
@@ -834,4 +834,4 @@ Status Camera::status() {
     return s;
 }
 
-}  // namespace mlvrec::app
+}  // namespace mlvcam::app

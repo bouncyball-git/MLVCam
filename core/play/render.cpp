@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace mlvrec::play {
+namespace mlvcam::play {
 namespace {
 
 
@@ -194,4 +194,4 @@ void renderHalf(const uint16_t* raw, int width, int height, const Look& l, uint3
     }
 }
 
-}  // namespace mlvrec::play
+}  // namespace mlvcam::play

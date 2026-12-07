@@ -2,7 +2,7 @@
 // Player) or shows a still (Android's DNG decoder): play / pause, a frame back or on, seek.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
-package org.mlvrec.app
+package org.mlvcam.app
 
 import android.app.Activity
 import android.graphics.ImageDecoder

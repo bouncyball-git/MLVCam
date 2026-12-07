@@ -12,7 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace mlvrec {
+namespace mlvcam {
 namespace {
 
 // The blocks MLV-App's parser knows (src/mlv/video_mlv.c); anything else sends it searching
@@ -269,4 +269,4 @@ bool Reader::readFrame(size_t index, std::vector<uint16_t>& out, std::string* er
     return true;
 }
 
-}  // namespace mlvrec
+}  // namespace mlvcam

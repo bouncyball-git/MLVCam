@@ -1,7 +1,7 @@
 // Reads an MLV recording (NAME.MLV and its NAME.M00...) strictly: anything MLV-App or MLVRaw Lab
 // would take as damage is an error (a block type they don't know, a block past a file's end,
-// counts that don't match), so files mlvrec writes can be checked. Also gives its frames, sound and
-// mlvrec's phone metadata.
+// counts that don't match), so files MLVCam writes can be checked. Also gives its frames, sound and
+// MLVCam's phone metadata.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace mlvrec {
+namespace mlvcam {
 
 class Reader {
 public:
@@ -31,7 +31,7 @@ public:
     };
 
     ~Reader();
-    // `mlvAppStrict`: blocks MLV-App doesn't know are errors; else mlvrec's own (PCAM, PFRM) are read
+    // `mlvAppStrict`: blocks MLV-App doesn't know are errors; else MLVCam's own (PCAM, PFRM) are read
     bool open(const std::string& mlvPath, std::string* error, bool mlvAppStrict = true);
 
     const mlv_file_hdr_t& mlvi() const { return mlvi_; }
@@ -84,4 +84,4 @@ private:
     std::vector<BlockCount> counts_;
 };
 
-}  // namespace mlvrec
+}  // namespace mlvcam

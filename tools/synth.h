@@ -11,7 +11,7 @@
 
 #include <string>
 
-namespace mlvrec {
+namespace mlvcam {
 
 struct SynthOptions {
     int width = 1920, height = 1080, bitsPerPixel = 10;
@@ -34,4 +34,4 @@ RecordingInfo synthInfo(const SynthOptions& o);
 
 bool writeSynthetic(const std::string& path, const SynthOptions& o, std::string* error, double* seconds = nullptr);
 
-}  // namespace mlvrec
+}  // namespace mlvcam

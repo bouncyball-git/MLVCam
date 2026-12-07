@@ -1,12 +1,12 @@
-// The native camera and recorder (libmlvrec_jni: src/main/cpp/jni.cpp).
+// The native camera and recorder (libmlvcam_jni: src/main/cpp/jni.cpp).
 // SPDX-License-Identifier: GPL-2.0-or-later
-package org.mlvrec.app
+package org.mlvcam.app
 
 import android.view.Surface
 
 object Native {
     init {
-        System.loadLibrary("mlvrec_jni")
+        System.loadLibrary("mlvcam_jni")
     }
 
     // physicalId: one of the camera's lenses (its streams from it alone), "": the camera as listed

@@ -1,10 +1,10 @@
-// mlvrec's one screen: the preview, record (MLV) and still (DNG) buttons, the recording's mode
+// MLVCam's one screen: the preview, record (MLV) and still (DNG) buttons, the recording's mode
 // (the camera, the recorded frame, its frame rate, exposure, the codec) and its figures. The
 // camera itself is native (Native.kt); every native call that can take a while (opening the
 // camera) runs on one worker thread, in order; a recording's stop on a thread of its own.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
-package org.mlvrec.app
+package org.mlvcam.app
 
 import android.Manifest
 import android.app.Activity
@@ -107,7 +107,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.main)
-        prefs = getSharedPreferences("mlvrec", Context.MODE_PRIVATE)
+        prefs = getSharedPreferences("mlvcam", Context.MODE_PRIVATE)
         preview = findViewById(R.id.preview)
         previewFrame = findViewById(R.id.previewFrame)
         overlay = findViewById(R.id.overlay)
@@ -281,7 +281,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             return
         }
         if (results.isNotEmpty() && results[0] == PackageManager.PERMISSION_GRANTED) openIfReady()
-        else statusText.text = "mlvrec needs the camera."
+        else statusText.text = "MLVCam needs the camera."
     }
 
     // The microphone as the box says (asked for the first time it's on)
@@ -474,9 +474,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     // --- recording and stills ---
 
-    // DCIM/mlvrec on the destination (shared: the gallery, a computer over USB)
+    // DCIM/MLVCam on the destination (shared: the gallery, a computer over USB)
     private fun outputDir(d: Destination = dest): File {
-        val dir = File(d.root, "DCIM/mlvrec")
+        val dir = File(d.root, "DCIM/MLVCam")
         if (d.drive == null) dir.mkdirs()
         return dir
     }
@@ -490,7 +490,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         askedDrive = true
         AlertDialog.Builder(this)
             .setTitle("USB drive")
-            .setMessage("To record to the USB drive, choose it (its top folder: the files go in DCIM/mlvrec on it) on the next screen and allow access.")
+            .setMessage("To record to the USB drive, choose it (its top folder: the files go in DCIM/MLVCam on it) on the next screen and allow access.")
             .setPositiveButton("Choose") { _, _ ->
                 @Suppress("DEPRECATION")
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
@@ -619,7 +619,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             askedStorage = true
             AlertDialog.Builder(this)
                 .setTitle("Storage")
-                .setMessage("mlvrec records to DCIM/mlvrec. Android lets an app write MLV files there only with \"All files access\": allow it on the next screen.")
+                .setMessage("MLVCam records to DCIM/MLVCam. Android lets an app write MLV files there only with \"All files access\": allow it on the next screen.")
                 .setPositiveButton("Open settings") { _, _ ->
                     startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
                 }
@@ -692,7 +692,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 val where = recordDest ?: dest
                 ui.post {
                     if (path.isNotEmpty() && where.drive == null) scan(path)
-                    toast(if (ok) "Saved in ${where.label}: DCIM/mlvrec" else "Recording failed: $e")
+                    toast(if (ok) "Saved in ${where.label}: DCIM/MLVCam" else "Recording failed: $e")
                     if (!recording) chooseDestination()
                 }
             }.start()
@@ -800,7 +800,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     companion object {
-        const val TAG = "mlvrec"
+        const val TAG = "MLVCam"
         const val REQUEST_DRIVE = 3
     }
 }

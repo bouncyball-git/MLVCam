@@ -24,7 +24,7 @@
 #include <thread>
 #include <vector>
 
-using namespace mlvrec;
+using namespace mlvcam;
 using Clock = std::chrono::steady_clock;
 
 static double Since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
@@ -169,22 +169,22 @@ int main(int argc, char** argv) {
     std::printf("%-16s %9s %10s %9s | %9s %8s\n", "LJ92", "ms/frame", "MP/s", "bits/px", "fps", "x");
     struct Mode {
         const char* name;
-        mlvrec::lj92::Layout layout;
+        mlvcam::lj92::Layout layout;
         bool reuse;
-    } modes[] = {{"mlvapp 2-pass", mlvrec::lj92::Layout::MlvApp, false},
-                 {"mlvapp 1-pass", mlvrec::lj92::Layout::MlvApp, true},
-                 {"camera 2-pass", mlvrec::lj92::Layout::Camera, false},
-                 {"camera 1-pass", mlvrec::lj92::Layout::Camera, true}};
-    const size_t cap = mlvrec::lj92::Encoder::worstCase(pixels);
+    } modes[] = {{"mlvapp 2-pass", mlvcam::lj92::Layout::MlvApp, false},
+                 {"mlvapp 1-pass", mlvcam::lj92::Layout::MlvApp, true},
+                 {"camera 2-pass", mlvcam::lj92::Layout::Camera, false},
+                 {"camera 1-pass", mlvcam::lj92::Layout::Camera, true}};
+    const size_t cap = mlvcam::lj92::Encoder::worstCase(pixels);
     for (const Mode& m : modes) {
-        mlvrec::lj92::Encoder::Options opt{m.layout, m.reuse};
+        mlvcam::lj92::Encoder::Options opt{m.layout, m.reuse};
         // one thread
-        mlvrec::lj92::Encoder enc(opt);
+        mlvcam::lj92::Encoder enc(opt);
         std::vector<uint8_t> out(cap);
         size_t bytes = 0;
         int n = 0;
         auto image = [&](int k) {
-            return mlvrec::lj92::Image{input[k % input.size()].data(), p.width, p.height, size_t(p.width), p.bits};
+            return mlvcam::lj92::Image{input[k % input.size()].data(), p.width, p.height, size_t(p.width), p.bits};
         };
         const size_t first = enc.encode(image(0), out.data(), cap);  // (1-pass: the table's frame)
         if (!first || !Verify(out.data(), first, input[0])) {
@@ -205,7 +205,7 @@ int main(int argc, char** argv) {
         const auto t2 = Clock::now();
         for (int k = 0; k < threads; ++k) {
             pool.emplace_back([&, k] {
-                mlvrec::lj92::Encoder e(opt);
+                mlvcam::lj92::Encoder e(opt);
                 std::vector<uint8_t> o(cap);
                 for (int f = k; !stop.load(std::memory_order_relaxed); f += threads) {
                     e.encode(image(f), o.data(), cap);

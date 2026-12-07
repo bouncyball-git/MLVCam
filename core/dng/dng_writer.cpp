@@ -10,7 +10,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-namespace mlvrec::dng {
+namespace mlvcam::dng {
 namespace {
 
 enum Type : uint16_t { kByte = 1, kAscii = 2, kShort = 3, kLong = 4, kRational = 5, kUndefined = 7, kSRational = 10, kDouble = 12 };
@@ -252,7 +252,7 @@ bool encodeStill(const Still& s, std::vector<uint8_t>& out, std::string* error) 
     ifd0.Long(278, uint32_t(s.height));                   // RowsPerStrip
     ifd0.Long(279, uint32_t(image.size()));               // StripByteCounts
     ifd0.Short(284, 1);                                   // PlanarConfiguration
-    ifd0.Ascii(305, c.software.empty() ? "mlvrec" : c.software);
+    ifd0.Ascii(305, c.software.empty() ? "MLVCam" : c.software);
     ifd0.Ascii(306, when);
     ifd0.Shorts(33421, {2, 2});                           // CFARepeatPatternDim
     ifd0.Bytes(33422, cfa, 4);                            // CFAPattern
@@ -390,4 +390,4 @@ bool writeStill(const std::string& path, const Still& still, std::string* error,
     return true;
 }
 
-}  // namespace mlvrec::dng
+}  // namespace mlvcam::dng

@@ -9,9 +9,9 @@
 #include <cstring>
 #include <ctime>
 
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "mlvrec", __VA_ARGS__)
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MLVCam", __VA_ARGS__)
 
-namespace mlvrec::app {
+namespace mlvcam::app {
 namespace {
 
 int64_t Now() {
@@ -217,4 +217,4 @@ Player::Status Player::status() {
     return s;
 }
 
-}  // namespace mlvrec::app
+}  // namespace mlvcam::app

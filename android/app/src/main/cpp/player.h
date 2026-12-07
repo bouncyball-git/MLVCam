@@ -19,7 +19,7 @@
 #include <thread>
 #include <vector>
 
-namespace mlvrec::app {
+namespace mlvcam::app {
 
 class Player {
 public:
@@ -67,7 +67,6 @@ private:
     int target_ = 0;    // the frame to show next
     int shown_ = -1;
     int ahead_ = 8;     // frames decoded ahead of target_
-    uint64_t generation_ = 0;   // (a seek: pictures being made for the old place are dropped)
     std::map<int, std::shared_ptr<Picture>> ready_;
     std::set<int> making_;
     std::shared_ptr<Picture> last_;
@@ -78,4 +77,4 @@ private:
     double decodeMs_ = 0;
 };
 
-}  // namespace mlvrec::app
+}  // namespace mlvcam::app

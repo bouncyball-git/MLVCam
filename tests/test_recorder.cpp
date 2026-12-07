@@ -20,7 +20,7 @@
 #include <string>
 #include <thread>
 
-using namespace mlvrec;
+using namespace mlvcam;
 
 static int failures = 0;
 #define CHECK(cond)                                                              \

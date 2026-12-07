@@ -10,7 +10,7 @@
 #include <cstring>
 #include <sys/uio.h>
 
-namespace mlvrec {
+namespace mlvcam {
 namespace {
 
 int64_t SteadyNs() {
@@ -482,4 +482,4 @@ RecorderStats Recorder::stats() const {
     return s;
 }
 
-}  // namespace mlvrec
+}  // namespace mlvcam

@@ -7,7 +7,7 @@
 #include <ctime>
 #include <random>
 
-namespace mlvrec {
+namespace mlvcam {
 namespace {
 
 template <typename T>
@@ -420,4 +420,4 @@ void unpackBits(const uint8_t* packed, size_t count, int bpp, uint16_t* out) {
     }
 }
 
-}  // namespace mlvrec
+}  // namespace mlvcam

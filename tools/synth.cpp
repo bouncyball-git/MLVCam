@@ -9,7 +9,7 @@
 #include <sys/uio.h>
 #include <vector>
 
-namespace mlvrec {
+namespace mlvcam {
 namespace {
 
 constexpr int kMapW = 17, kMapH = 13;
@@ -88,7 +88,7 @@ PhoneCamera synthCamera() {
     c.manufacturer = "Synthetic";
     c.model = "Test Phone";
     c.cameraId = "0";
-    c.software = "mlvrec synth";
+    c.software = "MLVCam synth";
     return c;
 }
 
@@ -115,7 +115,7 @@ RecordingInfo synthInfo(const SynthOptions& o) {
     r.shutterUs = 10000;
     r.audioChannels = o.audio ? kAudioChannels : 0;
     r.audioRate = kAudioRate;
-    r.software = "mlvrec synth";
+    r.software = "MLVCam synth";
     r.metaForm = o.metaForm;
     r.lj92 = o.lj92;
     r.lj92Camera = o.lj92Camera;
@@ -202,4 +202,4 @@ bool writeSynthetic(const std::string& path, const SynthOptions& o, std::string*
     return true;
 }
 
-}  // namespace mlvrec
+}  // namespace mlvcam

@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstring>
 
-#ifdef MLVREC_HTJ2K
+#ifdef MLVCAM_HTJ2K
 #include <ojph_codestream.h>
 #include <ojph_file.h>
 #include <ojph_mem.h>
@@ -13,7 +13,7 @@
 #include <exception>
 #endif
 
-namespace mlvrec::htj2k {
+namespace mlvcam::htj2k {
 namespace {
 
 constexpr double kLogThresh = 0.0061;
@@ -99,7 +99,7 @@ Curve makeCurve(int black, int white, int bits) {
 Encoder::Encoder() = default;
 Encoder::~Encoder() = default;
 
-#ifdef MLVREC_HTJ2K
+#ifdef MLVCAM_HTJ2K
 
 bool available() { return true; }
 
@@ -217,4 +217,4 @@ bool decode(const uint8_t*, size_t, int, int, std::vector<uint16_t>&, std::strin
 
 #endif
 
-}  // namespace mlvrec::htj2k
+}  // namespace mlvcam::htj2k

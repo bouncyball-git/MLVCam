@@ -15,7 +15,7 @@
 #include <string>
 #include <sys/stat.h>
 
-using namespace mlvrec;
+using namespace mlvcam;
 
 static int failures = 0;
 #define CHECK(cond)                                                              \
@@ -155,7 +155,7 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
     CHECK(r.rawi().raw_info.color_matrix1[0] == 6142 && r.rawi().raw_info.color_matrix1[1] == 10000);
     CHECK(r.idnt().cameraModel == 0);
     CHECK(r.rawi().timestamp != 0 && r.idnt().timestamp != 0);
-    CHECK(r.vers() == "mlvrec synth");
+    CHECK(r.vers() == "MLVCam synth");
     CHECK(r.frames().size() == size_t(o.frames));
     CHECK(r.metaDebgBlocks() == 1 + o.frames);
     if (split) CHECK(r.fileCount() > 1);

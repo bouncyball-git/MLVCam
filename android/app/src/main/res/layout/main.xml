@@ -3,12 +3,12 @@
     android:id="@+id/root"
     android:layout_width="match_parent" android:layout_height="match_parent" android:background="#000000">
 
-    <org.mlvrec.app.AspectFrame
+    <org.mlvcam.app.AspectFrame
         android:id="@+id/previewFrame"
         android:layout_width="match_parent" android:layout_height="match_parent" android:layout_gravity="center">
         <SurfaceView android:id="@+id/preview" android:layout_width="match_parent" android:layout_height="match_parent" />
-        <org.mlvrec.app.CropOverlay android:id="@+id/overlay" android:layout_width="match_parent" android:layout_height="match_parent" />
-    </org.mlvrec.app.AspectFrame>
+        <org.mlvcam.app.CropOverlay android:id="@+id/overlay" android:layout_width="match_parent" android:layout_height="match_parent" />
+    </org.mlvcam.app.AspectFrame>
 
     <TextView
         android:id="@+id/status"

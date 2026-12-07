@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace mlvrec {
+namespace mlvcam {
 
 struct RecordingInfo {
     // The frames as stored
@@ -67,7 +67,7 @@ struct RecordingInfo {
     // The wall clock when the recording started (RTCI)
     int64_t startUnixSeconds = 0;
 
-    std::string software = "mlvrec";  // VERS
+    std::string software = "MLVCam";  // VERS
     MetaForm metaForm = MetaForm::Debg;
     uint32_t blockAlign = 4096;  // headers and slots are multiples of this (512 or more, a power of two)
     uint32_t payloadAlign = 64;  // where frame data starts in a slot (a power of two)
@@ -140,4 +140,4 @@ size_t packedBytes(size_t count, int bpp);
 void packBits(const uint16_t* values, size_t count, int bpp, uint8_t* out);
 void unpackBits(const uint8_t* packed, size_t count, int bpp, uint16_t* out);
 
-}  // namespace mlvrec
+}  // namespace mlvcam

@@ -7,9 +7,9 @@
 #include <cstdlib>
 #include <vector>
 
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "mlvrec", __VA_ARGS__)
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MLVCam", __VA_ARGS__)
 
-namespace mlvrec::app {
+namespace mlvcam::app {
 
 bool SoundInput::start(int rate, int channels, clockid_t clock, Sink sink, std::string* error) {
     stop();
@@ -108,4 +108,4 @@ void SoundInput::Loop() {
     }
 }
 
-}  // namespace mlvrec::app
+}  // namespace mlvcam::app

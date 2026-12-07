@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace mlvrec {
+namespace mlvcam {
 
 void SoundAligner::reset(int rate, int channels, int64_t toleranceNs, size_t maxEarlyFrames) {
     rate_ = rate > 0 ? rate : 48000;
@@ -95,4 +95,4 @@ void SoundAligner::finish(int64_t endNs) {
     }
 }
 
-}  // namespace mlvrec
+}  // namespace mlvcam

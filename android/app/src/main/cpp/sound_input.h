@@ -13,7 +13,7 @@
 #include <string>
 #include <thread>
 
-namespace mlvrec::app {
+namespace mlvcam::app {
 
 class SoundInput {
 public:
@@ -43,4 +43,4 @@ private:
     std::atomic<uint64_t> overruns_{0};
 };
 
-}  // namespace mlvrec::app
+}  // namespace mlvcam::app

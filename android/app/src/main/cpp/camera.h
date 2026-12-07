@@ -29,7 +29,7 @@
 #include <thread>
 #include <vector>
 
-namespace mlvrec::app {
+namespace mlvcam::app {
 
 // Opens a new file by name in the destination (a USB drive's folder through Android's documents:
 // no path to open), a descriptor for reading and writing; -1 and `error` if it can't
@@ -208,4 +208,4 @@ private:
     bool stillQuit_ = false;
 };
 
-}  // namespace mlvrec::app
+}  // namespace mlvcam::app

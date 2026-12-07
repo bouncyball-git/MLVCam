@@ -1,4 +1,4 @@
-# mlvrec
+# MLVCam
 
 A raw video and stills recorder for Android phones: stills as DNG, video as MLV (Magic Lantern
 Video, v2.0: losslessly compressed or bit-packed raw frames, sound, and the phone's metadata), so
@@ -44,7 +44,7 @@ screen, the camera's automatic exposure).
   sensor's full size beside a preview; each frame goes from the image reader's buffer to the
   recorder, each capture result to its PFRM, with no Java in between. Frames are recorded RGGB (a
   sensor of another CFA from one row and/or column in, as MLV-App takes every frame as RGGB);
-  stills keep the whole frame and the sensor's CFA. Files go to `DCIM/mlvrec` on the phone or on
+  stills keep the whole frame and the sensor's CFA. Files go to `DCIM/MLVCam` on the phone or on
   a USB drive (below).
 - `third_party/liblj92`: MLV-App's LJ92 library with MLVRaw Lab's fixes: the decoder the reader and
   the tests use (MIT).
@@ -106,7 +106,7 @@ drops frames. The recorder's write-behind (FileSink) keeps the flash writing all
 ring shows this at once and stopping doesn't wait for gigabytes of page cache; a stop with a full
 ring takes as long as writing it out.
 
-Recordings and stills go to `DCIM/mlvrec` (on the phone `/sdcard/DCIM/mlvrec`; over USB the
+Recordings and stills go to `DCIM/MLVCam` (on the phone `/sdcard/DCIM/MLVCam`; over USB the
 phone's DCIM folder), into the media index as they are done. MLV isn't a media type Android
 knows, so writing it there takes "All files access", which the app asks for the first time.
 
@@ -134,7 +134,7 @@ frames past its fixed range (30 fps comes at 29.73); the file then says the rate
 at, as of the start.
 
 **Codec**: uncompressed (bit-packed: the values at their bit depth, no CPU), LJ92 (lossless, 4 to
-5 bits a pixel on the Pixel) or HTJ2K (lossy, four qualities). (mlvrec's own 2x2 binning, sums
+5 bits a pixel on the Pixel) or HTJ2K (lossy, four qualities). (MLVCam's own 2x2 binning, sums
 of four: two bits more, is still in the recorder and its tests, no longer in the app: the
 sensor's binned outputs do it faster.)
 
@@ -156,7 +156,7 @@ nothing to correct; mlv_dump extracts it whole.
 
 ### Playback
 
-"files" lists the recordings and stills in DCIM/mlvrec on the phone and on drives mounted as a
+"files" lists the recordings and stills in DCIM/MLVCam on the phone and on drives mounted as a
 path (not yet: a drive reached only through the document picker), newest first. A recording
 plays half size (each 2x2 cell one pixel: no demosaicing), as the camera saw it: black and white
 levels, each frame's lens shading map and white balance, the camera's forward matrix to sRGB,
@@ -173,7 +173,7 @@ paused.
 Besides LJ92 and packed frames, MLV-App's HTJ2K frames (lossy; MLVRaw Lab writes and reads them
 too): the values through MLV-App's log curve onto 12 bits (a CURV block takes them back), each
 2x2 cell's four planes an HTJ2K codestream (OpenJPH, BSD-2, built in), at MLVRaw Lab's four
-qualities. MLVRaw Lab decodes mlvrec's HTJ2K files as mlvrec's reader does (a smooth test picture:
+qualities. MLVRaw Lab decodes MLVCam's HTJ2K files as MLVCam's reader does (a smooth test picture:
 0.5 units off on average, clipped pixels at white exactly). OpenJPH has SIMD for x86 only: on the
 Pixel's cores its portable code, `lj92bench --htj2k` on photo-like 12.5 MP frames six threads
 17 (very high) to 29 (low) fps at 1 to 3 bits a pixel. On the phone's real frames in the dark (ISO
@@ -184,7 +184,7 @@ encoders' frames a second while recording). Still to measure: a lit scene.
 ### USB drives
 
 A USB drive (or a card) plugged in is where recordings and stills go, as a camera's card: in
-`DCIM/mlvrec` on it, the status saying where, its free space and the minutes left in the mode.
+`DCIM/MLVCam` on it, the status saying where, its free space and the minutes left in the mode.
 Recordings on it are split under 4 GiB (.MLV, .M00, ...: a FAT32 drive takes no larger file, and
 Android doesn't say which file system a drive has). Android shows apps a drive mounted as a path
 (with "All files access", as the Pixel's exFAT SSD) or only through the document picker (then

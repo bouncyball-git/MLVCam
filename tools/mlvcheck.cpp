@@ -1,5 +1,5 @@
 // mlvcheck FILE.MLV [--native]
-// Reads a recording as MLV-App would take it (strictly: --native lets mlvrec's own PCAM and PFRM
+// Reads a recording as MLV-App would take it (strictly: --native lets MLVCam's own PCAM and PFRM
 // blocks through) and says what's in it.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     const bool native = argc > 2 && std::strcmp(argv[2], "--native") == 0;
-    mlvrec::Reader r;
+    mlvcam::Reader r;
     std::string error;
     if (!r.open(argv[1], &error, !native)) {
         std::fprintf(stderr, "BAD: %s\n", error.c_str());

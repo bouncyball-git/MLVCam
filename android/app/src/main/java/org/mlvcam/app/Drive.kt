@@ -3,7 +3,7 @@
 // descriptor the native writer writes to.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
-package org.mlvrec.app
+package org.mlvcam.app
 
 import android.content.ContentResolver
 import android.hardware.usb.UsbManager
@@ -30,13 +30,13 @@ class Drive(private val cr: ContentResolver, val tree: Uri) : FileOpener {
         null
     }
 
-    // The files' folder: DCIM/mlvrec when the drive's root was granted (as a camera's card), else
+    // The files' folder: DCIM/MLVCam when the drive's root was granted (as a camera's card), else
     // the folder granted; made if need be
     private fun folder(): String? {
         folderId?.let { return it }
         var id = rootId
         if (rootId.endsWith(":")) {
-            for (name in listOf("DCIM", "mlvrec")) id = child(id, name) ?: return null
+            for (name in listOf("DCIM", "MLVCam")) id = child(id, name) ?: return null
         }
         folderId = id
         return id
@@ -82,7 +82,7 @@ class Drive(private val cr: ContentResolver, val tree: Uri) : FileOpener {
     // Its free space (through a file made and deleted: a document tree tells nothing of it), -1: unknown
     fun freeBytes(): Long {
         folderId = null
-        val uri = create(".mlvrec-probe") ?: return -1
+        val uri = create(".MLVCam-probe") ?: return -1
         return try {
             cr.openFileDescriptor(uri, "rw")?.use { val s = Os.fstatvfs(it.fileDescriptor); s.f_bavail * s.f_frsize } ?: -1
         } catch (e: Exception) {

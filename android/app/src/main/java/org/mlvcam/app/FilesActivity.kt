@@ -1,8 +1,8 @@
-// The recordings and stills: DCIM/mlvrec on the phone and on any drive mounted as a path, newest
+// The recordings and stills: DCIM/MLVCam on the phone and on any drive mounted as a path, newest
 // first; one opens in the player.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
-package org.mlvrec.app
+package org.mlvcam.app
 
 import android.app.Activity
 import android.content.Intent
@@ -49,7 +49,7 @@ class FilesActivity : Activity() {
         }
         list.clipToPadding = false
         val root = android.widget.FrameLayout(this)
-        val empty = TextView(this).apply { text = "No recordings or stills in DCIM/mlvrec."; setPadding(40, 160, 40, 40) }
+        val empty = TextView(this).apply { text = "No recordings or stills in DCIM/MLVCam."; setPadding(40, 160, 40, 40) }
         root.addView(list)
         root.addView(empty)
         list.emptyView = empty
@@ -72,7 +72,7 @@ class FilesActivity : Activity() {
             }
         val found = mutableListOf<Item>()
         for ((where, root) in roots) {
-            val files = File(root, "DCIM/mlvrec").listFiles() ?: continue
+            val files = File(root, "DCIM/MLVCam").listFiles() ?: continue
             for (f in files) {
                 val ext = f.extension.uppercase(Locale.US)
                 if (ext == "MLV") {

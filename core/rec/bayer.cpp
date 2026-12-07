@@ -5,7 +5,7 @@
 #include <cstring>
 #include <vector>
 
-namespace mlvrec {
+namespace mlvcam {
 
 void copyClipped(const uint16_t* in, size_t inStride, int width, int height, uint16_t top, uint16_t* out) {
     for (int y = 0; y < height; ++y) {
@@ -35,4 +35,4 @@ void binBayer2x2(const uint16_t* in, size_t inStride, int width, int height, uin
     }
 }
 
-}  // namespace mlvrec
+}  // namespace mlvcam

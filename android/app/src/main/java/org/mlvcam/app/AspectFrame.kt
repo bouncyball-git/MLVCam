@@ -1,6 +1,6 @@
 // A frame of a set aspect ratio (the preview's, as shown), as large as fits its parent.
 // SPDX-License-Identifier: GPL-2.0-or-later
-package org.mlvrec.app
+package org.mlvcam.app
 
 import android.content.Context
 import android.util.AttributeSet
