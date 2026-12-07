@@ -68,6 +68,9 @@ void encodeBody(const PhoneFrame& frame, std::vector<uint8_t>& out);
 void appendRecordBlock(MetaForm form, const char tag[4], uint16_t version, const std::vector<uint8_t>& body,
                        uint64_t timestampUs, std::vector<uint8_t>& out);
 
+// Where a record's body starts in its block (its first field, PFRM's frame number, is there)
+constexpr size_t recordBodyOffset(MetaForm form) { return form == MetaForm::Debg ? 24 + 8 : 16 + 4; }
+
 // Reading. A block (header included) that holds a record: its tag, version and body (pointing into
 // `block`). False: not a record (any other block), or a damaged one.
 struct RecordView {

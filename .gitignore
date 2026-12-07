@@ -3,3 +3,10 @@ build-*/
 *.MLV
 *.M[0-9][0-9]
 /out/
+# Android
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties

@@ -97,7 +97,7 @@ Before each VIDF, in the same file, with that frame's number.
 | u16 | 0 | |
 | f64[8] | noise | if flags & 1: S, O per stored CFA position (noise = sqrt(S x + O), x the signal 0..1) |
 | u16, u16 | mapWidth, mapHeight | if flags & 2 |
-| f32[w x h x 4] | shading | if flags & 2: gains for R, the even rows' green, the odd rows' green, B (four planes, each row by row), over `recordedArea` (Android's LENS_SHADING_MAP, its planes in this order) |
+| f32[w x h x 4] | shading | if flags & 2: gains for R, the even rows' green, the odd rows' green, B (four planes, each row by row; the rows are the **stored** frame's: a frame started a row in has Android's two greens swapped), over `recordedArea` (Android's LENS_SHADING_MAP, its planes in this order) |
 
 ## The standard blocks, for readers that don't know PCAM
 

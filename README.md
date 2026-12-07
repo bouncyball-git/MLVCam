@@ -8,8 +8,9 @@ GPL-2.0-or-later (its MLV writer comes from Magic Lantern's, GPLv2 or later).
 
 ## Where it is
 
-Steps 1 and 2 of the plan, on the desktop: the MLV writer and the LJ92 encoder the phone will
-use, tested; the encoder's benchmark built for the phone too.
+Steps 1 to 3 of the plan: the MLV writer and the LJ92 encoder, the recorder that runs them on
+threads, the DNG still writer, and the Android app that records with them (a first version: one
+screen, the camera's automatic exposure).
 
 - `core/mlv/mlv_blocks.h`: MLV v2.0's blocks, Magic Lantern's (`mlv_rec/mlv.h`, `src/raw.h`),
   their sizes checked, 64-bit safe.
@@ -29,6 +30,22 @@ use, tested; the encoder's benchmark built for the phone too.
 - `core/mlv/frame_encoder.h`: a frame, read where the camera left it (a pointer and a row stride),
   written into its slot as LJ92 or packed bits. RAWI says 14 bits for LJ92, as mlv_lite; a frame
   that would pass MLV-App's buffer for it (`w x h x 14 / 8`) is refused, not written.
+- `core/rec/recorder.h`: the recorder. The camera's frame is copied into a staging buffer (values
+  above the bit depth clipped) and the camera's buffer is free again; encoder threads match each
+  frame with its capture result (its PFRM), encode it and put it in a byte ring (512 MB by default,
+  an eighth of the phone's memory in the app) in frame order; a writer thread writes runs of
+  frames. The ring absorbs storage stalls; when it and the staging buffers are full, frames are
+  dropped (counted, MLVI's dropped-frames flag), never a damaged file.
+- `core/dng/dng_writer.h`: a still as a DNG 1.4 with the phone's metadata (both colour matrices,
+  calibration and forward matrices, black levels per CFA position, the noise profile, the lens
+  shading map as GainMap opcodes), lossless JPEG in Adobe's layout (2 components, predictor 1:
+  rawspeed takes no other) or uncompressed.
+- `android/`: the app (Kotlin UI, the camera in native code: NDK Camera2). A RAW16 stream at the
+  sensor's full size beside a preview; each frame goes from the image reader's buffer to the
+  recorder, each capture result to its PFRM, with no Java in between. Frames are recorded RGGB (a
+  sensor of another CFA from one row and/or column in, as MLV-App takes every frame as RGGB);
+  stills keep the whole frame and the sensor's CFA. Files go to
+  `Android/data/org.mlvrec.app/files/mlvrec/`.
 - `third_party/liblj92`: MLV-App's LJ92 library with MLVRaw Lab's fixes: the decoder the reader and
   the tests use (MIT).
 
@@ -41,14 +58,31 @@ ctest --test-dir build --output-on-failure
 build/mlv_synth out/test.MLV --frames 60 --size 1920x1080 --bpp 12   # a synthetic recording
 build/mlvcheck out/test.MLV
 build/mlv_synth out/lj.MLV --lj92                                     # LJ92 frames (Canon's layout)
-tools/android-bench.sh --size 4000x3000 --bits 10 --threads 4       # on a phone, through adb
+tools/android-bench.sh --size 4080x3072 --bits 10 --threads 4       # on a phone, through adb
+
+cd android && ./gradlew assembleDebug                               # the app (JDK 17+: JAVA_HOME)
+adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 ```
+
+The debug app also runs on the emulator (x86_64; the emulated back camera has RAW).
 
 `lj92bench` (also `build/lj92bench` on the desktop) times the encoder in both layouts, one and two
 passes, on one thread and on several, against liblj92's own encoder, on photo-like frames or a raw
-dump (`--raw`). On an i7-1165G7 laptop, 12 MP 10-bit photo-like frames: Canon's layout, one pass,
-27 ms a frame on one thread (450 MP/s), 146 fps on four; liblj92's encoder 56 ms. Packing bits
-(uncompressed frames) 6 ms a frame.
+dump (`--raw`). 12.5 MP (4080 x 3072) 10-bit photo-like frames, Canon's layout, one pass:
+
+| | one thread | four threads | |
+|---|---|---|---|
+| Pixel 9 Pro XL (Tensor G4) | 20.8 ms (600 MP/s) | 126 fps | liblj92's encoder 51 ms; packing 3.2 ms |
+| i7-1165G7 laptop | 27 ms (450 MP/s) | 146 fps | liblj92's encoder 56 ms; packing 6 ms |
+
+Canon's layout is the smaller of the two (5.94 against 6.03 bits a pixel), one pass costs nothing
+in size; it is the recorder's.
+
+The recorder's tests push frames as a camera would (with a row stride, capture results before,
+after or never), at full speed, on one thread, split, with `O_DIRECT`, on a slow storage (frames
+dropped, the file whole), and read every value and record back; the DNG tests read the stills'
+tags, opcodes and every value back (LibRaw reads them too). The tests also pass on the phone
+(`tools/android-bench.sh`) and under ThreadSanitizer.
 
 The tests write recordings at 10, 12, 14 and 16 bits, split and not, with and without sound, in
 both metadata forms, uncompressed and LJ92 in both layouts, and read every pixel, sound block and
@@ -63,6 +97,5 @@ written sound.
 
 ## Next
 
-2. (Left of it: running the benchmark on phones; choosing the layout on real frames.)
-3. The Android app: the camera (NDK Camera2, RAW16), the slot ring, the writer thread; DNG stills.
-4. Sound and its sync; then crop and binning modes, HTJ2K, recording to a USB SSD.
+3. (Left of it: recording on the phone itself and opening its files in MLV-App and MLVRaw Lab.)
+4. Sound and its sync; manual exposure; then crop and binning modes, HTJ2K, recording to a USB SSD.

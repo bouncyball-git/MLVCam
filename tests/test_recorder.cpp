@@ -1,0 +1,236 @@
+// The recorder's tests: frames pushed as a camera would (some with a row stride, their capture
+// results before or after them, some never), through the encoder threads, the ring and the writer;
+// the recording read back strictly, every value and record compared. A slow storage shows frames
+// dropped (and the dropped-frames flag), never a damaged file.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "mlv/mlv_reader.h"
+#include "rec/recorder.h"
+#include "synth.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <thread>
+
+using namespace mlvrec;
+
+static int failures = 0;
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        if (!(cond)) {                                                           \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                          \
+        }                                                                        \
+    } while (0)
+
+namespace {
+
+constexpr int64_t kFrameNs = 33'333'333;
+
+struct Case {
+    const char* name;
+    bool lj92 = false;
+    int bits = 10;
+    int frames = 60;
+    int threads = 3;
+    size_t stride = 0;          // > width: the camera's rows longer than the frame
+    int metaLate = 0;           // capture results come this many frames after their frame
+    int metaMissingEvery = 0;   // every n-th frame has none
+    int writeDelayMs = 0;       // a slow storage
+    int pushDelayMs = 5;        // the camera's pace (200 fps: headroom on a phone's small cores)
+    size_t ringBytes = 0;       // 0: the default
+    uint64_t split = 0;
+    bool direct = false;
+};
+
+void Run(const std::string& dir, const Case& c) {
+    SynthOptions o;
+    o.width = 640;
+    o.height = 360;
+    o.bitsPerPixel = c.bits;
+    o.lj92 = c.lj92;
+    o.audio = false;
+    RecorderConfig cfg;
+    cfg.info = synthInfo(o);
+    cfg.hasCamera = true;
+    cfg.camera = synthCamera();
+    cfg.encoderThreads = c.threads;
+    if (c.ringBytes) cfg.ringBytes = c.ringBytes;
+    cfg.metaWaitNs = 2'000'000'000;  // (a missing result is known as the next one comes)
+    cfg.maxWriteBytes = 1u << 20;
+    cfg.file.splitBytes = c.split;
+    cfg.file.direct = c.direct;
+    cfg.testWriteDelayMs = c.writeDelayMs;
+
+    const std::string path = dir + "/R_" + c.name + ".MLV";
+    Recorder rec;
+    std::string error;
+    if (!rec.start(path, cfg, &error)) {
+        std::fprintf(stderr, "%s: start: %s\n", c.name, error.c_str());
+        ++failures;
+        return;
+    }
+    const size_t stride = c.stride ? c.stride : size_t(o.width);
+    std::vector<uint16_t> buf(stride * o.height);
+    std::vector<bool> taken(size_t(c.frames));
+    const int64_t t0 = 5'000'000'000;
+    auto meta = [&](int i) {
+        PhoneFrame m = synthFrameMeta(i, true);
+        m.frameNumber = 0xFFFFFFFF;  // the recorder numbers it
+        m.sensorTimestamp = t0 + i * kFrameNs;
+        return m;
+    };
+    for (int i = 0; i < c.frames + c.metaLate; ++i) {
+        if (i < c.frames) {
+            for (int y = 0; y < o.height; ++y)
+                for (int x = 0; x < o.width; ++x) buf[size_t(y) * stride + size_t(x)] = synthValue(i, x, y, c.bits);
+            const bool missing = c.metaMissingEvery && i % c.metaMissingEvery == 0;
+            if (!c.metaLate && !missing && i % 2) rec.pushMetadata(meta(i));  // (some before their frame)
+            taken[size_t(i)] = rec.pushFrame(buf.data(), stride, t0 + i * kFrameNs);
+            std::fill(buf.begin(), buf.end(), 0xFFFF);  // the camera's buffer reused at once
+            if (!c.metaLate && !missing && !(i % 2)) rec.pushMetadata(meta(i));
+        }
+        const int late = i - c.metaLate;
+        if (c.metaLate && late >= 0 && !(c.metaMissingEvery && late % c.metaMissingEvery == 0)) rec.pushMetadata(meta(late));
+        if (c.pushDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(c.pushDelayMs));
+    }
+    const RecorderStats before = rec.stats();
+    CHECK(before.captured == uint64_t(c.frames));
+    if (!rec.stop(&error)) {
+        std::fprintf(stderr, "%s: stop: %s\n", c.name, error.c_str());
+        ++failures;
+        return;
+    }
+    const RecorderStats s = rec.stats();
+    CHECK(!s.failed);
+    CHECK(s.written + s.dropped == uint64_t(c.frames));
+
+    Reader r;
+    if (!r.open(path, &error, true)) {
+        std::fprintf(stderr, "%s: read: %s\n", c.name, error.c_str());
+        ++failures;
+        return;
+    }
+    CHECK(r.frames().size() == s.written);
+    CHECK(bool(r.mlvi().fileFlags & MLV_FILE_FLAG_DROPPED_FRAMES) == (s.dropped > 0));
+    if (c.split) CHECK(r.fileCount() > 1);
+
+    // the frames recorded: the ones taken, in order, numbered 0.., at their sensor time
+    std::vector<int> recorded;
+    for (int i = 0; i < c.frames; ++i)
+        if (taken[size_t(i)]) recorded.push_back(i);
+    CHECK(recorded.size() == r.frames().size());
+    std::vector<uint16_t> px;
+    uint64_t withMeta = 0;
+    const int first = recorded.empty() ? 0 : recorded[0];
+    for (size_t k = 0; k < r.frames().size() && k < recorded.size(); ++k) {
+        const int i = recorded[k];
+        const auto& d = r.frames()[k];
+        CHECK(d.number == k);
+        CHECK(d.timestamp == uint64_t(i - first) * uint64_t(kFrameNs) / 1000);
+        CHECK(r.readFrame(k, px, &error));
+        bool same = px.size() == size_t(o.width) * o.height;
+        for (int y = 0; y < o.height && same; ++y)
+            for (int x = 0; x < o.width; ++x)
+                if (px[size_t(y) * o.width + x] != synthValue(i, x, y, c.bits)) {
+                    same = false;
+                    break;
+                }
+        CHECK(same);
+        if (const PhoneFrame* m = r.frameMeta(uint32_t(k))) {
+            ++withMeta;
+            CHECK(m->frameNumber == k);
+            CHECK(m->sensorTimestamp == t0 + i * kFrameNs);
+            CHECK(m->iso == synthFrameMeta(i, true).iso);
+        }
+    }
+    CHECK(withMeta + s.withoutMeta == s.written);
+    if (!c.metaMissingEvery) CHECK(s.withoutMeta == 0);
+    else CHECK(s.withoutMeta == uint64_t((c.frames + c.metaMissingEvery - 1) / c.metaMissingEvery));
+    if (!c.writeDelayMs) CHECK(s.dropped == 0);
+    else CHECK(s.dropped > 0);
+    std::printf("%-12s %3llu written, %2llu dropped, %2llu without metadata, encode %.2f ms\n", c.name,
+                (unsigned long long)s.written, (unsigned long long)s.dropped, (unsigned long long)s.withoutMeta, s.encodeMs);
+}
+
+// Values above the bit depth (a sensor's above its white level) are clipped to it, LJ92 and packed
+void OverRange(const std::string& dir, bool lj92) {
+    SynthOptions o;
+    o.width = 64;
+    o.height = 32;
+    o.bitsPerPixel = 10;
+    o.lj92 = lj92;
+    o.audio = false;
+    RecorderConfig cfg;
+    cfg.info = synthInfo(o);
+    const std::string path = dir + "/R_over" + (lj92 ? "_lj" : "") + ".MLV";
+    Recorder rec;
+    std::string error;
+    CHECK(rec.start(path, cfg, &error));
+    std::vector<uint16_t> buf(size_t(o.width) * o.height);
+    for (size_t i = 0; i < buf.size(); ++i) buf[i] = uint16_t(i % 3 == 0 ? 0xFFFF : i % 3 == 1 ? 1024 + i : i % 1000);
+    CHECK(rec.pushFrame(buf.data(), size_t(o.width), 1000));
+    CHECK(rec.stop(&error));
+    Reader r;
+    std::vector<uint16_t> px;
+    CHECK(r.open(path, &error, true) && r.frames().size() == 1 && r.readFrame(0, px, &error));
+    bool clipped = px.size() == buf.size();
+    for (size_t i = 0; i < px.size() && clipped; ++i) clipped = px[i] == std::min<uint16_t>(buf[i], 1023);
+    CHECK(clipped);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const std::string dir = argc > 1 ? argv[1] : "test-out";
+    std::filesystem::create_directories(dir);
+
+    Case packed{"packed"};
+    Run(dir, packed);
+
+    Case lj{"lj92"};
+    lj.lj92 = true;
+    lj.bits = 12;
+    lj.stride = 700;
+    Run(dir, lj);
+
+    Case late{"meta_late"};
+    late.lj92 = true;
+    late.metaLate = 3;
+    late.metaMissingEvery = 7;
+    late.pushDelayMs = 8;  // (results 3 frames late hold 3 of the 6 staging buffers)
+    Run(dir, late);
+
+    Case one{"one_thread"};
+    one.threads = 1;
+    one.bits = 14;
+    one.split = 3u << 20;
+    Run(dir, one);
+
+    Case direct{"direct"};
+    direct.lj92 = true;
+    direct.direct = true;
+    Run(dir, direct);
+
+    // a slow storage and a small ring: frames dropped, the file whole
+    Case slow{"slow_disk"};
+    slow.frames = 80;
+    slow.pushDelayMs = 1;
+    slow.writeDelayMs = 250;   // (~12 frames a second written: slower than any build pushes them)
+    slow.ringBytes = 2u << 20;
+    Run(dir, slow);
+
+    OverRange(dir, false);
+    OverRange(dir, true);
+
+    if (failures) {
+        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        return 1;
+    }
+    std::printf("all recorder tests passed\n");
+    return 0;
+}

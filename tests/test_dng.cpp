@@ -1,0 +1,217 @@
+// The DNG still writer's tests: stills written (lossless and uncompressed, 10 to 16 bits, from a
+// buffer with a row stride, every CFA) and read back by a small TIFF reader here: the tags'
+// values, the strip decoded (liblj92's decoders, or unpacked) to exactly the frame's values, the
+// GainMap opcodes' maps. With an output directory, the files are left there (tools/dngcheck.sh
+// reads them with LibRaw).
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "dng/dng_writer.h"
+#include "lj92.h"
+#include "mlv/mlv_blocks.h"
+#include "synth.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <map>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace mlvrec;
+
+static int failures = 0;
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        if (!(cond)) {                                                           \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                          \
+        }                                                                        \
+    } while (0)
+
+namespace {
+
+struct Tag {
+    uint16_t type = 0;
+    uint32_t count = 0;
+    std::vector<uint8_t> data;
+    uint32_t U(size_t i = 0) const {
+        if (type == 3) {
+            uint16_t v;
+            std::memcpy(&v, data.data() + i * 2, 2);
+            return v;
+        }
+        uint32_t v;
+        std::memcpy(&v, data.data() + i * 4, 4);
+        return v;
+    }
+    int32_t S(size_t i) const { return int32_t(U(i)); }
+};
+using Ifd = std::map<uint16_t, Tag>;
+
+bool ReadIfd(const std::vector<uint8_t>& f, uint32_t at, Ifd& out) {
+    static const int sizes[13] = {0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8};
+    if (at + 2 > f.size()) return false;
+    uint16_t n;
+    std::memcpy(&n, f.data() + at, 2);
+    for (int i = 0; i < n; ++i) {
+        const uint8_t* e = f.data() + at + 2 + i * 12;
+        uint16_t tag;
+        Tag t;
+        std::memcpy(&tag, e, 2);
+        std::memcpy(&t.type, e + 2, 2);
+        std::memcpy(&t.count, e + 4, 4);
+        if (t.type == 0 || t.type > 12) return false;
+        const size_t bytes = size_t(sizes[t.type]) * t.count;
+        uint32_t off = at + 2 + i * 12 + 8;
+        if (bytes > 4) std::memcpy(&off, e + 8, 4);
+        if (off + bytes > f.size()) return false;
+        t.data.assign(f.data() + off, f.data() + off + bytes);
+        out[tag] = std::move(t);
+    }
+    return true;
+}
+
+uint32_t BE32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
+
+void Check(const std::string& dir, int bits, uint32_t cfa, bool lossless, size_t padding, int orientation) {
+    const int w = 320, h = 240;
+    const size_t stride = w + padding;
+    std::mt19937 rng(uint32_t(bits * 7 + padding));
+    std::vector<uint16_t> buf(stride * h, 0xFFFF);
+    const int black = 64;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            // smooth with noise, every value in range, some clipped
+            int v = black + (x * 3 + y * 2) % ((1 << bits) - black) + int(rng() % 9) - 4;
+            if ((x / 40 + y / 30) % 5 == 0) v = (1 << bits) - 1;
+            buf[size_t(y) * stride + x] = uint16_t(std::clamp(v, 0, (1 << bits) - 1));
+        }
+    PhoneCamera cam = synthCamera();
+    cam.software = "mlvrec test";
+    PhoneFrame fr = synthFrameMeta(3, true);
+    fr.white = float((1 << bits) - 1);
+    dng::Still s;
+    s.data = buf.data();
+    s.width = w;
+    s.height = h;
+    s.stride = stride;
+    s.bits = bits;
+    s.cfa = cfa;
+    s.camera = &cam;
+    s.frame = &fr;
+    s.orientation = orientation;
+    s.unixSeconds = 1796000000;  // 2026-11-30 00:53:20
+    s.lossless = lossless;
+    const std::string path = dir + "/still_" + std::to_string(bits) + (lossless ? "_lj" : "_raw") + "_" +
+                             std::to_string(cfa & 0xFF) + std::to_string((cfa >> 8) & 0xFF) + ".dng";
+    std::string error;
+    uint64_t bytes = 0;
+    if (!dng::writeStill(path, s, &error, &bytes)) {
+        std::fprintf(stderr, "write %s: %s\n", path.c_str(), error.c_str());
+        ++failures;
+        return;
+    }
+    std::vector<uint8_t> f(bytes);
+    FILE* fp = std::fopen(path.c_str(), "rb");
+    CHECK(fp && std::fread(f.data(), 1, f.size(), fp) == f.size());
+    if (fp) std::fclose(fp);
+    CHECK(!std::filesystem::exists(path + ".tmp"));
+    CHECK(f[0] == 'I' && f[1] == 'I' && f[2] == 42);
+    uint32_t at;
+    std::memcpy(&at, f.data() + 4, 4);
+    Ifd ifd, exif;
+    CHECK(ReadIfd(f, at, ifd));
+    CHECK(ifd[256].U() == uint32_t(w) && ifd[257].U() == uint32_t(h) && ifd[258].U() == uint32_t(bits));
+    CHECK(ifd[259].U() == (lossless ? 7u : 1u));
+    CHECK(ifd[262].U() == 32803);
+    CHECK(ifd[274].U() == uint32_t(dng::tiffOrientation(orientation)));
+    CHECK(ifd[33422].count == 4 && std::memcmp(ifd[33422].data.data(), &cfa, 4) == 0);
+    CHECK(ifd[50714].count == 4 && ifd[50714].S(2) == 6425 && ifd[50714].S(3) == 100);   // 64.25
+    CHECK(ifd[50717].U() == uint32_t((1 << bits) - 1));
+    CHECK(ifd[50721].S(0) == 7231 && ifd[50722].S(0) == 6142 && ifd[50964].S(0) == 6461);
+    CHECK(ifd[50778].U() == 17 && ifd[50779].U() == 21);
+    CHECK(ifd[50728].S(0) == 503 && ifd[50728].S(1) == 1000);
+    CHECK(ifd.count(51041) && ifd[51041].count == 6);
+    // the GainMaps: four, each a whole map; position (0,1)'s plane per the CFA
+    {
+        const Tag& op = ifd[51009];
+        CHECK(op.data.size() > 4 && BE32(op.data.data()) == 4);
+        size_t p = 4;
+        for (int k = 0; k < 4 && p + 16 <= op.data.size(); ++k) {
+            CHECK(BE32(&op.data[p]) == 9);
+            const uint32_t len = BE32(&op.data[p + 12]);
+            const uint8_t* q = &op.data[p + 16];
+            CHECK(BE32(q) == uint32_t(k / 2) && BE32(q + 4) == uint32_t(k % 2));
+            CHECK(BE32(q + 32) == fr.mapHeight && BE32(q + 36) == fr.mapWidth);
+            const uint8_t colour = uint8_t(cfa >> (8 * k));
+            const int plane = colour == 0 ? 0 : colour == 2 ? 3 : k < 2 ? 1 : 2;
+            uint32_t g0b = BE32(q + 76);
+            float g0;
+            std::memcpy(&g0, &g0b, 4);
+            CHECK(g0 == fr.shading[size_t(plane) * fr.mapWidth * fr.mapHeight]);
+            p += 16 + len;
+        }
+        CHECK(p == op.data.size());
+    }
+    CHECK(ReadIfd(f, ifd[34665].U(), exif));
+    CHECK(exif[33434].U(0) == 1 && exif[33434].U(1) == 100);   // 1/100 s
+    CHECK(exif[34855].U() == 103);
+    CHECK(std::string(reinterpret_cast<const char*>(exif[36867].data.data())) == "2026:11:30 00:53:20");
+
+    // the strip: exactly the frame's values
+    const uint32_t offset = ifd[273].U(), size = ifd[279].U();
+    CHECK(offset + size == f.size());
+    std::vector<uint16_t> got(size_t(w) * h);
+    if (lossless) {
+        std::vector<uint8_t> copy(f.begin() + offset, f.end());
+        ::lj92 dec = nullptr;
+        int jw = 0, jh = 0, jb = 0, comps = 0;
+        CHECK(lj92_open(&dec, copy.data(), int(copy.size()), &jw, &jh, &jb, &comps) == LJ92_ERROR_NONE);
+        CHECK(comps == 2 && jw * comps == w && jh == h && jb == bits);   // Adobe's layout
+        if (dec) {
+            CHECK(lj92_decode(dec, got.data(), w * h, 0, nullptr, 0) == LJ92_ERROR_NONE);
+            lj92_close(dec);
+        }
+    } else {
+        const size_t rowBytes = (size_t(w) * bits + 7) / 8;
+        CHECK(size == rowBytes * h);
+        for (int y = 0; y < h; ++y) {
+            const uint8_t* row = f.data() + offset + y * rowBytes;
+            if (bits == 16) {
+                std::memcpy(&got[size_t(y) * w], row, size_t(w) * 2);
+                continue;
+            }
+            uint64_t acc = 0;
+            int have = 0;
+            size_t b = 0;
+            for (int x = 0; x < w; ++x) {
+                while (have < bits) acc = acc << 8 | row[b++], have += 8;
+                have -= bits;
+                got[size_t(y) * w + x] = uint16_t((acc >> have) & ((1u << bits) - 1));
+            }
+        }
+    }
+    bool same = true;
+    for (int y = 0; y < h && same; ++y) same = std::memcmp(&got[size_t(y) * w], &buf[size_t(y) * stride], size_t(w) * 2) == 0;
+    CHECK(same);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const std::string dir = argc > 1 ? argv[1] : "test-out";
+    std::filesystem::create_directories(dir);
+    for (int bits : {10, 12, 14, 16})
+        for (bool lossless : {true, false}) Check(dir, bits, MLV_CFA_RGGB, lossless, bits == 12 ? 37 : 0, 90);
+    for (uint32_t cfa : {MLV_CFA_GRBG, MLV_CFA_GBRG, MLV_CFA_BGGR}) Check(dir, 10, cfa, true, 8, 0);
+    CHECK(dng::tiffOrientation(0) == 1 && dng::tiffOrientation(90) == 6 && dng::tiffOrientation(180) == 3 &&
+          dng::tiffOrientation(270) == 8 && dng::tiffOrientation(-90) == 8);
+    if (failures) {
+        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        return 1;
+    }
+    std::printf("all DNG tests passed\n");
+    return 0;
+}

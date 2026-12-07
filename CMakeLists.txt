@@ -18,7 +18,11 @@ add_library(mlvrec_core STATIC
   core/mlv/mlv_reader.cpp
   core/mlv/frame_encoder.cpp
   core/lj92/lj92_encoder.cpp
+  core/rec/recorder.cpp
+  core/dng/dng_writer.cpp
 )
+find_package(Threads REQUIRED)
+target_link_libraries(mlvrec_core PUBLIC Threads::Threads)
 target_include_directories(mlvrec_core PUBLIC core)
 target_compile_options(mlvrec_core PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 
@@ -49,9 +53,15 @@ if(MLVREC_TOOLS)
   target_link_libraries(test_lj92 PRIVATE mlvrec_core liblj92)
   add_test(NAME lj92 COMMAND test_lj92)
 
+  add_executable(test_dng tests/test_dng.cpp)
+  target_link_libraries(test_dng PRIVATE mlvrec_synth liblj92)
+  add_test(NAME dng COMMAND test_dng ${CMAKE_CURRENT_BINARY_DIR}/test-out)
+
+  add_executable(test_recorder tests/test_recorder.cpp)
+  target_link_libraries(test_recorder PRIVATE mlvrec_synth)
+  add_test(NAME recorder COMMAND test_recorder ${CMAKE_CURRENT_BINARY_DIR}/test-out)
+
   add_executable(lj92bench tools/lj92bench.cpp)
   target_include_directories(lj92bench PRIVATE tools)
   target_link_libraries(lj92bench PRIVATE mlvrec_core liblj92)
-  find_package(Threads REQUIRED)
-  target_link_libraries(lj92bench PRIVATE Threads::Threads)
 endif()

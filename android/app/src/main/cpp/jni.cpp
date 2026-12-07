@@ -1,0 +1,140 @@
+// The app's native calls (org.mlvrec.app.Native): one camera at a time.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "camera.h"
+
+#include <android/native_window_jni.h>
+#include <jni.h>
+#include <atomic>
+#include <memory>
+#include <vector>
+#include <mutex>
+
+using mlvrec::app::Camera;
+
+namespace {
+
+std::mutex gMutex;   // the camera's calls, one at a time
+std::unique_ptr<Camera> gCamera;
+std::mutex gTextMutex;   // the texts below
+std::string gError, gCameraError, gLastStill;
+std::atomic<int> gRotation{0};
+
+std::string Str(JNIEnv* env, jstring s) {
+    if (!s) return {};
+    const char* c = env->GetStringUTFChars(s, nullptr);
+    std::string out(c ? c : "");
+    if (c) env->ReleaseStringUTFChars(s, c);
+    return out;
+}
+
+jboolean Fail(const std::string& e) {
+    std::lock_guard<std::mutex> lk(gTextMutex);
+    gError = e;
+    return JNI_FALSE;
+}
+
+}  // namespace
+
+extern "C" {
+
+// Opens camera `id` and starts its RAW16 stream and preview (on `surface`). False: lastError().
+JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_open(JNIEnv* env, jclass, jstring id, jstring make, jstring model, jint fps,
+                                                           jobject surface) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    gCamera.reset();
+    auto cam = std::make_unique<Camera>();
+    std::string err;
+    if (!cam->open(Str(env, id), Str(env, make), Str(env, model), fps, &err)) return Fail(err);
+    ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+    cam->setDeviceRotation(gRotation);
+    if (!cam->startPreview(window, &err)) return Fail(err);
+    gCamera = std::move(cam);
+    return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_close(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    gCamera.reset();
+}
+
+// {width, height} of the RAW16 stream (zeros: none open)
+JNIEXPORT jintArray JNICALL Java_org_mlvrec_app_Native_rawSize(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    const jint v[2] = {gCamera ? gCamera->rawWidth() : 0, gCamera ? gCamera->rawHeight() : 0};
+    jintArray a = env->NewIntArray(2);
+    env->SetIntArrayRegion(a, 0, 2, v);
+    return a;
+}
+
+JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_startRecording(JNIEnv* env, jclass, jstring path, jboolean lj92,
+                                                                     jboolean nativeMeta, jint ringMb, jlong splitBytes) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    if (!gCamera) return Fail("no camera open");
+    mlvrec::app::RecordOptions o;
+    o.lj92 = lj92;
+    o.nativeMeta = nativeMeta;
+    o.ringBytes = size_t(std::max(64, int(ringMb))) << 20;
+    o.splitBytes = uint64_t(std::max<jlong>(0, splitBytes));
+    std::string err;
+    return gCamera->startRecording(Str(env, path), o, &err) ? JNI_TRUE : Fail(err);
+}
+
+JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_stopRecording(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    if (!gCamera) return Fail("no camera open");
+    std::string err;
+    return gCamera->stopRecording(&err) ? JNI_TRUE : Fail(err);
+}
+
+JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_takeStill(JNIEnv* env, jclass, jstring path, jboolean lossless) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    if (!gCamera) return Fail("no camera open");
+    std::string err;
+    return gCamera->takeStill(Str(env, path), lossless, &err) ? JNI_TRUE : Fail(err);
+}
+
+JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_setDeviceRotation(JNIEnv*, jclass, jint degrees) {
+    gRotation = degrees;
+    std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);   // (else set when the camera opens)
+    if (lk.owns_lock() && gCamera) gCamera->setDeviceRotation(degrees);
+}
+
+// The status as numbers (Native.kt names them). Never waits for a call in progress (opening the
+// camera, a recording's last frames being written): then the last numbers again.
+JNIEXPORT jdoubleArray JNICALL Java_org_mlvrec_app_Native_status(JNIEnv* env, jclass) {
+    static std::vector<jdouble> last(21, 0.0);
+    std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
+    if (lk.owns_lock()) {
+        mlvrec::app::Status s;
+        if (gCamera) s = gCamera->status();
+        last = {double(s.open), double(s.recording), double(s.rawWidth), double(s.rawHeight), double(s.bits),
+                double(s.fps), s.measuredFps, double(s.iso), double(s.exposureNs),
+                double(s.rec.captured), double(s.rec.dropped), double(s.rec.written), double(s.rec.withoutMeta),
+                double(s.rec.bytes), double(s.rec.ringUsed), double(s.rec.ringSize), double(s.rec.stagingUsed),
+                double(s.rec.stagingSize), s.rec.encodeMs, s.recordSeconds, double(s.stillsPending)};
+        const std::string e = gCamera ? gCamera->takeError() : std::string();
+        std::lock_guard<std::mutex> tl(gTextMutex);
+        gLastStill = s.lastStill;
+        if (!e.empty()) gCameraError = e;
+    }
+    jdoubleArray a = env->NewDoubleArray(jsize(last.size()));
+    env->SetDoubleArrayRegion(a, 0, jsize(last.size()), last.data());
+    return a;
+}
+
+// The last still written (as of the last status())
+JNIEXPORT jstring JNICALL Java_org_mlvrec_app_Native_lastStill(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lk(gTextMutex);
+    return env->NewStringUTF(gLastStill.c_str());
+}
+
+// The last error, once: of a call that returned false, else the camera's (as of the last status())
+JNIEXPORT jstring JNICALL Java_org_mlvrec_app_Native_lastError(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lk(gTextMutex);
+    std::string e;
+    e.swap(gError.empty() ? gCameraError : gError);
+    return env->NewStringUTF(e.c_str());
+}
+
+}  // extern "C"

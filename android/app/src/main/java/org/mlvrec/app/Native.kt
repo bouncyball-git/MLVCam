@@ -1,0 +1,47 @@
+// The native camera and recorder (libmlvrec_jni: src/main/cpp/jni.cpp).
+// SPDX-License-Identifier: GPL-2.0-or-later
+package org.mlvrec.app
+
+import android.view.Surface
+
+object Native {
+    init {
+        System.loadLibrary("mlvrec_jni")
+    }
+
+    @JvmStatic external fun open(id: String, make: String, model: String, fps: Int, preview: Surface?): Boolean
+    @JvmStatic external fun close()
+    @JvmStatic external fun rawSize(): IntArray
+    @JvmStatic external fun startRecording(path: String, lj92: Boolean, nativeMeta: Boolean, ringMb: Int, splitBytes: Long): Boolean
+    @JvmStatic external fun stopRecording(): Boolean
+    @JvmStatic external fun takeStill(path: String, lossless: Boolean): Boolean
+    @JvmStatic external fun setDeviceRotation(degrees: Int)
+    @JvmStatic external fun status(): DoubleArray
+    @JvmStatic external fun lastStill(): String
+    @JvmStatic external fun lastError(): String
+}
+
+// Native.status()'s numbers, by name
+class Status(v: DoubleArray) {
+    val open = v[0] != 0.0
+    val recording = v[1] != 0.0
+    val rawWidth = v[2].toInt()
+    val rawHeight = v[3].toInt()
+    val bits = v[4].toInt()
+    val fps = v[5].toInt()
+    val measuredFps = v[6]
+    val iso = v[7].toInt()
+    val exposureNs = v[8].toLong()
+    val captured = v[9].toLong()
+    val dropped = v[10].toLong()
+    val written = v[11].toLong()
+    val withoutMeta = v[12].toLong()
+    val bytes = v[13].toLong()
+    val ringUsed = v[14].toLong()
+    val ringSize = v[15].toLong()
+    val stagingUsed = v[16].toInt()
+    val stagingSize = v[17].toInt()
+    val encodeMs = v[18]
+    val recordSeconds = v[19]
+    val stillsPending = v[20].toInt()
+}
