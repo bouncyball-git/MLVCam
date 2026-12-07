@@ -1,0 +1,69 @@
+// Writes a recording's blocks to its files: NAME.MLV, then NAME.M00, NAME.M01... when a file would
+// pass the split size (as Magic Lantern's mlv_lite: each file starts with its headers, the first
+// with all of them). At the end every file's MLVI gets its counts and the number of files.
+//
+// One thread at a time (the recorder's writer thread). POSIX.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "mlv/mlv_writer.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+struct iovec;
+
+namespace mlvrec {
+
+class FileSink {
+public:
+    struct Options {
+        uint64_t splitBytes = 0;  // 0: one file; FAT32: 4 GiB - 1 (kFat32Limit)
+        bool direct = false;      // O_DIRECT (buffers and sizes aligned to the Writer's blockAlign)
+        uint64_t preallocate = 0; // bytes to reserve for the first file (fallocate); trimmed at the end
+    };
+    static constexpr uint64_t kFat32Limit = 0xFFFFFFFFull;
+
+    FileSink() = default;
+    ~FileSink();
+    FileSink(const FileSink&) = delete;
+    FileSink& operator=(const FileSink&) = delete;
+
+    // `path` ends in .MLV (the others are named from it).
+    bool open(const std::string& path, const Writer& writer, const Options& options, std::string* error);
+
+    // Writes whole blocks (`bytes` of them, holding `videoFrames` VIDF and `audioFrames` AUDF
+    // blocks). A new file is started first if they would pass the split size.
+    bool write(const void* data, size_t bytes, uint32_t videoFrames, uint32_t audioFrames, std::string* error);
+    // The same for several buffers in one call (writev)
+    bool write(const iovec* parts, int count, uint32_t videoFrames, uint32_t audioFrames, std::string* error);
+
+    // Sets the counts and `fileFlags` (MLV_FILE_FLAG_*) in every file and closes them.
+    bool close(uint32_t fileFlags, std::string* error);
+
+    bool isOpen() const { return fd_ >= 0; }
+    uint64_t bytesWritten() const { return total_; }
+    const std::vector<std::string>& paths() const { return paths_; }
+
+    static std::string chunkPath(const std::string& mlvPath, uint16_t fileNum);
+
+private:
+    struct FileInfo {
+        uint32_t videoFrames = 0, audioFrames = 0;
+    };
+    bool StartFile(uint16_t fileNum, std::string* error);
+    bool FinishFile(std::string* error);
+
+    const Writer* writer_ = nullptr;
+    Options options_;
+    std::string path_;
+    int fd_ = -1;
+    uint64_t fileBytes_ = 0, total_ = 0;
+    std::vector<std::string> paths_;
+    std::vector<FileInfo> files_;
+    std::vector<uint8_t> headers_;
+};
+
+}  // namespace mlvrec

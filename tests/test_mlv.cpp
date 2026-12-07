@@ -1,0 +1,217 @@
+// The writer's tests: bit packing, the phone records, and whole recordings (split, with sound,
+// both metadata forms) read back strictly, every value compared.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "mlv/mlv_reader.h"
+#include "mlv/mlv_writer.h"
+#include "synth.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <random>
+#include <string>
+#include <sys/stat.h>
+
+using namespace mlvrec;
+
+static int failures = 0;
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        if (!(cond)) {                                                           \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                          \
+        }                                                                        \
+    } while (0)
+
+static void TestPacking() {
+    std::mt19937 rng(1);
+    for (int bpp : {10, 12, 14, 16}) {
+        for (size_t n : {size_t(1), size_t(7), size_t(8), size_t(33), size_t(4096)}) {
+            std::vector<uint16_t> v(n), back(n);
+            for (auto& x : v) x = uint16_t(rng() & ((1u << bpp) - 1));
+            std::vector<uint8_t> packed(packedBytes(n, bpp));
+            packBits(v.data(), n, bpp, packed.data());
+            unpackBits(packed.data(), n, bpp, back.data());
+            CHECK(v == back);
+        }
+    }
+    // ML's 14-bit layout (raw_pixblock_14, as MLVRaw Lab's unpacker reads it): the first word holds
+    // the first value's top 14 bits, then the second value's top 2
+    const uint16_t v[8] = {0x3FFF, 0x0000, 0x1234, 0x2BCD, 0x0001, 0x3000, 0x0F0F, 0x2222};
+    uint8_t p[14];
+    packBits(v, 8, 14, p);
+    const uint32_t w0 = p[0] | p[1] << 8, w1 = p[2] | p[3] << 8, w6 = p[12] | p[13] << 8;
+    CHECK(uint16_t(w0 >> 2) == v[0]);
+    CHECK(uint16_t(((w0 & 0x3) << 12) | (w1 >> 4)) == v[1]);
+    CHECK(uint16_t(w6 & 0x3FFF) == v[7]);
+    // 10 bits: 8 values in 5 words
+    CHECK(packedBytes(8, 10) == 10);
+    CHECK(packedBytes(1920 * 1080, 12) == 1920 * 1080 * 12 / 8);
+}
+
+static bool SameFrame(const PhoneFrame& a, const PhoneFrame& b) {
+    return a.frameNumber == b.frameNumber && a.sensorTimestamp == b.sensorTimestamp && a.exposureTime == b.exposureTime &&
+           a.frameDuration == b.frameDuration && a.iso == b.iso && a.focusDistance == b.focusDistance &&
+           a.asShotNeutral[0] == b.asShotNeutral[0] && a.asShotNeutral[2] == b.asShotNeutral[2] &&
+           std::memcmp(a.black, b.black, sizeof a.black) == 0 && a.white == b.white && a.orientation == b.orientation &&
+           std::memcmp(a.noise, b.noise, sizeof a.noise) == 0 && a.mapWidth == b.mapWidth &&
+           a.mapHeight == b.mapHeight && a.shading == b.shading;
+}
+
+static void TestRecords() {
+    for (MetaForm form : {MetaForm::Debg, MetaForm::Native}) {
+        const PhoneCamera c = synthCamera();
+        std::vector<uint8_t> body, block;
+        encodeBody(c, body);
+        appendRecordBlock(form, "PCAM", kPcamVersion, body, 123, block);
+        CHECK(block.size() % 8 == 0);
+        mlv_hdr_t h;
+        std::memcpy(&h, block.data(), sizeof h);
+        CHECK(h.blockSize == block.size());
+        CHECK(std::memcmp(h.blockType, form == MetaForm::Debg ? "DEBG" : "PCAM", 4) == 0);
+        RecordView r;
+        CHECK(recordInBlock(block.data(), block.size(), &r));
+        CHECK(std::memcmp(r.tag, "PCAM", 4) == 0 && r.version == kPcamVersion);
+        PhoneCamera d;
+        CHECK(decodeBody(r.body, r.bodySize, &d));
+        CHECK(d.model == c.model && d.software == c.software && d.colorMatrix2[4] == c.colorMatrix2[4] &&
+              d.forward1[8] == c.forward1[8] && d.recordedArea[2] == c.recordedArea[2] && d.binY == 2 &&
+              d.sensorSize[1] == c.sensorSize[1]);
+        // cut short: an error, not a crash
+        CHECK(!decodeBody(r.body, r.bodySize / 2, &d));
+
+        const PhoneFrame f = synthFrameMeta(5, true);
+        body.clear();
+        block.clear();
+        encodeBody(f, body);
+        appendRecordBlock(form, "PFRM", kPfrmVersion, body, 456, block);
+        CHECK(recordInBlock(block.data(), block.size(), &r));
+        PhoneFrame g;
+        CHECK(decodeBody(r.body, r.bodySize, &g));
+        CHECK(SameFrame(f, g));
+    }
+    // a text DEBG block isn't a record
+    std::vector<uint8_t> text(sizeof(mlv_debg_hdr_t) + 8, 0);
+    mlv_debg_hdr_t h{};
+    std::memcpy(h.blockType, "DEBG", 4);
+    h.blockSize = uint32_t(text.size());
+    h.length = 5;
+    std::memcpy(text.data(), &h, sizeof h);
+    RecordView r;
+    CHECK(!recordInBlock(text.data(), text.size(), &r));
+}
+
+static void TestRecording(const std::string& dir, MetaForm form, uint64_t split, bool audio, int bpp) {
+    SynthOptions o;
+    o.width = 640;
+    o.height = 360;
+    o.bitsPerPixel = bpp;
+    o.frames = 40;
+    o.metaForm = form;
+    o.splitBytes = split;
+    o.audio = audio;
+    o.framesPerWrite = 3;
+    const std::string path = dir + "/T" + std::to_string(int(form)) + "_" + std::to_string(bpp) + ".MLV";
+    std::string error;
+    if (!writeSynthetic(path, o, &error)) {
+        std::fprintf(stderr, "write: %s\n", error.c_str());
+        ++failures;
+        return;
+    }
+    Reader r;
+    const bool strictOk = r.open(path, &error, true);
+    if (form == MetaForm::Native) {
+        // MLV-App doesn't know PCAM/PFRM: the strict reader says so; the other reads it
+        CHECK(!strictOk);
+        CHECK(error.find("unknown to MLV-App") != std::string::npos);
+        Reader n;
+        CHECK(n.open(path, &error, false));
+        CHECK(n.metaNativeBlocks() == 1 + o.frames && n.metaDebgBlocks() == 0);
+        return;
+    }
+    if (!strictOk) {
+        std::fprintf(stderr, "read: %s\n", error.c_str());
+        ++failures;
+        return;
+    }
+    CHECK(std::memcmp(r.mlvi().versionString, "v2.0", 5) == 0);
+    CHECK(r.mlvi().videoClass == MLV_VIDEO_CLASS_RAW);
+    CHECK(r.rawi().xRes == 640 && r.rawi().yRes == 360 && r.rawi().raw_info.bits_per_pixel == bpp);
+    CHECK(uint32_t(r.rawi().raw_info.cfa_pattern) == MLV_CFA_RGGB);
+    CHECK(r.rawi().raw_info.color_matrix1[0] == 6142 && r.rawi().raw_info.color_matrix1[1] == 10000);
+    CHECK(r.idnt().cameraModel == 0);
+    CHECK(r.rawi().timestamp != 0 && r.idnt().timestamp != 0);
+    CHECK(r.vers() == "mlvrec synth");
+    CHECK(r.frames().size() == size_t(o.frames));
+    CHECK(r.metaDebgBlocks() == 1 + o.frames);
+    if (split) CHECK(r.fileCount() > 1);
+    else CHECK(r.fileCount() == 1);
+    CHECK(r.hasCamera() && r.camera().model == "Test Phone");
+
+    // every file a multiple of the block alignment, every frame's data aligned
+    for (size_t i = 0; i < r.fileCount(); ++i) {
+        struct stat st;
+        CHECK(::stat(FileSink::chunkPath(path, uint16_t(i)).c_str(), &st) == 0 && st.st_size % 4096 == 0);
+        if (split) CHECK(uint64_t(st.st_size) <= split);
+    }
+    std::vector<uint16_t> px;
+    for (size_t i = 0; i < r.frames().size(); ++i) {
+        const auto& d = r.frames()[i];
+        CHECK(d.offset % 64 == 0);
+        CHECK(d.size == (packedBytes(size_t(o.width) * o.height, bpp) + 3) / 4 * 4);
+        CHECK(d.number == i);
+        CHECK(d.timestamp == uint64_t(i) * 1'000'000 / 30);
+        CHECK(r.readFrame(i, px, &error));
+        bool same = true;
+        for (int y = 0; y < o.height && same; ++y)
+            for (int x = 0; x < o.width; ++x)
+                if (px[size_t(y) * o.width + x] != synthValue(int(i), x, y, bpp)) {
+                    same = false;
+                    break;
+                }
+        CHECK(same);
+        const PhoneFrame* m = r.frameMeta(uint32_t(i));
+        CHECK(m != nullptr);
+        if (m) {
+            // a frame without its map has the last one's
+            PhoneFrame want = synthFrameMeta(int(i), true);
+            PhoneFrame map = synthFrameMeta(int(i) / 10 * 10, true);
+            want.shading = map.shading;
+            CHECK(SameFrame(*m, want));
+        }
+    }
+    if (audio) {
+        CHECK(r.hasWavi() && r.wavi().samplingRate == 48000 && r.wavi().channels == 2);
+        CHECK(r.wavi().timestamp != 0);  // mlv_dump takes a WAVI at 0 as none
+        CHECK(r.audio().size() == size_t(o.frames));
+        for (const auto& a : r.audio()) CHECK(a.size == 1600 * 2 * 2);  // the sound, nothing after it
+        std::vector<uint8_t> a;
+        CHECK(r.readData(r.audio()[1], a, &error));
+        int16_t s0;
+        std::memcpy(&s0, a.data(), 2);
+        const double t = 1600.0 / 48000;  // frame 1's first sample
+        CHECK(s0 == int16_t(std::lround(8000 * std::sin(2 * M_PI * 440 * t))));
+    } else {
+        CHECK(!r.hasWavi() && r.audio().empty());
+    }
+}
+
+int main(int argc, char** argv) {
+    const std::string dir = argc > 1 ? argv[1] : "test-out";
+    std::filesystem::create_directories(dir);
+    TestPacking();
+    TestRecords();
+    TestRecording(dir, MetaForm::Debg, 0, true, 10);
+    TestRecording(dir, MetaForm::Debg, 3 * 1024 * 1024, true, 12);  // ~9 files
+    TestRecording(dir, MetaForm::Debg, 0, false, 14);
+    TestRecording(dir, MetaForm::Debg, 0, false, 16);
+    TestRecording(dir, MetaForm::Native, 0, true, 10);
+    if (failures) {
+        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        return 1;
+    }
+    std::printf("all tests passed\n");
+    return 0;
+}

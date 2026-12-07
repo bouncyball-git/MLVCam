@@ -1,0 +1,55 @@
+// mlvcheck FILE.MLV [--native]
+// Reads a recording as MLV-App would take it (strictly: --native lets mlvrec's own PCAM and PFRM
+// blocks through) and says what's in it.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "mlv/mlv_reader.h"
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        std::fprintf(stderr, "usage: %s FILE.MLV [--native]\n", argv[0]);
+        return 2;
+    }
+    const bool native = argc > 2 && std::strcmp(argv[2], "--native") == 0;
+    mlvrec::Reader r;
+    std::string error;
+    if (!r.open(argv[1], &error, !native)) {
+        std::fprintf(stderr, "BAD: %s\n", error.c_str());
+        return 1;
+    }
+    const auto& m = r.mlvi();
+    const auto& ri = r.rawi().raw_info;
+    std::printf("%.8s, %zu file(s), GUID %016llx, video class 0x%x, %.3f fps\n",
+                reinterpret_cast<const char*>(m.versionString), r.fileCount(),
+                static_cast<unsigned long long>(m.fileGuid), m.videoClass,
+                m.sourceFpsDenom ? double(m.sourceFpsNom) / m.sourceFpsDenom : 0.0);
+    std::printf("%ux%u, %d bits, black %d, white %d, CFA %08x\n", r.rawi().xRes, r.rawi().yRes, ri.bits_per_pixel,
+                ri.black_level, ri.white_level, unsigned(ri.cfa_pattern));
+    std::printf("camera \"%.32s\" (model 0x%x), VERS \"%s\"\n", reinterpret_cast<const char*>(r.idnt().cameraName),
+                r.idnt().cameraModel, r.vers().c_str());
+    std::printf("%zu video frames, %zu audio blocks", r.frames().size(), r.audio().size());
+    if (r.hasWavi()) std::printf(" (%u Hz, %u ch, %u bits)", r.wavi().samplingRate, r.wavi().channels, r.wavi().bitsPerSample);
+    std::printf("\nblocks:");
+    for (const auto& b : r.blockCounts()) std::printf(" %s %u", b.type.c_str(), b.count);
+    std::printf("\nphone metadata: %d DEBG-wrapped, %d native", r.metaDebgBlocks(), r.metaNativeBlocks());
+    if (r.hasCamera()) {
+        const auto& c = r.camera();
+        std::printf("; PCAM %s %s, camera %s, illuminants %u/%u", c.manufacturer.c_str(), c.model.c_str(),
+                    c.cameraId.c_str(), c.illuminant1, c.illuminant2);
+    }
+    std::printf("\n");
+    if (!r.frames().empty()) {
+        if (const auto* f = r.frameMeta(r.frames()[0].number)) {
+            std::printf("frame %u: ISO %d, %.3f ms, neutral %.3f %.3f %.3f, black %.2f, white %.0f, map %ux%u\n",
+                        f->frameNumber, f->iso, f->exposureTime / 1e6, f->asShotNeutral[0].value(),
+                        f->asShotNeutral[1].value(), f->asShotNeutral[2].value(), f->black[0], f->white, f->mapWidth,
+                        f->mapHeight);
+        }
+    }
+    std::printf("OK\n");
+    return 0;
+}

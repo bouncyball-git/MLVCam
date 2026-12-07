@@ -1,0 +1,123 @@
+# mlvrec's MLV files: phone metadata
+
+mlvrec writes MLV v2.0 files: Magic Lantern's blocks, byte for byte (`core/mlv/mlv_blocks.h`),
+`"v2.0"` in MLVI. A phone's raw frames need more than MLV v2.0 holds: two colour matrices, the
+forward matrices, and for each frame its white balance, its black and white levels, its noise
+profile and its lens shading map. mlvrec stores those in two records, **PCAM** (the camera, once)
+and **PFRM** (a frame), defined here.
+
+## Where the records go
+
+MLV-App and MLVRaw Lab take a block type they don't know as damage (MLV-App then searches the next
+128 MB byte by byte for a block it knows). They skip `NULL`, `BKUP` and `DEBG` blocks by their size
+without reading them. So a record goes in one of two forms, the same bytes after the header:
+
+- **DEBG form** (the default; every MLV reader opens the file):
+
+  | Bytes | |
+  |---|---|
+  | `mlv_debg_hdr_t` | `blockType` "DEBG", `type` = `0x4E4F4850` ("PHON" read as a little-endian u32), `length` = the record's bytes |
+  | 4 | the record's tag: "PCAM" or "PFRM" |
+  | 2 | the record's version (u16) |
+  | 2 | 0 |
+  | ... | the record's body |
+  | 0..7 | zeros up to a multiple of 8 (outside `length`, inside `blockSize`) |
+
+- **Native form** (an option; only readers that know the records open the file well):
+
+  | Bytes | |
+  |---|---|
+  | `mlv_hdr_t` | `blockType` "PCAM" or "PFRM" |
+  | 2 | the record's version (u16) |
+  | 2 | 0 |
+  | ... | the record's body |
+  | 0..7 | zeros up to a multiple of 8 |
+
+A reader takes both forms. In the native form a record's length is `blockSize` - 16 - 4, padding
+included; the bodies below say how long they are, so padding is never read as data. A reader
+ignores a record of a version newer than it knows, and the bytes after the fields it knows in a
+record of its own version. The header's timestamp is the recording's (microseconds from its start).
+
+All numbers are little-endian. `srational` is an i32 numerator and an i32 denominator (Android's
+`Rational`, DNG's SRATIONAL). Matrices are 3x3, by rows. Strings are a u16 byte count and that
+many bytes of UTF-8, no terminator.
+
+## PCAM, version 1: the camera
+
+Once, in the first file, after the standard headers.
+
+| Type | Field | |
+|---|---|---|
+| u32 | flags | 1: illuminant 2 and its matrices given; 2: forward matrices given; 4: calibration matrices given |
+| u16 | illuminant1 | EXIF LightSource (17 Standard A, 21 D65, ...): Android's SENSOR_REFERENCE_ILLUMINANT1 |
+| u16 | illuminant2 | SENSOR_REFERENCE_ILLUMINANT2 (0 if not given) |
+| srational[9] | colorMatrix1 | XYZ -> camera (SENSOR_COLOR_TRANSFORM1) |
+| srational[9] | colorMatrix2 | SENSOR_COLOR_TRANSFORM2 (zeros if not given) |
+| srational[9] | calibration1 | SENSOR_CALIBRATION_TRANSFORM1 (identity if not given) |
+| srational[9] | calibration2 | SENSOR_CALIBRATION_TRANSFORM2 |
+| srational[9] | forward1 | white-balanced camera -> XYZ D50 (SENSOR_FORWARD_MATRIX1; zeros if not given) |
+| srational[9] | forward2 | SENSOR_FORWARD_MATRIX2 |
+| u32 | sensorCfa | the sensor's CFA (`MLV_CFA_*`, DNG's CFAPattern bytes) |
+| u32 | storedCfa | the recorded frames' CFA (RAWI says the same) |
+| i32[4] | activeArray | the sensor's active array: left, top, right, bottom, pixels |
+| i32[4] | recordedArea | the area of the active array the frames show, the same way (before binning) |
+| u8 | binX | pixels of the sensor in one recorded pixel, across (1, 2) |
+| u8 | binY | down |
+| u16 | sensorOrientation | degrees (SENSOR_ORIENTATION) |
+| u8 | lensFacing | 0 back, 1 front, 2 external |
+| u8 | 0 | |
+| u16 | whiteLevel | the sensor's (SENSOR_INFO_WHITE_LEVEL) |
+| f32 | focalLength | mm |
+| f32 | aperture | f-number |
+| f32[2] | sensorSize | the active array's physical size, mm |
+| string | manufacturer | "Google" |
+| string | model | "Pixel 9 Pro XL" |
+| string | cameraId | the camera Android recorded with: the physical camera's ID if known, else the logical one |
+| string | software | what wrote the file: "mlvrec 0.1.0" |
+
+## PFRM, version 1: a frame
+
+Before each VIDF, in the same file, with that frame's number.
+
+| Type | Field | |
+|---|---|---|
+| u32 | frameNumber | the VIDF's |
+| u32 | flags | 1: noise profile given; 2: lens shading map given; 4: the lens shading map is the previous PFRM's (none stored here) |
+| i64 | sensorTimestamp | ns (SENSOR_TIMESTAMP; its time base: SENSOR_INFO_TIMESTAMP_SOURCE) |
+| i64 | exposureTime | ns |
+| i64 | frameDuration | ns |
+| i32 | iso | SENSOR_SENSITIVITY |
+| f32 | focusDistance | diopters (0: infinity) |
+| f32 | focalLength | mm (a zooming camera's) |
+| f32 | aperture | f-number |
+| srational[3] | asShotNeutral | SENSOR_NEUTRAL_COLOR_POINT |
+| f32[4] | black | SENSOR_DYNAMIC_BLACK_LEVEL, per CFA position of the **stored** frame, row by row |
+| f32 | white | SENSOR_DYNAMIC_WHITE_LEVEL |
+| u16 | orientation | the device's rotation when the frame was captured, degrees |
+| u16 | 0 | |
+| f64[8] | noise | if flags & 1: S, O per stored CFA position (noise = sqrt(S x + O), x the signal 0..1) |
+| u16, u16 | mapWidth, mapHeight | if flags & 2 |
+| f32[w x h x 4] | shading | if flags & 2: gains for R, the even rows' green, the odd rows' green, B (four planes, each row by row), over `recordedArea` (Android's LENS_SHADING_MAP, its planes in this order) |
+
+## The standard blocks, for readers that don't know PCAM
+
+- IDNT: `cameraName` the phone's name, `cameraModel` 0 (no Canon ID: MLV-App then takes RAWI's
+  matrix).
+- RAWI: `raw_info.color_matrix1` = the PCAM matrix for D65 (MLV-App uses one matrix),
+  `calibration_illuminant1` its illuminant, `cfa_pattern` the stored CFA, the levels of the first
+  frame.
+- WBAL: `wb_mode` 6 (custom), gains from the first frame's as-shot neutral.
+- MLV-App ignores `cfa_pattern` and takes every frame as RGGB. mlvrec starts a non-RGGB sensor's
+  frames one row and/or column in, so they are RGGB (`storedCfa`), and PCAM's `recordedArea` says
+  where they are.
+
+## File layout
+
+Each file starts with MLVI; the first file then has RAWI, RAWC, IDNT, EXPO, LENS, RTCI, WBAL, WAVI
+(if there is sound), VERS and PCAM; a NULL block pads the headers to the block alignment (4096
+bytes by default). Then frames, each a PFRM, a VIDF and a NULL block up to the block alignment,
+and AUDF blocks, each with its NULL block. A VIDF ends at its frame data rounded up to 4 bytes, an
+AUDF exactly at its sound: readers take a block's bytes after `frameSpace` as the frame or the
+sound (Magic Lantern's mlv_lite pads frames inside the VIDF; padding in an AUDF would be heard). Splitting
+makes `.M00`, `.M01`... after the `.MLV`, each with its own MLVI (the same GUID), as Magic Lantern
+does; `fileCount` is set in every file when the recording ends.

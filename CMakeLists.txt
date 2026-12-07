@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.20)
+project(mlvrec VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 11)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+option(MLVREC_TOOLS "Build the desktop tools and tests" ON)
+
+# The recorder's core: MLV writing (Android and the desktop alike)
+add_library(mlvrec_core STATIC
+  core/mlv/mlv_writer.cpp
+  core/mlv/mlv_phone.cpp
+  core/mlv/mlv_file.cpp
+  core/mlv/mlv_reader.cpp
+)
+target_include_directories(mlvrec_core PUBLIC core)
+target_compile_options(mlvrec_core PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+
+if(MLVREC_TOOLS)
+  add_library(mlvrec_synth STATIC tools/synth.cpp)
+  target_include_directories(mlvrec_synth PUBLIC tools)
+  target_link_libraries(mlvrec_synth PUBLIC mlvrec_core)
+
+  add_executable(mlv_synth tools/mlv_synth.cpp)
+  target_link_libraries(mlv_synth PRIVATE mlvrec_synth)
+
+  add_executable(mlvcheck tools/mlvcheck.cpp)
+  target_link_libraries(mlvcheck PRIVATE mlvrec_core)
+
+  enable_testing()
+  add_executable(test_mlv tests/test_mlv.cpp)
+  target_link_libraries(test_mlv PRIVATE mlvrec_synth)
+  add_test(NAME mlv COMMAND test_mlv ${CMAKE_CURRENT_BINARY_DIR}/test-out)
+endif()

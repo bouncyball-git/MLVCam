@@ -1,0 +1,344 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "mlv/mlv_writer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <random>
+
+namespace mlvrec {
+namespace {
+
+template <typename T>
+T Block(const char type[4]) {
+    T b;
+    std::memset(&b, 0, sizeof b);
+    std::memcpy(&b, type, 4);
+    reinterpret_cast<mlv_hdr_t*>(&b)->blockSize = sizeof(T);
+    return b;
+}
+
+template <typename T>
+void Append(std::vector<uint8_t>& out, const T& block) {
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(&block);
+    out.insert(out.end(), p, p + sizeof(T));
+}
+
+template <size_t N>
+void CopyText(uint8_t (&dst)[N], const std::string& s) {
+    std::memset(dst, 0, N);
+    std::memcpy(dst, s.data(), std::min(s.size(), N - 1));
+}
+
+uint64_t NewGuid() {
+    std::random_device rd;
+    uint64_t g = (uint64_t(rd()) << 32) ^ rd();
+    g ^= uint64_t(std::time(nullptr)) * 0x9E3779B97F4A7C15ull;
+    return g ? g : 1;
+}
+
+size_t Align(size_t n, size_t a) { return (n + a - 1) & ~(a - 1); }
+
+}  // namespace
+
+Writer::Writer(const RecordingInfo& info, const PhoneCamera* camera) : info_(info), guid_(NewGuid()) {
+    if (info_.blockAlign < 512 || (info_.blockAlign & (info_.blockAlign - 1))) info_.blockAlign = 4096;
+    if (info_.payloadAlign < 8 || (info_.payloadAlign & (info_.payloadAlign - 1))) info_.payloadAlign = 64;
+    if (camera) {
+        hasCamera_ = true;
+        camera_ = *camera;
+    }
+}
+
+uint16_t Writer::videoClass() const {
+    return uint16_t(MLV_VIDEO_CLASS_RAW | (info_.lj92 ? MLV_VIDEO_CLASS_FLAG_LJ92 : 0));
+}
+
+size_t Writer::packedFrameBytes() const {
+    return packedBytes(size_t(info_.width) * info_.height, info_.bitsPerPixel);
+}
+
+void Writer::fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const {
+    out.clear();
+    const RecordingInfo& r = info_;
+
+    auto mlvi = Block<mlv_file_hdr_t>("MLVI");
+    std::memcpy(mlvi.versionString, MLV_VERSION_STRING, sizeof MLV_VERSION_STRING);
+    mlvi.fileGuid = guid_;
+    mlvi.fileNum = fileNum;
+    mlvi.videoClass = videoClass();
+    mlvi.audioClass = r.audioChannels ? MLV_AUDIO_CLASS_WAV : 0;
+    mlvi.sourceFpsNom = r.fpsNum;
+    mlvi.sourceFpsDenom = r.fpsDen;
+    Append(out, mlvi);
+
+    if (fileNum == 0) {
+        auto rawi = Block<mlv_rawi_hdr_t>("RAWI");
+        rawi.xRes = r.width;
+        rawi.yRes = r.height;
+        mlv_raw_info_t& ri = rawi.raw_info;
+        ri.api_version = 1;
+        ri.width = r.width;
+        ri.height = r.height;
+        ri.pitch = int32_t(size_t(r.width) * r.bitsPerPixel / 8);
+        ri.frame_size = int32_t(packedFrameBytes());
+        ri.bits_per_pixel = r.bitsPerPixel;
+        ri.black_level = r.blackLevel;
+        ri.white_level = r.whiteLevel;
+        ri.jpeg.width = r.width;
+        ri.jpeg.height = r.height;
+        ri.active_area.y2 = r.height;
+        ri.active_area.x2 = r.width;
+        ri.cfa_pattern = int32_t(r.cfa);
+        ri.calibration_illuminant1 = r.calibrationIlluminant;
+        for (int i = 0; i < 9; ++i) {
+            ri.color_matrix1[2 * i] = r.colorMatrix[i].num;
+            ri.color_matrix1[2 * i + 1] = r.colorMatrix[i].den ? r.colorMatrix[i].den : 1;
+        }
+        ri.dynamic_range = r.dynamicRangeEv100;
+        Append(out, rawi);
+
+        auto rawc = Block<mlv_rawc_hdr_t>("RAWC");
+        rawc.sensor_res_x = r.sensorWidth ? r.sensorWidth : r.width;
+        rawc.sensor_res_y = r.sensorHeight ? r.sensorHeight : r.height;
+        rawc.sensor_crop = uint16_t(std::lround(r.cropFactor * 100));
+        rawc.binning_x = r.binX;
+        rawc.binning_y = r.binY;
+        rawc.offset_x = r.offsetX;
+        rawc.offset_y = r.offsetY;
+        Append(out, rawc);
+
+        auto idnt = Block<mlv_idnt_hdr_t>("IDNT");
+        CopyText(idnt.cameraName, r.cameraName);
+        CopyText(idnt.cameraSerial, r.cameraSerial);
+        Append(out, idnt);
+
+        auto expo = Block<mlv_expo_hdr_t>("EXPO");
+        expo.isoValue = r.iso;
+        expo.isoAnalog = r.iso;
+        expo.shutterValue = r.shutterUs;
+        Append(out, expo);
+
+        auto lens = Block<mlv_lens_hdr_t>("LENS");
+        lens.focalLength = uint16_t(std::lround(r.focalLength));
+        lens.focalDist = 65535;
+        lens.aperture = uint16_t(std::lround(r.aperture * 100));
+        CopyText(lens.lensName, r.lensName);
+        Append(out, lens);
+
+        auto rtci = Block<mlv_rtci_hdr_t>("RTCI");
+        const time_t t = time_t(r.startUnixSeconds ? r.startUnixSeconds : std::time(nullptr));
+        std::tm tm{};
+        localtime_r(&t, &tm);
+        rtci.tm_sec = uint16_t(tm.tm_sec);
+        rtci.tm_min = uint16_t(tm.tm_min);
+        rtci.tm_hour = uint16_t(tm.tm_hour);
+        rtci.tm_mday = uint16_t(tm.tm_mday);
+        rtci.tm_mon = uint16_t(tm.tm_mon);
+        rtci.tm_year = uint16_t(tm.tm_year);
+        rtci.tm_wday = uint16_t(tm.tm_wday);
+        rtci.tm_yday = uint16_t(tm.tm_yday);
+        rtci.tm_isdst = uint16_t(tm.tm_isdst);
+        Append(out, rtci);
+
+        auto wbal = Block<mlv_wbal_hdr_t>("WBAL");
+        wbal.wb_mode = 6;  // custom: the gains (dcraw's multipliers, 1024 = 1)
+        const double g = r.asShotNeutral[1].value();
+        auto gain = [g](const Rational& n) {
+            const double v = n.value();
+            return uint32_t(v > 0 && g > 0 ? std::lround(1024.0 * g / v) : 1024);
+        };
+        wbal.wbgain_r = gain(r.asShotNeutral[0]);
+        wbal.wbgain_g = 1024;
+        wbal.wbgain_b = gain(r.asShotNeutral[2]);
+        Append(out, wbal);
+
+        if (r.audioChannels) {
+            auto wavi = Block<mlv_wavi_hdr_t>("WAVI");
+            wavi.format = 1;
+            wavi.channels = uint16_t(r.audioChannels);
+            wavi.samplingRate = uint32_t(r.audioRate);
+            wavi.blockAlign = uint16_t(r.audioChannels * r.audioBits / 8);
+            wavi.bytesPerSecond = uint32_t(r.audioRate) * wavi.blockAlign;
+            wavi.bitsPerSample = uint16_t(r.audioBits);
+            Append(out, wavi);
+        }
+
+        // VERS: "<module> <version>", padded to 4 bytes (as ML's mlv_build_vers)
+        {
+            const std::string& s = r.software;
+            const size_t size = Align(sizeof(mlv_vers_hdr_t) + s.size() + 1, 4);
+            auto vers = Block<mlv_vers_hdr_t>("VERS");
+            vers.blockSize = uint32_t(size);
+            vers.length = uint32_t(s.size());
+            const size_t at = out.size();
+            out.resize(at + size, 0);
+            std::memcpy(out.data() + at, &vers, sizeof vers);
+            std::memcpy(out.data() + at + sizeof vers, s.data(), s.size());
+        }
+
+        if (hasCamera_) {
+            std::vector<uint8_t> body;
+            encodeBody(camera_, body);
+            appendRecordBlock(r.metaForm, "PCAM", kPcamVersion, body, 1, out);
+        }
+    }
+
+    // The headers' timestamps (after MLVI's, which has none): 1 us, as a camera's are a moment after
+    // the recording's start; never 0, which mlv_dump takes as "no WAVI" (and then corrupts the sound)
+    for (size_t at = sizeof(mlv_file_hdr_t); at + sizeof(mlv_hdr_t) <= out.size();) {
+        mlv_hdr_t h;
+        std::memcpy(&h, out.data() + at, sizeof h);
+        h.timestamp = 1;
+        std::memcpy(out.data() + at, &h, sizeof h);
+        at += h.blockSize;
+    }
+
+    // A NULL block up to the alignment (at least its 16-byte header)
+    const size_t at = out.size();
+    const size_t padded = AlignBlock(at + sizeof(mlv_hdr_t));
+    out.resize(padded, 0);
+    nullBlock(out.data() + at, padded - at);
+}
+
+void Writer::finishFileHeader(uint8_t* p, uint16_t fileCount, uint32_t videoFrames, uint32_t audioFrames,
+                              uint32_t fileFlags) {
+    mlv_file_hdr_t h;
+    std::memcpy(&h, p, sizeof h);
+    h.fileCount = fileCount;
+    h.videoFrameCount = videoFrames;
+    h.audioFrameCount = audioFrames;
+    h.fileFlags = fileFlags;
+    std::memcpy(p, &h, sizeof h);
+}
+
+void Writer::nullBlock(uint8_t* at, size_t bytes) {
+    mlv_hdr_t h{};
+    std::memcpy(h.blockType, "NULL", 4);
+    h.blockSize = uint32_t(bytes);
+    std::memcpy(at, &h, sizeof h);
+    std::memset(at + sizeof h, 0, bytes - sizeof h);
+}
+
+void Writer::frameMeta(const PhoneFrame& frame, uint64_t timestampUs, std::vector<uint8_t>& out) const {
+    out.clear();
+    std::vector<uint8_t> body;
+    encodeBody(frame, body);
+    appendRecordBlock(info_.metaForm, "PFRM", kPfrmVersion, body, timestampUs, out);
+}
+
+Writer::Slot Writer::layoutVideo(size_t metaBytes) const {
+    Slot s;
+    s.metaBytes = metaBytes;
+    s.vidfOffset = metaBytes;
+    s.payloadOffset = Align(metaBytes + sizeof(mlv_vidf_hdr_t), info_.payloadAlign);
+    return s;
+}
+
+Writer::Slot Writer::layoutAudio() const {
+    Slot s;
+    s.payloadOffset = Align(sizeof(mlv_audf_hdr_t), info_.payloadAlign);
+    return s;
+}
+
+size_t Writer::slotCapacity(const Slot& slot, size_t maxPayload) const {
+    // the block (VIDF rounded to 4 bytes), and room for a NULL block after it
+    return AlignBlock(slot.payloadOffset + Align(maxPayload, 4) + sizeof(mlv_hdr_t));
+}
+
+size_t Writer::Finish(uint8_t* slotStart, const Slot& slot, size_t headerBytes, size_t blockEnd) const {
+    // zeros between the header and the data; then a NULL block from the block's end to the
+    // alignment (the frame data's block ends with its data: a reader takes the block's bytes after
+    // frameSpace as the frame or the sound)
+    std::memset(slotStart + slot.vidfOffset + headerBytes, 0, slot.payloadOffset - slot.vidfOffset - headerBytes);
+    size_t total = AlignBlock(blockEnd);
+    if (total != blockEnd && total - blockEnd < sizeof(mlv_hdr_t)) total += info_.blockAlign;
+    if (total != blockEnd) nullBlock(slotStart + blockEnd, total - blockEnd);
+    return total;
+}
+
+size_t Writer::finishVideo(uint8_t* slotStart, const Slot& slot, const uint8_t* meta, uint32_t frameNumber,
+                           uint64_t timestampUs, size_t payloadBytes) const {
+    if (slot.metaBytes && meta) std::memcpy(slotStart, meta, slot.metaBytes);
+    // the VIDF ends at the frame data rounded up to 4 bytes (as ML pads it)
+    const size_t end = slot.payloadOffset + payloadBytes, blockEnd = Align(end, 4);
+    std::memset(slotStart + end, 0, blockEnd - end);
+    const size_t total = Finish(slotStart, slot, sizeof(mlv_vidf_hdr_t), blockEnd);
+    auto vidf = Block<mlv_vidf_hdr_t>("VIDF");
+    vidf.blockSize = uint32_t(blockEnd - slot.vidfOffset);
+    vidf.timestamp = timestampUs;
+    vidf.frameNumber = frameNumber;
+    // crop position in 8x2 blocks, pan in pixels (as ML)
+    vidf.cropPosX = uint16_t((info_.offsetX > 0 ? info_.offsetX : 0) & ~7);
+    vidf.cropPosY = uint16_t((info_.offsetY > 0 ? info_.offsetY : 0) & ~1);
+    vidf.panPosX = uint16_t(info_.offsetX > 0 ? info_.offsetX : 0);
+    vidf.panPosY = uint16_t(info_.offsetY > 0 ? info_.offsetY : 0);
+    vidf.frameSpace = uint32_t(slot.payloadOffset - slot.vidfOffset - sizeof(mlv_vidf_hdr_t));
+    std::memcpy(slotStart + slot.vidfOffset, &vidf, sizeof vidf);
+    return total;
+}
+
+size_t Writer::finishAudio(uint8_t* slotStart, const Slot& slot, uint32_t frameNumber, uint64_t timestampUs,
+                           size_t payloadBytes) const {
+    // the AUDF ends exactly at the sound: any byte after it would be heard
+    const size_t blockEnd = slot.payloadOffset + payloadBytes;
+    const size_t total = Finish(slotStart, slot, sizeof(mlv_audf_hdr_t), blockEnd);
+    auto audf = Block<mlv_audf_hdr_t>("AUDF");
+    audf.blockSize = uint32_t(blockEnd - slot.vidfOffset);
+    audf.timestamp = timestampUs;
+    audf.frameNumber = frameNumber;
+    audf.frameSpace = uint32_t(slot.payloadOffset - slot.vidfOffset - sizeof(mlv_audf_hdr_t));
+    std::memcpy(slotStart + slot.vidfOffset, &audf, sizeof audf);
+    return total;
+}
+
+size_t packedBytes(size_t count, int bpp) { return (count * size_t(bpp) + 15) / 16 * 2; }
+
+void packBits(const uint16_t* values, size_t count, int bpp, uint8_t* out) {
+    if (bpp == 16) {
+        std::memcpy(out, values, count * 2);
+        return;
+    }
+    const uint32_t mask = (1u << bpp) - 1;
+    uint64_t acc = 0;  // bits not yet written, at the bottom
+    int bits = 0;
+    uint8_t* o = out;
+    for (size_t i = 0; i < count; ++i) {
+        acc = (acc << bpp) | (values[i] & mask);
+        bits += bpp;
+        while (bits >= 16) {
+            bits -= 16;
+            const uint16_t w = uint16_t(acc >> bits);
+            *o++ = uint8_t(w);
+            *o++ = uint8_t(w >> 8);
+        }
+    }
+    if (bits) {
+        const uint16_t w = uint16_t(acc << (16 - bits));
+        *o++ = uint8_t(w);
+        *o++ = uint8_t(w >> 8);
+    }
+}
+
+void unpackBits(const uint8_t* packed, size_t count, int bpp, uint16_t* out) {
+    if (bpp == 16) {
+        std::memcpy(out, packed, count * 2);
+        return;
+    }
+    const uint32_t mask = (1u << bpp) - 1;
+    uint64_t acc = 0;
+    int bits = 0;
+    const uint8_t* p = packed;
+    for (size_t i = 0; i < count; ++i) {
+        while (bits < bpp) {
+            acc = (acc << 16) | (uint32_t(p[0]) | uint32_t(p[1]) << 8);
+            p += 2;
+            bits += 16;
+        }
+        bits -= bpp;
+        out[i] = uint16_t((acc >> bits) & mask);
+    }
+}
+
+}  // namespace mlvrec
