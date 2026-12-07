@@ -231,11 +231,40 @@ static void TestLj92Limit() {
     CHECK(enc.encode({v.data(), info.width, info.height, size_t(info.width), 14}, out.data(), out.size()) > 0);
 }
 
+// WBAL's custom gains are the as-shot neutral over green (ML's "1/canon_gain"; mlv_dump writes
+// them as AsShotNeutral), not dcraw's multipliers
+static void TestWhiteBalance() {
+    RecordingInfo info;
+    info.width = 64;
+    info.height = 32;
+    info.asShotNeutral[0] = {500, 1000};
+    info.asShotNeutral[1] = {1000, 1000};
+    info.asShotNeutral[2] = {700, 1000};
+    Writer w(info, nullptr);
+    std::vector<uint8_t> h;
+    w.fileHeaders(0, h);
+    bool found = false;
+    for (size_t at = 0; at + 16 <= h.size();) {
+        uint32_t size;
+        std::memcpy(&size, &h[at + 4], 4);
+        if (size < 16) break;
+        if (std::memcmp(&h[at], "WBAL", 4) == 0 && at + sizeof(mlv_wbal_hdr_t) <= h.size()) {
+            mlv_wbal_hdr_t b;
+            std::memcpy(&b, &h[at], sizeof b);
+            CHECK(b.wb_mode == 6 && b.wbgain_r == 512 && b.wbgain_g == 1024 && b.wbgain_b == 717);
+            found = true;
+        }
+        at += size;
+    }
+    CHECK(found);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "test-out";
     std::filesystem::create_directories(dir);
     TestPacking();
     TestRecords();
+    TestWhiteBalance();
     TestRecording(dir, MetaForm::Debg, 0, true, 10);
     TestRecording(dir, MetaForm::Debg, 3 * 1024 * 1024, true, 12);  // ~9 files
     TestRecording(dir, MetaForm::Debg, 0, false, 14);

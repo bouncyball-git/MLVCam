@@ -95,7 +95,19 @@ host): it reads the files, split ones too, without an error; its DNGs of the fra
 written values at 10, 12 and 14 bits, uncompressed and LJ92 in both layouts; its WAV exactly the
 written sound.
 
+## On a phone
+
+A Pixel 9 Pro XL records the main camera's full sensor (4080 x 3072 RAW16, 10 bits, 30 fps) as
+LJ92 MLV with no dropped frames while the storage keeps up: 3.9 to 4.8 bits a pixel on real
+frames (6 to 7.4 MB a frame, 180 to 220 MB/s), the encoders at about 50 ms a frame each (six of
+them, a fifth of their time). Its flash takes ~185 MB/s for the first ~4 GB, then ~105 MB/s
+(nearly full storage, its fast cache used up): from about half a minute in, full-sensor 30 fps
+drops frames. The recorder's write-behind (FileSink) keeps the flash writing all along, so the
+ring shows this at once and stopping doesn't wait for gigabytes of page cache; a stop with a full
+ring takes as long as writing it out. Smaller frames (crop, binning, a lower frame rate) are step 4.
+
 ## Next
 
-3. (Left of it: recording on the phone itself and opening its files in MLV-App and MLVRaw Lab.)
-4. Sound and its sync; manual exposure; then crop and binning modes, HTJ2K, recording to a USB SSD.
+3. (Left of it: opening the phone's files in MLV-App and MLVRaw Lab.)
+4. Crop and binning modes and frame rates the storage sustains; sound and its sync; manual
+   exposure; HTJ2K; recording to a USB SSD.

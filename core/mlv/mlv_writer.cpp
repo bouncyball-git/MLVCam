@@ -153,11 +153,13 @@ void Writer::fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const {
         Append(out, rtci);
 
         auto wbal = Block<mlv_wbal_hdr_t>("WBAL");
-        wbal.wb_mode = 6;  // custom: the gains (dcraw's multipliers, 1024 = 1)
+        // custom: the as-shot neutral relative to green, 1024 = 1 (ML's "1/canon_gain": the inverse of
+        // dcraw's multipliers; mlv_dump writes them as AsShotNeutral, MLV-App and MLVRaw Lab read them so)
+        wbal.wb_mode = 6;
         const double g = r.asShotNeutral[1].value();
         auto gain = [g](const Rational& n) {
             const double v = n.value();
-            return uint32_t(v > 0 && g > 0 ? std::lround(1024.0 * g / v) : 1024);
+            return uint32_t(v > 0 && g > 0 ? std::lround(1024.0 * v / g) : 1024);
         };
         wbal.wbgain_r = gain(r.asShotNeutral[0]);
         wbal.wbgain_g = 1024;

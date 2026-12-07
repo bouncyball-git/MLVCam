@@ -128,6 +128,7 @@ bool FileSink::StartFile(uint16_t fileNum, std::string* error) {
         return false;
     }
     fileBytes_ = headers_.size();
+    sentTo_ = waitedTo_ = 0;
     total_ += headers_.size();
     return true;
 }
@@ -162,7 +163,25 @@ bool FileSink::write(const iovec* parts, int count, uint32_t videoFrames, uint32
     total_ += bytes;
     files_.back().videoFrames += videoFrames;
     files_.back().audioFrames += audioFrames;
+    WriteBehind();
     return true;
+}
+
+void FileSink::WriteBehind() {
+#ifdef __linux__
+    const uint64_t window = options_.writeBehind;
+    if (!window || options_.direct || fileBytes_ - sentTo_ < window) return;
+    // the window just written: to the storage, not waited for
+    ::sync_file_range(fd_, off64_t(sentTo_), off64_t(fileBytes_ - sentTo_), SYNC_FILE_RANGE_WRITE);
+    // the one before it: waited for (the storage's pace), then out of the page cache
+    if (sentTo_ > waitedTo_) {
+        ::sync_file_range(fd_, off64_t(waitedTo_), off64_t(sentTo_ - waitedTo_),
+                          SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER);
+        ::posix_fadvise(fd_, off_t(waitedTo_), off_t(sentTo_ - waitedTo_), POSIX_FADV_DONTNEED);
+        waitedTo_ = sentTo_;
+    }
+    sentTo_ = fileBytes_;
+#endif
 }
 
 bool FileSink::FinishFile(std::string* error) {

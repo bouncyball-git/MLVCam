@@ -24,6 +24,8 @@ import android.view.OrientationEventListener
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -58,6 +60,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var resumed = false
     @Volatile private var cameraOpen = false
     @Volatile private var recording = false
+    @Volatile private var saving = false   // a recording's last frames being written
     private var lastStillShown = ""
 
     private val fpsChoices = listOf(24, 25, 30, 48, 50, 60)
@@ -97,6 +100,27 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             override fun onOrientationChanged(degrees: Int) {
                 if (degrees != ORIENTATION_UNKNOWN) Native.setDeviceRotation(degrees)
             }
+        }
+        // edge to edge (Android 15+): the figures below the status bar, the buttons above the navigation bar
+        val controls = findViewById<View>(R.id.controls)
+        val controlsPadding = controls.paddingBottom
+        findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { _, insets ->
+            val top: Int
+            val bottom: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                top = bars.top
+                bottom = bars.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                top = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                bottom = insets.systemWindowInsetBottom
+            }
+            (statusText.layoutParams as ViewGroup.MarginLayoutParams).topMargin = top
+            statusText.requestLayout()
+            controls.setPadding(controls.paddingLeft, controls.paddingTop, controls.paddingRight, controlsPadding + bottom)
+            insets
         }
         rawCameras = findRawCameras()
         if (rawCameras.isEmpty()) statusText.text = "No camera with RAW output on this phone."
@@ -205,8 +229,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val wasRecording = recording
         recording = false
         recordButton.isActivated = false
-        worker.execute {
-            if (wasRecording) Native.stopRecording()
+        if (wasRecording) saving = true
+        worker.execute {   // (the recording stopped first, then the camera: in order)
+            if (wasRecording) {
+                Native.stopRecording()
+                saving = false
+            }
             Native.close()
         }
     }
@@ -235,27 +263,36 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun toggleRecording() {
         if (!cameraOpen) return
-        if (!recording) {
-            val path = File(outputDir(), "M${stamp()}.MLV").absolutePath
-            val lj92 = lj92Box.isChecked
-            val ring = ringMb()
-            recording = true
-            recordButton.isActivated = true
-            worker.execute {
-                if (!Native.startRecording(path, lj92, false, ring, 0L)) {
-                    val e = Native.lastError()
-                    recording = false
-                    ui.post { recordButton.isActivated = false; toast("Record: $e") }
-                }
+        if (recording) return stopRecording()
+        if (saving) return toast("Still saving the last recording…")
+        val path = File(outputDir(), "M${stamp()}.MLV").absolutePath
+        val lj92 = lj92Box.isChecked
+        val ring = ringMb()
+        recording = true
+        recordButton.isActivated = true
+        worker.execute {
+            if (!Native.startRecording(path, lj92, false, ring, 0L)) {
+                val e = Native.lastError()
+                recording = false
+                ui.post { recordButton.isActivated = false; toast("Record: $e") }
             }
-        } else {
-            recording = false
-            recordButton.isActivated = false
-            worker.execute {
+        }
+    }
+
+    // On a thread of its own: the camera (preview, stills) goes on while the last frames are written
+    private fun stopRecording() {
+        recording = false
+        saving = true
+        recordButton.isActivated = false
+        worker.execute {   // (after a start still queued)
+            Thread {
+                val t0 = System.nanoTime()
                 val ok = Native.stopRecording()
                 val e = if (ok) "" else Native.lastError()
+                Log.i(TAG, "stop took ${(System.nanoTime() - t0) / 1000000} ms")
+                saving = false
                 ui.post { toast(if (ok) "Saved in ${outputDir()}" else "Recording failed: $e") }
-            }
+            }.start()
         }
     }
 
@@ -280,8 +317,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    private var ticks = 0
+
     private fun showStatus() {
         val s = Status(Native.status())
+        if (s.recording && ++ticks % 16 == 0)   // (every 4 s, for adb logcat)
+            Log.i(TAG, String.format(Locale.US, "rec %.0f s: %d written, %d dropped, %.0f MB, buffer %.0f MB, staging %d, encode %.1f ms",
+                s.recordSeconds, s.written, s.dropped, s.bytes / 1e6, s.ringUsed / 1048576.0, s.stagingUsed, s.encodeMs))
         val sb = StringBuilder()
         if (!s.open) {
             if (rawCameras.isNotEmpty()) sb.append("camera ${rawCameras.getOrNull(cameraIndex)} closed")
@@ -297,7 +339,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 sb.append(String.format(Locale.US, "buffer %.0f/%.0f MB  staging %d/%d  encode %.1f ms  no meta %d",
                     s.ringUsed / 1048576.0, s.ringSize / 1048576.0, s.stagingUsed, s.stagingSize, s.encodeMs, s.withoutMeta))
             }
-            if (s.stillsPending > 0) sb.append("\nstill…")
+            if (saving) sb.append("saving…\n")
+            if (s.stillsPending > 0) sb.append("still…")
         }
         statusText.text = sb.toString()
         val still = Native.lastStill()

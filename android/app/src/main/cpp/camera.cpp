@@ -495,13 +495,14 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     return true;
 }
 
-bool Camera::stopRecording(std::string* error) {
-    std::unique_ptr<Recorder> rec;
+std::unique_ptr<Recorder> Camera::detachRecorder() {
     recording_ = false;
-    {
-        std::lock_guard<std::mutex> lk(recMutex_);
-        rec = std::move(recorder_);
-    }
+    std::lock_guard<std::mutex> lk(recMutex_);
+    return std::move(recorder_);
+}
+
+bool Camera::stopRecording(std::string* error) {
+    std::unique_ptr<Recorder> rec = detachRecorder();
     if (!rec) {
         if (error) *error = "not recording";
         return false;

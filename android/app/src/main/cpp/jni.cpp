@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "camera.h"
 
+#include <android/log.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
 #include <atomic>
@@ -80,11 +81,21 @@ JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_startRecording(JNIEnv* env
     return gCamera->startRecording(Str(env, path), o, &err) ? JNI_TRUE : Fail(err);
 }
 
+// Stops the recording: its last frames written, its files closed (a while), the camera free
+// meanwhile (stills, the status, even another recording's start)
 JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_stopRecording(JNIEnv*, jclass) {
-    std::lock_guard<std::mutex> lk(gMutex);
-    if (!gCamera) return Fail("no camera open");
+    std::unique_ptr<mlvrec::Recorder> rec;
+    {
+        std::lock_guard<std::mutex> lk(gMutex);
+        if (gCamera) rec = gCamera->detachRecorder();
+    }
+    if (!rec) return Fail("not recording");
     std::string err;
-    return gCamera->stopRecording(&err) ? JNI_TRUE : Fail(err);
+    const bool ok = rec->stop(&err);
+    const mlvrec::RecorderStats s = rec->stats();
+    __android_log_print(ANDROID_LOG_INFO, "mlvrec", "recorded %llu frames (%llu dropped), %.1f MB",
+                        (unsigned long long)s.written, (unsigned long long)s.dropped, s.bytes / 1e6);
+    return ok ? JNI_TRUE : Fail("recording: " + err);
 }
 
 JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_takeStill(JNIEnv* env, jclass, jstring path, jboolean lossless) {

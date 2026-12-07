@@ -64,6 +64,7 @@ void Run(const std::string& dir, const Case& c) {
     cfg.maxWriteBytes = 1u << 20;
     cfg.file.splitBytes = c.split;
     cfg.file.direct = c.direct;
+    cfg.file.writeBehind = 1u << 20;   // (exercised: the recordings are a few dozen MB)
     cfg.testWriteDelayMs = c.writeDelayMs;
 
     const std::string path = dir + "/R_" + c.name + ".MLV";

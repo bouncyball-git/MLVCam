@@ -62,6 +62,9 @@ public:
 
     bool startRecording(const std::string& path, const RecordOptions& options, std::string* error);
     bool stopRecording(std::string* error);
+    // The recording taken off the camera (its frames no longer fed), to be stopped by the caller
+    // without holding anything up: its last frames written and its files closed take a while
+    std::unique_ptr<Recorder> detachRecorder();
     // The next raw frame as a DNG at `path` (written on a thread of its own)
     bool takeStill(const std::string& path, bool lossless, std::string* error);
 
