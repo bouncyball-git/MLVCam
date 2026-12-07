@@ -20,6 +20,7 @@ std::unique_ptr<Camera> gCamera;
 std::mutex gTextMutex;   // the texts below
 std::string gError, gCameraError, gLastStill;
 std::atomic<int> gRotation{0};
+mlvrec::app::Exposure gExposure;   // (under gMutex)
 
 std::string Str(JNIEnv* env, jstring s) {
     if (!s) return {};
@@ -41,14 +42,15 @@ extern "C" {
 
 // Opens camera `id` and starts its RAW16 stream and preview (on `surface`). False: lastError().
 JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_open(JNIEnv* env, jclass, jstring id, jstring make, jstring model, jint fps,
-                                                           jobject surface) {
+                                                           jint rawWidth, jint rawHeight, jobject surface) {
     std::lock_guard<std::mutex> lk(gMutex);
     gCamera.reset();
     auto cam = std::make_unique<Camera>();
     std::string err;
-    if (!cam->open(Str(env, id), Str(env, make), Str(env, model), fps, &err)) return Fail(err);
+    if (!cam->open(Str(env, id), Str(env, make), Str(env, model), fps, rawWidth, rawHeight, &err)) return Fail(err);
     ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
     cam->setDeviceRotation(gRotation);
+    cam->setExposure(gExposure, nullptr);   // (kept: applied as the preview starts)
     if (!cam->startPreview(window, &err)) return Fail(err);
     gCamera = std::move(cam);
     return JNI_TRUE;
@@ -68,17 +70,35 @@ JNIEXPORT jintArray JNICALL Java_org_mlvrec_app_Native_rawSize(JNIEnv* env, jcla
     return a;
 }
 
-JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_startRecording(JNIEnv* env, jclass, jstring path, jboolean lj92,
-                                                                     jboolean nativeMeta, jint ringMb, jlong splitBytes) {
+JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_startRecording(JNIEnv* env, jclass, jstring path, jint cropWidth,
+                                                                     jint cropHeight, jint bin, jboolean lj92, jboolean nativeMeta,
+                                                                     jint ringMb, jlong splitBytes) {
     std::lock_guard<std::mutex> lk(gMutex);
     if (!gCamera) return Fail("no camera open");
     mlvrec::app::RecordOptions o;
+    o.cropWidth = cropWidth;
+    o.cropHeight = cropHeight;
+    o.bin = bin;
     o.lj92 = lj92;
     o.nativeMeta = nativeMeta;
     o.ringBytes = size_t(std::max(64, int(ringMb))) << 20;
     o.splitBytes = uint64_t(std::max<jlong>(0, splitBytes));
     std::string err;
     return gCamera->startRecording(Str(env, path), o, &err) ? JNI_TRUE : Fail(err);
+}
+
+// {width, height, x, y, bin} of a recording of these crop and binning (zeros: no camera open)
+JNIEXPORT jintArray JNICALL Java_org_mlvrec_app_Native_recordArea(JNIEnv* env, jclass, jint cropWidth, jint cropHeight, jint bin) {
+    mlvrec::app::Camera::Area a;
+    a.bin = 0;
+    {
+        std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
+        if (lk.owns_lock() && gCamera) a = gCamera->recordArea(cropWidth, cropHeight, bin);
+    }
+    const jint v[5] = {a.outWidth, a.outHeight, a.x, a.y, a.bin};
+    jintArray r = env->NewIntArray(5);
+    env->SetIntArrayRegion(r, 0, 5, v);
+    return r;
 }
 
 // Stops the recording: its last frames written, its files closed (a while), the camera free
@@ -103,6 +123,18 @@ JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_takeStill(JNIEnv* env, jcl
     if (!gCamera) return Fail("no camera open");
     std::string err;
     return gCamera->takeStill(Str(env, path), lossless, &err) ? JNI_TRUE : Fail(err);
+}
+
+// Exposure: mode 0 auto, 1 locked, 2 manual (ISO, exposure ns: 0 half the frame); on the running
+// camera at once, and for its next opening (open() takes it from here)
+JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_setExposure(JNIEnv*, jclass, jint mode, jint iso, jlong exposureNs) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    gExposure.mode = mode;
+    gExposure.iso = iso;
+    gExposure.exposureNs = exposureNs;
+    if (!gCamera) return JNI_TRUE;
+    std::string err;
+    return gCamera->setExposure(gExposure, &err) ? JNI_TRUE : Fail(err);
 }
 
 JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_setDeviceRotation(JNIEnv*, jclass, jint degrees) {

@@ -104,10 +104,28 @@ them, a fifth of their time). Its flash takes ~185 MB/s for the first ~4 GB, the
 (nearly full storage, its fast cache used up): from about half a minute in, full-sensor 30 fps
 drops frames. The recorder's write-behind (FileSink) keeps the flash writing all along, so the
 ring shows this at once and stopping doesn't wait for gigabytes of page cache; a stop with a full
-ring takes as long as writing it out. Smaller frames (crop, binning, a lower frame rate) are step 4.
+ring takes as long as writing it out.
+
+### Modes
+
+The app records any RAW16 output the camera has (the Pixel's main camera: 4080 x 3072 up to 30
+fps; 4080 x 2288, 2032 x 1536 and 2016 x 1136 up to 60), at the frame rates of its fixed AE ranges
+(manual exposure: any of 24, 25, 30, 48, 50, 60 up to the output's fastest), cropped (full, 16:9,
+2.39:1, UHD, 1440p, 1080p; a centred window drawn over the preview) and optionally binned 2x2 by
+mlvrec (the four same-colour values summed: two bits more, nothing rounded off; black, white and
+the noise profile scaled to match). The status shows each mode's MB/s, about, before recording.
+On the Pixel, all of these held with no drops over 6 s: 4080 x 2286 at 60 fps (~265 MB/s, the
+flash's fast part), 2032 x 1534 (the sensor's own binning) at 60 fps (~85 MB/s), 4080 x 3070
+binned to 2040 x 1146 12-bit at 30 fps (~42 MB/s), 2.39:1 from 4080 x 2288 at 30 fps (~100 MB/s).
+
+Exposure is auto, locked (AE, AWB and focus held as they are) or manual (ISO in third stops,
+shutter 180 degrees or 1/24 to 1/8000, focus held, the frame duration set: 25 fps is exact on
+the Pixel). In low light the Pixel's AE lengthens frames past its fixed range (30 fps comes at
+29.73); the file then says the rate the frames come at, as of the start.
+
+Every choice is kept for the next start.
 
 ## Next
 
 3. (Left of it: opening the phone's files in MLV-App and MLVRaw Lab.)
-4. Crop and binning modes and frame rates the storage sustains; sound and its sync; manual
-   exposure; HTJ2K; recording to a USB SSD.
+4. Sound and its sync; HTJ2K; recording to a USB SSD.

@@ -1,7 +1,7 @@
 // The recorder: raw frames from the camera to an MLV recording, on threads of its own.
 //
 //   camera thread  pushFrame: the frame copied into a staging buffer (none free: the frame is
-//                  dropped), values above the bit depth clipped to it, queued in the order it came; the camera's buffer is free again as
+//                  dropped), binned if asked, values above the bit depth clipped to it, queued in the order it came; the camera's buffer is free again as
 //                  soon as it returns
 //   result thread  pushMetadata: the frame's capture result (Android's comes apart from the image)
 //   encoders       each frame with its result (or without: once a later frame's has come, the
@@ -40,6 +40,9 @@ namespace mlvrec {
 
 struct RecorderConfig {
     RecordingInfo info;  // the frames as stored (their size, bits, LJ92 or not...)
+    // 2: the frames given are binned 2x2 (pushFrame's are twice the size each way; the stored
+    // values sums of four: info's bits, levels and the PFRMs say so: the caller's)
+    int bin = 1;
     bool hasCamera = false;
     PhoneCamera camera;  // PCAM
     int encoderThreads = 0;            // 0: the cores less two, 1 to 6
@@ -74,8 +77,8 @@ public:
 
     bool start(const std::string& path, const RecorderConfig& config, std::string* error);
 
-    // A frame (the recording's width x height, `stride` values a row) and its sensor timestamp
-    // (ns). Copies it; false if it was dropped (or the recorder isn't recording).
+    // A frame (the recording's width x height, times `bin` each way; `stride` values a row) and
+    // its sensor timestamp (ns). Copies it; false if it was dropped (or the recorder isn't recording).
     bool pushFrame(const uint16_t* data, size_t stride, int64_t sensorTimestampNs);
     // A frame's capture result, matched to its frame by `meta.sensorTimestamp`. Before or after
     // the frame.

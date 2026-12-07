@@ -2,6 +2,7 @@
 #include "rec/recorder.h"
 
 #include "mlv/frame_encoder.h"
+#include "rec/bayer.h"
 
 #include <algorithm>
 #include <chrono>
@@ -35,7 +36,7 @@ bool Recorder::start(const std::string& path, const RecorderConfig& config, std:
     }
     config_ = config;
     const RecordingInfo& info = config_.info;
-    if (info.width < 2 || info.height < 2 || (info.width & 1) || (info.height & 1)) {
+    if (info.width < 2 || info.height < 2 || (info.width & 1) || (info.height & 1) || (config_.bin != 1 && config_.bin != 2)) {
         if (error) *error = "bad frame size";
         return false;
     }
@@ -109,11 +110,8 @@ bool Recorder::pushFrame(const uint16_t* data, size_t stride, int64_t sensorTime
     // (a sensor's values above its white level would break the stream: LJ92's precision, the packing)
     uint16_t* dst = staging_[size_t(buffer)].data();
     const uint16_t top = uint16_t((1u << info.bitsPerPixel) - 1);
-    for (int y = 0; y < info.height; ++y) {
-        const uint16_t* src = data + size_t(y) * stride;
-        uint16_t* out = dst + size_t(y) * info.width;
-        for (int x = 0; x < info.width; ++x) out[x] = std::min(src[x], top);   // (vectorized: a copy's speed)
-    }
+    if (config_.bin == 2) binBayer2x2(data, stride, info.width, info.height, top, dst);
+    else copyClipped(data, stride, info.width, info.height, top, dst);
     {
         std::lock_guard<std::mutex> lk(mutex_);
         if (firstTimestamp_ < 0) firstTimestamp_ = sensorTimestampNs;

@@ -19,6 +19,7 @@ add_library(mlvrec_core STATIC
   core/mlv/frame_encoder.cpp
   core/lj92/lj92_encoder.cpp
   core/rec/recorder.cpp
+  core/rec/bayer.cpp
   core/dng/dng_writer.cpp
 )
 find_package(Threads REQUIRED)

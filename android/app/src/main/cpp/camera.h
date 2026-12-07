@@ -30,10 +30,21 @@
 namespace mlvrec::app {
 
 struct RecordOptions {
+    int cropWidth = 0, cropHeight = 0;   // the recorded frame (after binning), centred; 0: as large as it goes
+    int bin = 1;                         // 2: binned 2x2 (sums: two bits more)
     bool lj92 = true;
     bool nativeMeta = false;  // PCAM/PFRM as blocks of their own (else DEBG)
     size_t ringBytes = 256u << 20;
     uint64_t splitBytes = 0;
+};
+
+// Exposure: auto; locked (exposure, white balance and focus held as they are); manual (ISO and
+// shutter given, the frame rate exact, focus held)
+struct Exposure {
+    enum Mode { kAuto = 0, kLocked = 1, kManual = 2 };
+    int mode = kAuto;
+    int iso = 100;
+    int64_t exposureNs = 0;   // 0: half the frame (180 degrees)
 };
 
 struct Status {
@@ -53,9 +64,11 @@ public:
     Camera();
     ~Camera();
 
-    // Opens a camera by ID; `make`, `model`: the phone's (Build.MANUFACTURER, MODEL). False: no
-    // RAW16 output, or it can't be opened.
-    bool open(const std::string& id, const std::string& make, const std::string& model, int fps, std::string* error);
+    // Opens a camera by ID; `make`, `model`: the phone's (Build.MANUFACTURER, MODEL); its RAW16
+    // output of `rawWidth` x `rawHeight` (0, or not one of its sizes: the largest). False: no RAW16
+    // output, or it can't be opened.
+    bool open(const std::string& id, const std::string& make, const std::string& model, int fps, int rawWidth, int rawHeight,
+              std::string* error);
     // The RAW16 stream and the preview (its window: a Surface's, sized by the app), repeating
     bool startPreview(ANativeWindow* preview, std::string* error);
     void close();
@@ -68,8 +81,20 @@ public:
     // The next raw frame as a DNG at `path` (written on a thread of its own)
     bool takeStill(const std::string& path, bool lossless, std::string* error);
 
+    // Applied to the running camera at once (and kept for the next start)
+    bool setExposure(const Exposure& e, std::string* error);
+    // The frame rate frames come at: manual exposure's exact one, else the AE range's
+    int frameRate() const { return exposure_.mode == Exposure::kManual ? wantFps_ : fps_; }
+
     // The device's rotation, degrees clockwise from its natural orientation (OrientationEventListener's)
     void setDeviceRotation(int degrees) { deviceRotation_ = degrees; }
+
+    // Where a recording of these crop and binning would be: the frame stored (outWidth x
+    // outHeight) from the raw frame's (x, y) on, `bin` times that each way
+    struct Area {
+        int outWidth = 0, outHeight = 0, x = 0, y = 0, bin = 1;
+    };
+    Area recordArea(int cropWidth, int cropHeight, int bin) const;
 
     Status status();
     std::string takeError();   // the camera's last error, once (empty: none)
@@ -115,8 +140,15 @@ private:
     PhoneCamera camera_;
     int rawW_ = 0, rawH_ = 0, bits_ = 10, fps_ = 30;
     int32_t fpsRange_[2] = {30, 30};
+    int wantFps_ = 30;           // the rate asked for (within the output's fastest): manual exposure's
+    Exposure exposure_;
+    bool ApplyExposure(std::string* error);   // to request_, the repeating request again
     float blackPattern_[4] = {};
-    int offX_ = 0, offY_ = 0;   // where the recorded (RGGB) frame starts in the raw one
+    int offX_ = 0, offY_ = 0;   // the raw frame's first R (the recorded frames start on one)
+    int wantW_ = 0, wantH_ = 0; // the RAW16 size asked for
+    // the RAW16 frame on the active array: from (areaX_, areaY_), scale_ sensor pixels a raw one
+    int scale_ = 1, areaX_ = 0, areaY_ = 0;
+    Area area_;                 // the recording's (Stored() moves the PFRMs to it)
     int mapW_ = 0, mapH_ = 0;   // the lens shading map's size (0: none)
     bool frontFacing_ = false;
     std::atomic<int> deviceRotation_{0};

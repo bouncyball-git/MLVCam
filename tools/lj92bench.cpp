@@ -8,6 +8,7 @@
 #include "bayer_synth.h"
 #include "lj92.h"
 #include "lj92/lj92_encoder.h"
+#include "rec/bayer.h"
 #include "mlv/mlv_writer.h"
 
 #include <atomic>
@@ -85,7 +86,25 @@ int main(int argc, char** argv) {
             ++n;
         } while (Since(t) < seconds / 2);
         const double s = Since(t) / n;
-        std::printf("packBits %2d bits        1 thread : %6.2f ms/frame  %6.1f MP/s\n\n", p.bits, s * 1e3, mp / s);
+        std::printf("packBits %2d bits        1 thread : %6.2f ms/frame  %6.1f MP/s\n", p.bits, s * 1e3, mp / s);
+    }
+    // The recorder's staging copy on the camera's thread: clipped, or binned 2x2
+    {
+        std::vector<uint16_t> out(pixels);
+        const uint16_t top = uint16_t((1u << p.bits) - 1);
+        for (int bin : {1, 2}) {
+            int n = 0;
+            const auto t = Clock::now();
+            do {
+                const uint16_t* in = input[n % input.size()].data();
+                if (bin == 1) copyClipped(in, size_t(p.width), p.width, p.height, top, out.data());
+                else binBayer2x2(in, size_t(p.width), p.width / 4 * 2, p.height / 4 * 2, uint16_t(top * 4 + 3), out.data());
+                ++n;
+            } while (Since(t) < seconds / 4);
+            const double s = Since(t) / n;
+            std::printf("%-22s 1 thread : %6.2f ms/frame  %6.1f MP/s in\n", bin == 1 ? "staging copy" : "staging bin 2x2", s * 1e3, mp / s);
+        }
+        std::printf("\n");
     }
 
     std::printf("%-16s %9s %10s %9s | %9s %8s\n", "LJ92", "ms/frame", "MP/s", "bits/px", "fps", "x");

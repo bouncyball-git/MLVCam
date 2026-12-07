@@ -85,13 +85,15 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
     if (Entry(c, ACAMERA_REQUEST_AVAILABLE_CAPABILITIES, &e))
         for (uint32_t i = 0; i < e.count; ++i) raw = raw || e.data.u8[i] == ACAMERA_REQUEST_AVAILABLE_CAPABILITIES_RAW;
     // the largest RAW16 output
+    // the RAW16 output asked for, else the largest
     rawW_ = rawH_ = 0;
+    bool wanted = false;
     if (Entry(c, ACAMERA_SCALER_AVAILABLE_STREAM_CONFIGURATIONS, &e))
         for (uint32_t i = 0; i + 3 < e.count; i += 4) {
             const int32_t* s = e.data.i32 + i;
-            if (s[0] == AIMAGE_FORMAT_RAW16 && s[3] == ACAMERA_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT &&
-                int64_t(s[1]) * s[2] > int64_t(rawW_) * rawH_)
-                rawW_ = s[1], rawH_ = s[2];
+            if (s[0] != AIMAGE_FORMAT_RAW16 || s[3] != ACAMERA_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT || wanted) continue;
+            if (s[1] == wantW_ && s[2] == wantH_) rawW_ = s[1], rawH_ = s[2], wanted = true;
+            else if (int64_t(s[1]) * s[2] > int64_t(rawW_) * rawH_) rawW_ = s[1], rawH_ = s[2];
         }
     if (!raw || !rawW_) {
         if (error) *error = "camera " + id_ + " has no RAW16 output";
@@ -130,17 +132,17 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
     p.flags = (given2 ? PhoneCamera::kIlluminant2 : 0) | (forward ? PhoneCamera::kForward : 0) |
               (calibration ? PhoneCamera::kCalibration : 0);
 
-    // the RAW16 frame is the pre-correction active array (as DngCreator takes it)
+    // The largest RAW16 frame is the pre-correction active array (as DngCreator takes it); a smaller
+    // one (a sensor mode: binned, cropped) is taken as its centre at the integer scale that fits
     int32_t area[4] = {0, 0, rawW_, rawH_};   // left, top, width, height
     if (Entry(c, ACAMERA_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE, &e) && e.count >= 4) std::copy_n(e.data.i32, 4, area);
     p.activeArray[0] = area[0];
     p.activeArray[1] = area[1];
     p.activeArray[2] = area[0] + area[2];
     p.activeArray[3] = area[1] + area[3];
-    p.recordedArea[0] = area[0] + offX_;
-    p.recordedArea[1] = area[1] + offY_;
-    p.recordedArea[2] = area[0] + offX_ + (rawW_ - 2 * offX_);
-    p.recordedArea[3] = area[1] + offY_ + (rawH_ - 2 * offY_);
+    scale_ = std::max(1, std::min(area[2] / rawW_, area[3] / rawH_));
+    areaX_ = area[0] + (area[2] - rawW_ * scale_) / 2;
+    areaY_ = area[1] + (area[3] - rawH_ * scale_) / 2;
     if (Entry(c, ACAMERA_SENSOR_ORIENTATION, &e)) p.sensorOrientation = uint16_t(e.data.i32[0]);
     frontFacing_ = false;
     if (Entry(c, ACAMERA_LENS_FACING, &e)) {
@@ -166,6 +168,7 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
         }
     const int maxFps = minDuration > 0 ? int(1e9 / double(minDuration) + 0.01) : fps_;
     int want = std::min(fps_, std::max(1, maxFps));
+    wantFps_ = want;
     int best[2] = {0, 0};
     if (Entry(c, ACAMERA_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES, &e))
         for (uint32_t i = 0; i + 1 < e.count; i += 2) {
@@ -186,8 +189,11 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
     return true;
 }
 
-bool Camera::open(const std::string& id, const std::string& make, const std::string& model, int fps, std::string* error) {
+bool Camera::open(const std::string& id, const std::string& make, const std::string& model, int fps, int rawWidth, int rawHeight,
+                  std::string* error) {
     close();
+    wantW_ = rawWidth;
+    wantH_ = rawHeight;
     id_ = id;
     make_ = make;
     model_ = model;
@@ -270,8 +276,50 @@ bool Camera::startPreview(ANativeWindow* preview, std::string* error) {
     captureCallbacks_.context = this;
     captureCallbacks_.onCaptureCompleted = OnResult;
     captureCallbacks_.onCaptureFailed = OnFailed;
-    if ((st = ACameraCaptureSession_setRepeatingRequest(session_, &captureCallbacks_, 1, &request_, nullptr)) != ACAMERA_OK)
-        return fail("setRepeatingRequest", st);
+    return ApplyExposure(error);
+}
+
+bool Camera::setExposure(const Exposure& e, std::string* error) {
+    exposure_ = e;
+    return !session_ || ApplyExposure(error);
+}
+
+bool Camera::ApplyExposure(std::string* error) {
+    const Exposure& e = exposure_;
+    float focus = 0;   // the focus now (diopters), for a held one
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (!results_.empty()) focus = results_.back().focusDistance;
+    }
+    const uint8_t aeOn = ACAMERA_CONTROL_AE_MODE_ON, aeOff = ACAMERA_CONTROL_AE_MODE_OFF;
+    const uint8_t lock = e.mode == Exposure::kLocked ? ACAMERA_CONTROL_AE_LOCK_ON : ACAMERA_CONTROL_AE_LOCK_OFF;
+    const uint8_t awbLock = e.mode == Exposure::kAuto ? ACAMERA_CONTROL_AWB_LOCK_OFF : ACAMERA_CONTROL_AWB_LOCK_ON;
+    const uint8_t af = e.mode == Exposure::kAuto ? ACAMERA_CONTROL_AF_MODE_CONTINUOUS_VIDEO : ACAMERA_CONTROL_AF_MODE_OFF;
+    ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AF_MODE, 1, &af);
+    if (e.mode != Exposure::kAuto) ACaptureRequest_setEntry_float(request_, ACAMERA_LENS_FOCUS_DISTANCE, 1, &focus);
+    ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AWB_LOCK, 1, &awbLock);
+    if (e.mode == Exposure::kManual) {
+        const int64_t frame = int64_t(1e9 / wantFps_ + 0.5);
+        const int64_t exposure = std::min(e.exposureNs > 0 ? e.exposureNs : frame / 2, frame);
+        const int32_t iso = e.iso;
+        ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AE_MODE, 1, &aeOff);
+        ACaptureRequest_setEntry_i32(request_, ACAMERA_SENSOR_SENSITIVITY, 1, &iso);
+        ACaptureRequest_setEntry_i64(request_, ACAMERA_SENSOR_EXPOSURE_TIME, 1, &exposure);
+        ACaptureRequest_setEntry_i64(request_, ACAMERA_SENSOR_FRAME_DURATION, 1, &frame);
+        // (a HAL may still hold the AE range's rate with AE off: none given)
+        ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 0, nullptr);
+    } else {
+        ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AE_MODE, 1, &aeOn);
+        ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AE_LOCK, 1, &lock);
+        ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, fpsRange_);
+    }
+    const camera_status_t st = ACameraCaptureSession_setRepeatingRequest(session_, &captureCallbacks_, 1, &request_, nullptr);
+    if (st != ACAMERA_OK) {
+        if (error) *error = "setRepeatingRequest failed (" + std::to_string(int(st)) + ")";
+        return false;
+    }
+    LOGI("exposure: %s, ISO %d, %lld ns, %d fps", e.mode == Exposure::kManual ? "manual" : e.mode == Exposure::kLocked ? "locked" : "auto",
+         e.iso, (long long)e.exposureNs, frameRate());
     return true;
 }
 
@@ -326,7 +374,7 @@ void Camera::OnImage(void* self, AImageReader* reader) {
         if (data && len >= rowStride * (c->rawH_ - 1) + c->rawW_ * 2) {
             if (c->recording_) {
                 std::lock_guard<std::mutex> lk(c->recMutex_);
-                if (c->recorder_) c->recorder_->pushFrame(px + size_t(c->offY_) * stride + c->offX_, stride, ts);
+                if (c->recorder_) c->recorder_->pushFrame(px + size_t(c->area_.y) * stride + c->area_.x, stride, ts);
             }
             {
                 std::lock_guard<std::mutex> lk(c->mutex_);
@@ -384,9 +432,8 @@ PhoneFrame Camera::FrameOf(const ACameraMetadata* r) const {
 }
 
 PhoneFrame Camera::Stored(const PhoneFrame& in) const {
-    if (!offX_ && !offY_) return in;
     PhoneFrame f = in;
-    // stored position (x, y) is the sensor's (x + offX, y + offY)
+    // stored position (x, y) is the raw frame's (x + offX, y + offY)
     for (int y = 0; y < 2; ++y)
         for (int x = 0; x < 2; ++x) {
             const int from = ((y + offY_) & 1) * 2 + ((x + offX_) & 1);
@@ -394,10 +441,17 @@ PhoneFrame Camera::Stored(const PhoneFrame& in) const {
             f.noise[(y * 2 + x) * 2] = in.noise[from * 2];
             f.noise[(y * 2 + x) * 2 + 1] = in.noise[from * 2 + 1];
         }
-    // a row in: the stored frame's even rows are the sensor's odd ones
+    // a row in: the stored frame's even rows are the raw frame's odd ones
     if (offY_ && !f.shading.empty()) {
         const size_t n = size_t(f.mapWidth) * f.mapHeight;
         std::swap_ranges(f.shading.begin() + n, f.shading.begin() + 2 * n, f.shading.begin() + 2 * n);
+    }
+    // binned: a value the sum of four (the levels four times; the noise, of the four's mean, a
+    // quarter: var (x1 + .. + x4) / 4 / 4 of the normalized signal)
+    if (area_.bin == 2) {
+        for (float& b : f.black) b *= 4;
+        f.white *= 4;
+        for (double& n : f.noise) n /= 4;
     }
     return f;
 }
@@ -429,6 +483,22 @@ void Camera::OnError(void* self, ACameraDevice*, int error) {
 
 // --- recording ---
 
+Camera::Area Camera::recordArea(int cropWidth, int cropHeight, int bin) const {
+    Area a;
+    a.bin = bin == 2 ? 2 : 1;
+    // as large as it goes from the first R on, symmetric (a column or row in: as many fewer at the end)
+    const int availW = rawW_ - 2 * offX_, availH = rawH_ - 2 * offY_;
+    const int unit = 2 * a.bin;   // (binned: whole 4x4 blocks)
+    int w = availW / unit * unit, h = availH / unit * unit;
+    if (cropWidth > 0) w = std::min(w, cropWidth * a.bin / unit * unit);
+    if (cropHeight > 0) h = std::min(h, cropHeight * a.bin / unit * unit);
+    a.outWidth = w / a.bin;
+    a.outHeight = h / a.bin;
+    a.x = offX_ + (availW - w) / 4 * 2;   // centred, on an R
+    a.y = offY_ + (availH - h) / 4 * 2;
+    return a;
+}
+
 bool Camera::startRecording(const std::string& path, const RecordOptions& o, std::string* error) {
     if (!session_) {
         if (error) *error = "the camera isn't running";
@@ -444,23 +514,43 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
         if (!results_.empty()) latest = results_.back();
         else std::copy_n(blackPattern_, 4, latest.black);
     }
+    const Area area = recordArea(o.cropWidth, o.cropHeight, o.bin);
+    if (area.outWidth < 16 || area.outHeight < 16) {
+        if (error) *error = "the crop is too small";
+        return false;
+    }
+    area_ = area;
     const PhoneFrame stored = Stored(latest);
     RecorderConfig cfg;
+    cfg.bin = area.bin;
     RecordingInfo& i = cfg.info;
-    i.width = uint16_t(rawW_ - 2 * offX_);
-    i.height = uint16_t(rawH_ - 2 * offY_);
-    i.bitsPerPixel = bits_;
+    i.width = uint16_t(area.outWidth);
+    i.height = uint16_t(area.outHeight);
+    // the bits that hold the sensor's white level (this mode's, if the results say), two more binned
+    const int white = std::max<int>(camera_.whiteLevel, int(latest.white));
+    i.bitsPerPixel = std::min(16, BitsOf(white) + (area.bin == 2 ? 2 : 0));
     i.blackLevel = int(std::lround((stored.black[0] + stored.black[1] + stored.black[2] + stored.black[3]) / 4));
-    i.whiteLevel = latest.white > 0 ? int(latest.white) : camera_.whiteLevel;
+    i.whiteLevel = int(stored.white > 0 ? stored.white : white * area.bin * area.bin);
     i.cfa = MLV_CFA_RGGB;
     i.lj92 = o.lj92;
     i.lj92Camera = true;
-    i.fpsNum = uint32_t(fps_) * 1000;
+    // the rate asked for, unless the frames come at another (a HAL that keeps a frame duration of its own)
+    i.fpsNum = uint32_t(frameRate()) * 1000;
     i.fpsDen = 1000;
+    if (latest.frameDuration > 0) {
+        const double actual = 1e9 / double(latest.frameDuration);
+        if (std::fabs(actual - frameRate()) > 0.005 * frameRate()) {
+            i.fpsNum = uint32_t(std::lround(actual * 1000));
+            LOGI("frames come at %.3f fps, not %d", actual, frameRate());
+        }
+    }
     i.sensorWidth = uint16_t(camera_.activeArray[2] - camera_.activeArray[0]);
     i.sensorHeight = uint16_t(camera_.activeArray[3] - camera_.activeArray[1]);
-    i.offsetX = int16_t(offX_);
-    i.offsetY = int16_t(offY_);
+    // on the active array: the raw frame's place and scale, then the crop and binning
+    const int sx = areaX_ + area.x * scale_, sy = areaY_ + area.y * scale_;
+    i.offsetX = int16_t(sx - camera_.activeArray[0]);
+    i.offsetY = int16_t(sy - camera_.activeArray[1]);
+    i.binX = i.binY = uint8_t(scale_ * area.bin);
     // RAWI's one matrix: the D65 one (MLV-App's), else the first
     const bool d65second = (camera_.flags & PhoneCamera::kIlluminant2) && camera_.illuminant2 == 21 && camera_.illuminant1 != 21;
     std::copy_n(d65second ? camera_.colorMatrix2 : camera_.colorMatrix1, 9, i.colorMatrix);
@@ -479,6 +569,11 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     i.metaForm = o.nativeMeta ? MetaForm::Native : MetaForm::Debg;
     cfg.hasCamera = true;
     cfg.camera = camera_;
+    cfg.camera.recordedArea[0] = sx;
+    cfg.camera.recordedArea[1] = sy;
+    cfg.camera.recordedArea[2] = sx + area.outWidth * area.bin * scale_;
+    cfg.camera.recordedArea[3] = sy + area.outHeight * area.bin * scale_;
+    cfg.camera.binX = cfg.camera.binY = uint8_t(scale_ * area.bin);
     cfg.ringBytes = o.ringBytes;
     cfg.file.splitBytes = o.splitBytes;
     cfg.metaWaitNs = 500'000'000;
@@ -491,7 +586,8 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
         recStartNs_ = Now();
     }
     recording_ = true;
-    LOGI("recording %s: %dx%d %d bits %s", path.c_str(), i.width, i.height, i.bitsPerPixel, o.lj92 ? "LJ92" : "packed");
+    LOGI("recording %s: %dx%d %d bits %s, from %d,%d of the %dx%d raw frame%s, %d fps", path.c_str(), i.width, i.height,
+         i.bitsPerPixel, o.lj92 ? "LJ92" : "packed", area.x, area.y, rawW_, rawH_, area.bin == 2 ? " binned 2x2" : "", frameRate());
     return true;
 }
 
@@ -618,7 +714,7 @@ Status Camera::status() {
     s.rawWidth = rawW_;
     s.rawHeight = rawH_;
     s.bits = bits_;
-    s.fps = fps_;
+    s.fps = frameRate();
     {
         std::lock_guard<std::mutex> lk(mutex_);
         if (frameTimes_.size() >= 2) s.measuredFps = (frameTimes_.size() - 1) * 1e9 / double(frameTimes_.back() - frameTimes_.front());

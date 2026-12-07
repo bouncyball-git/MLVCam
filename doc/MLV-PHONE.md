@@ -60,8 +60,8 @@ Once, in the first file, after the standard headers.
 | u32 | sensorCfa | the sensor's CFA (`MLV_CFA_*`, DNG's CFAPattern bytes) |
 | u32 | storedCfa | the recorded frames' CFA (RAWI says the same) |
 | i32[4] | activeArray | the sensor's active array: left, top, right, bottom, pixels |
-| i32[4] | recordedArea | the area of the active array the frames show, the same way (before binning) |
-| u8 | binX | pixels of the sensor in one recorded pixel, across (1, 2) |
+| i32[4] | recordedArea | the area of the active array the frames show, the same way, in the active array's pixels (a smaller RAW16 output of the sensor's is taken as the active array's centre at the integer scale that fits) |
+| u8 | binX | pixels of the active array in one recorded pixel, across: the sensor mode's scale times mlvrec's binning (1, 2, 4) |
 | u8 | binY | down |
 | u16 | sensorOrientation | degrees (SENSOR_ORIENTATION) |
 | u8 | lensFacing | 0 back, 1 front, 2 external |
@@ -91,13 +91,13 @@ Before each VIDF, in the same file, with that frame's number.
 | f32 | focalLength | mm (a zooming camera's) |
 | f32 | aperture | f-number |
 | srational[3] | asShotNeutral | SENSOR_NEUTRAL_COLOR_POINT |
-| f32[4] | black | SENSOR_DYNAMIC_BLACK_LEVEL, per CFA position of the **stored** frame, row by row |
-| f32 | white | SENSOR_DYNAMIC_WHITE_LEVEL |
+| f32[4] | black | SENSOR_DYNAMIC_BLACK_LEVEL, per CFA position of the **stored** frame, row by row, of the stored values (binned by mlvrec: four times the sensor's) |
+| f32 | white | SENSOR_DYNAMIC_WHITE_LEVEL, of the stored values (binned: four times) |
 | u16 | orientation | the device's rotation when the frame was captured, degrees |
 | u16 | 0 | |
-| f64[8] | noise | if flags & 1: S, O per stored CFA position (noise = sqrt(S x + O), x the signal 0..1) |
+| f64[8] | noise | if flags & 1: S, O per stored CFA position (noise = sqrt(S x + O), x the stored signal 0..1 between black and white; binned: a quarter of the sensor's) |
 | u16, u16 | mapWidth, mapHeight | if flags & 2 |
-| f32[w x h x 4] | shading | if flags & 2: gains for R, the even rows' green, the odd rows' green, B (four planes, each row by row; the rows are the **stored** frame's: a frame started a row in has Android's two greens swapped), over `recordedArea` (Android's LENS_SHADING_MAP, its planes in this order) |
+| f32[w x h x 4] | shading | if flags & 2: gains for R, the even rows' green, the odd rows' green, B (four planes, each row by row; the rows are the **stored** frame's: a frame started a row in has Android's two greens swapped), over the whole `activeArray`, its points from corner to corner (Android's LENS_SHADING_MAP, its planes in this order); the frame is `recordedArea` of it |
 
 ## The standard blocks, for readers that don't know PCAM
 
@@ -109,9 +109,18 @@ Before each VIDF, in the same file, with that frame's number.
 - WBAL: `wb_mode` 6 (custom), `wbgain_r/g/b` the first frame's as-shot neutral over its green, 1024 = 1
   (Magic Lantern's "1/canon_gain": the inverse of dcraw's multipliers; mlv_dump writes them as
   AsShotNeutral).
+- RAWC: `sensor_res` the active array, `binning_x/y` as PCAM's, the offsets where `recordedArea` starts.
 - MLV-App ignores `cfa_pattern` and takes every frame as RGGB. mlvrec starts a non-RGGB sensor's
   frames one row and/or column in, so they are RGGB (`storedCfa`), and PCAM's `recordedArea` says
   where they are.
+
+## Recording modes
+
+mlvrec records a RAW16 output of the camera (the full sensor, or a smaller mode of its own: a
+crop, a binned readout), cropped (a centred window starting on an R) and optionally binned 2x2 by
+mlvrec: each stored value the sum of the four values of its colour in a 4x4 block, so a 10-bit
+sensor's binned frames are 12-bit, nothing rounded off. RAWI, PFRM and PCAM describe the stored
+values and where they come from.
 
 ## File layout
 

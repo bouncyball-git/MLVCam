@@ -5,6 +5,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mlv/mlv_reader.h"
+#include "rec/bayer.h"
 #include "rec/recorder.h"
 #include "synth.h"
 
@@ -13,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <random>
 #include <string>
 #include <thread>
 
@@ -184,6 +186,62 @@ void OverRange(const std::string& dir, bool lj92) {
     CHECK(clipped);
 }
 
+// 2x2 binning against its definition (strides, the clip at the top), and a binned recording
+void Binning(const std::string& dir) {
+    std::mt19937 rng(5);
+    for (int bits : {10, 12, 16}) {
+        const int w = 36, h = 20;  // output
+        const size_t stride = size_t(2 * w + 6);
+        std::vector<uint16_t> in(stride * 2 * h);
+        for (auto& v : in) v = uint16_t(rng() & ((1u << bits) - 1));
+        const uint16_t top = bits == 16 ? 0xFFFF : uint16_t((1u << (bits + 2)) - 1);
+        std::vector<uint16_t> out(size_t(w) * h);
+        binBayer2x2(in.data(), stride, w, h, top, out.data());
+        bool same = true;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const int x0 = 4 * (x / 2) + (x & 1), y0 = 4 * (y / 2) + (y & 1);
+                uint32_t sum = 0;
+                for (int dy : {0, 2})
+                    for (int dx : {0, 2}) sum += in[size_t(y0 + dy) * stride + size_t(x0 + dx)];
+                same = same && out[size_t(y) * w + x] == std::min<uint32_t>(sum, top);
+            }
+        CHECK(same);
+    }
+
+    SynthOptions o;
+    o.width = 320;
+    o.height = 180;
+    o.bitsPerPixel = 12;  // a 10-bit sensor binned
+    o.lj92 = true;
+    o.audio = false;
+    RecorderConfig cfg;
+    cfg.info = synthInfo(o);
+    cfg.bin = 2;
+    const std::string path = dir + "/R_bin.MLV";
+    Recorder rec;
+    std::string error;
+    CHECK(rec.start(path, cfg, &error));
+    const size_t stride = 2 * size_t(o.width) + 2;
+    std::vector<std::vector<uint16_t>> frames;
+    for (int i = 0; i < 5; ++i) {
+        std::vector<uint16_t> in(stride * 2 * o.height);
+        for (auto& v : in) v = uint16_t(rng() & 1023);
+        CHECK(rec.pushFrame(in.data(), stride, 1000 + i * kFrameNs));
+        frames.push_back(std::move(in));
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(rec.stop(&error));
+    Reader r;
+    std::vector<uint16_t> px, want(size_t(o.width) * o.height);
+    CHECK(r.open(path, &error, true) && r.frames().size() == frames.size());
+    for (size_t i = 0; i < r.frames().size(); ++i) {
+        CHECK(r.readFrame(i, px, &error));
+        binBayer2x2(frames[i].data(), stride, o.width, o.height, 4095, want.data());
+        CHECK(px == want);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -225,6 +283,7 @@ int main(int argc, char** argv) {
     slow.ringBytes = 2u << 20;
     Run(dir, slow);
 
+    Binning(dir);
     OverRange(dir, false);
     OverRange(dir, true);
 

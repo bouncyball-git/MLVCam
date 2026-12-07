@@ -9,12 +9,17 @@ object Native {
         System.loadLibrary("mlvrec_jni")
     }
 
-    @JvmStatic external fun open(id: String, make: String, model: String, fps: Int, preview: Surface?): Boolean
+    @JvmStatic external fun open(id: String, make: String, model: String, fps: Int, rawWidth: Int, rawHeight: Int, preview: Surface?): Boolean
     @JvmStatic external fun close()
     @JvmStatic external fun rawSize(): IntArray
-    @JvmStatic external fun startRecording(path: String, lj92: Boolean, nativeMeta: Boolean, ringMb: Int, splitBytes: Long): Boolean
+    @JvmStatic external fun startRecording(path: String, cropWidth: Int, cropHeight: Int, bin: Int, lj92: Boolean, nativeMeta: Boolean,
+                                           ringMb: Int, splitBytes: Long): Boolean
+    // {width, height, x, y, bin} of a recording of this crop (0: as large as it goes) and binning; bin 0: no camera
+    @JvmStatic external fun recordArea(cropWidth: Int, cropHeight: Int, bin: Int): IntArray
     @JvmStatic external fun stopRecording(): Boolean
     @JvmStatic external fun takeStill(path: String, lossless: Boolean): Boolean
+    // mode 0 auto, 1 locked, 2 manual (iso, exposureNs: 0 half the frame); kept for the next open
+    @JvmStatic external fun setExposure(mode: Int, iso: Int, exposureNs: Long): Boolean
     @JvmStatic external fun setDeviceRotation(degrees: Int)
     @JvmStatic external fun status(): DoubleArray
     @JvmStatic external fun lastStill(): String
