@@ -1,5 +1,6 @@
 // A recording's frame data written straight into its slot, as the Writer says it is stored:
-// lossless JPEG (in the recording's layout, no larger than Writer::maxFrameBytes) or bit-packed.
+// lossless JPEG (in the recording's layout, no larger than Writer::maxFrameBytes), MLV-App's HTJ2K
+// frames (lossy, no larger either) or bit-packed.
 // The image is read where it is (the camera's buffer, a crop of it: a pointer and a row stride).
 //
 // One per compression thread (it keeps the encoder's table and buffers).
@@ -7,6 +8,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "htj2k/htj2k.h"
 #include "lj92/lj92_encoder.h"
 #include "mlv/mlv_writer.h"
 
@@ -27,6 +29,7 @@ public:
 private:
     const Writer& writer_;
     lj92::Encoder lj92_;
+    htj2k::Encoder htj2k_;
     std::vector<uint16_t> gather_;  // (a strided image whose rows don't end on a packed word)
 };
 

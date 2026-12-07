@@ -17,6 +17,7 @@
 #pragma once
 
 #include "mlv/mlv_blocks.h"
+#include "htj2k/htj2k.h"
 #include "mlv/mlv_phone.h"
 
 #include <cstddef>
@@ -34,6 +35,10 @@ struct RecordingInfo {
     uint32_t cfa = MLV_CFA_RGGB;
     bool lj92 = false;  // frames are lossless JPEG (MLV_VIDEO_CLASS_FLAG_LJ92), else bit-packed
     bool lj92Camera = true;  // LJ92 in Canon's layout (lj92::Layout::Camera), else MLV-App's
+    // MLV-App's HTJ2K frames (lossy: core/htj2k), at this quantisation step; RAWI and the levels as
+    // LJ92's, a CURV block taking the codes back to the values. (Not with lj92.)
+    bool htj2k = false;
+    float htj2kStep = 0.0045f;
     uint32_t fpsNum = 30000, fpsDen = 1000;
 
     // Where they come from on the sensor (RAWC; VIDF's crop and pan positions)
@@ -78,12 +83,14 @@ public:
     uint16_t videoClass() const;
     // An uncompressed frame's bytes
     size_t packedFrameBytes() const;
-    // RAWI's bits_per_pixel: the values' for uncompressed frames; for LJ92 14 (16 past 14 bits),
-    // as Magic Lantern's mlv_lite writes it, the levels telling readers the values' range
+    // RAWI's bits_per_pixel: the values' for uncompressed frames; for LJ92 and HTJ2K 14 (16 past
+    // 14 bits), as Magic Lantern's mlv_lite writes it, the levels telling readers the values' range
     int rawiBits() const;
-    // The most a frame's data may take: uncompressed its packed size; LJ92 MLV-App's buffer for it
-    // (width x height x rawiBits / 8: it reads the frame into that much)
+    // The most a frame's data may take: uncompressed its packed size; compressed MLV-App's buffer
+    // for it (width x height x rawiBits / 8: it reads the frame into that much)
     size_t maxFrameBytes() const;
+    // HTJ2K: the log curve (values to codes; the CURV block's codes to values)
+    const htj2k::Curve& curve() const { return curve_; }
 
     // File `fileNum`'s headers (0 the .MLV, 1 the .M00, ...), a multiple of blockAlign.
     void fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const;
@@ -121,6 +128,7 @@ private:
     size_t Finish(uint8_t* slotStart, const Slot& slot, size_t headerBytes, size_t blockEnd) const;
 
     RecordingInfo info_;
+    htj2k::Curve curve_;
     bool hasCamera_ = false;
     PhoneCamera camera_;
     uint64_t guid_ = 0;

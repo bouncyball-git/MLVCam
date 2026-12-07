@@ -73,7 +73,7 @@ JNIEXPORT jintArray JNICALL Java_org_mlvrec_app_Native_rawSize(JNIEnv* env, jcla
 }
 
 JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_startRecording(JNIEnv* env, jclass, jstring path, jint cropWidth,
-                                                                     jint cropHeight, jint bin, jboolean lj92, jboolean nativeMeta,
+                                                                     jint cropHeight, jint bin, jint codec, jboolean nativeMeta,
                                                                      jint ringMb, jlong splitBytes) {
     std::lock_guard<std::mutex> lk(gMutex);
     if (!gCamera) return Fail("no camera open");
@@ -81,7 +81,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_startRecording(JNIEnv* env
     o.cropWidth = cropWidth;
     o.cropHeight = cropHeight;
     o.bin = bin;
-    o.lj92 = lj92;
+    o.codec = codec;
     o.nativeMeta = nativeMeta;
     o.ringBytes = size_t(std::max(64, int(ringMb))) << 20;
     o.splitBytes = uint64_t(std::max<jlong>(0, splitBytes));
@@ -158,7 +158,7 @@ JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_setDeviceRotation(JNIEnv*, jcl
 // The status as numbers (Native.kt names them). Never waits for a call in progress (opening the
 // camera, a recording's last frames being written): then the last numbers again.
 JNIEXPORT jdoubleArray JNICALL Java_org_mlvrec_app_Native_status(JNIEnv* env, jclass) {
-    static std::vector<jdouble> last(26, 0.0);
+    static std::vector<jdouble> last(27, 0.0);
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
     if (lk.owns_lock()) {
         mlvrec::app::Status s;
@@ -169,7 +169,7 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvrec_app_Native_status(JNIEnv* env, jc
                 double(s.rec.bytes), double(s.rec.ringUsed), double(s.rec.ringSize), double(s.rec.stagingUsed),
                 double(s.rec.stagingSize), s.rec.encodeMs, s.recordSeconds, double(s.stillsPending),
                 double(s.sound ? s.soundChannels : 0), s.soundDb, double(s.soundOverruns),
-                double(s.rec.soundSilence + s.rec.soundSkipped), double(s.rec.soundCorrections)};
+                double(s.rec.soundSilence + s.rec.soundSkipped), double(s.rec.soundCorrections), double(s.rec.encoders)};
         const std::string e = gCamera ? gCamera->takeError() : std::string();
         std::lock_guard<std::mutex> tl(gTextMutex);
         gLastStill = s.lastStill;

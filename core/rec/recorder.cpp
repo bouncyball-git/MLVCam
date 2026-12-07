@@ -470,6 +470,7 @@ RecorderStats Recorder::stats() const {
     }
     const uint64_t n = encodedN_;
     s.encodeMs = n ? double(encodeNs_) / n / 1e6 : 0;
+    s.encoders = int(encoders_.size());
     s.soundFrames = soundWritten_;
     {
         std::lock_guard<std::mutex> lk(soundMutex_);

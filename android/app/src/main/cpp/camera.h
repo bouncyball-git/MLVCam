@@ -33,7 +33,8 @@ namespace mlvrec::app {
 struct RecordOptions {
     int cropWidth = 0, cropHeight = 0;   // the recorded frame (after binning), centred; 0: as large as it goes
     int bin = 1;                         // 2: binned 2x2 (sums: two bits more)
-    bool lj92 = true;
+    // 0 bit-packed, 1 LJ92, 2..5 HTJ2K (MLV-App's, lossy) low, medium, high, very high
+    int codec = 1;
     bool nativeMeta = false;  // PCAM/PFRM as blocks of their own (else DEBG)
     size_t ringBytes = 256u << 20;
     uint64_t splitBytes = 0;

@@ -73,6 +73,7 @@ struct RecorderStats {
     size_t ringUsed = 0, ringSize = 0;
     int stagingUsed = 0, stagingSize = 0;
     double encodeMs = 0;       // an encoder's time for a frame, on average
+    int encoders = 0;          // encoder threads (encoders x 1000 / encodeMs: the frames a second they keep up with)
     uint64_t soundFrames = 0;  // sample frames in the files (with the last block's padding)
     uint64_t soundSilence = 0, soundSkipped = 0;  // put in for sound lost; left out as overlapping
     int soundCorrections = 0;

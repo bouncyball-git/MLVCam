@@ -45,11 +45,11 @@
             android:gravity="center_vertical">
             <CheckBox android:id="@+id/bin" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="bin 2×2" android:textColor="#FFFFFF" />
-            <CheckBox android:id="@+id/lj92" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="LJ92" android:textColor="#FFFFFF" android:checked="true" />
+            <Spinner android:id="@+id/codec" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:backgroundTint="#FFFFFF" />
             <CheckBox android:id="@+id/stillLossless" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="DNG LJ" android:textColor="#FFFFFF" android:checked="true" />
-            <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
             <Button android:id="@+id/switchCamera" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:minWidth="0dp" android:text="cam" />
         </LinearLayout>

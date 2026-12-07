@@ -2,6 +2,7 @@
 #include "camera.h"
 
 #include "dng/dng_writer.h"
+#include "htj2k/htj2k.h"
 #include "mlv/mlv_blocks.h"
 
 #include <algorithm>
@@ -536,8 +537,13 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     i.blackLevel = int(std::lround((stored.black[0] + stored.black[1] + stored.black[2] + stored.black[3]) / 4));
     i.whiteLevel = int(stored.white > 0 ? stored.white : white * area.bin * area.bin);
     i.cfa = MLV_CFA_RGGB;
-    i.lj92 = o.lj92;
+    i.lj92 = o.codec == 1;
     i.lj92Camera = true;
+    if (o.codec >= 2 && o.codec <= 5) {
+        const htj2k::Quality q = htj2k::Quality(o.codec - 2);
+        i.htj2k = true;
+        i.htj2kStep = htj2k::step(q);
+    }
     // the rate asked for, unless the frames come at another (a HAL that keeps a frame duration of its own)
     i.fpsNum = uint32_t(frameRate()) * 1000;
     i.fpsDen = 1000;
@@ -596,7 +602,7 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     }
     recording_ = true;
     LOGI("recording %s: %dx%d %d bits %s, from %d,%d of the %dx%d raw frame%s, %d fps", path.c_str(), i.width, i.height,
-         i.bitsPerPixel, o.lj92 ? "LJ92" : "packed", area.x, area.y, rawW_, rawH_, area.bin == 2 ? " binned 2x2" : "", frameRate());
+         i.bitsPerPixel, i.htj2k ? (std::string("HTJ2K ") + htj2k::name(htj2k::Quality(o.codec - 2))).c_str() : i.lj92 ? "LJ92" : "packed", area.x, area.y, rawW_, rawH_, area.bin == 2 ? " binned 2x2" : "", frameRate());
     return true;
 }
 

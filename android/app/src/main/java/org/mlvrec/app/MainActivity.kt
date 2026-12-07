@@ -59,7 +59,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var overlay: CropOverlay
     private lateinit var statusText: TextView
     private lateinit var recordButton: ImageButton
-    private lateinit var lj92Box: CheckBox
+    private lateinit var codecSpinner: Spinner
+    private var codec = 1   // CODECS' index: 0 packed, 1 LJ92, 2.. HTJ2K
     private lateinit var binBox: CheckBox
     private lateinit var soundBox: CheckBox
     private lateinit var losslessBox: CheckBox
@@ -103,7 +104,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         overlay = findViewById(R.id.overlay)
         statusText = findViewById(R.id.status)
         recordButton = findViewById(R.id.record)
-        lj92Box = findViewById(R.id.lj92)
+        codecSpinner = findViewById(R.id.codec)
         binBox = findViewById(R.id.bin)
         soundBox = findViewById(R.id.sound)
         losslessBox = findViewById(R.id.stillLossless)
@@ -114,11 +115,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         isoSpinner = findViewById(R.id.iso)
         shutterSpinner = findViewById(R.id.shutter)
 
-        lj92Box.isChecked = prefs.getBoolean("lj92", true)
+        codec = prefs.getInt("codec", 1).coerceIn(0, CODECS.size - 1)
         binBox.isChecked = prefs.getBoolean("bin", false)
         losslessBox.isChecked = prefs.getBoolean("dngLossless", true)
         crop = prefs.getInt("crop", 0).coerceIn(0, CROPS.size - 1)
-        lj92Box.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("lj92", on).apply() }
+        codecSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, CODECS.map { it.label })
+        codecSpinner.setSelection(codec)
+        codecSpinner.onItemSelectedListener = onSelect { pos ->
+            codec = pos
+            prefs.edit().putInt("codec", pos).apply()
+        }
         losslessBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("dngLossless", on).apply() }
         binBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("bin", on).apply(); updateOverlay() }
         soundBox.isChecked = prefs.getBoolean("sound", false)
@@ -509,14 +515,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val a = recordArea() ?: return
         val path = File(outputDir(), "M${stamp()}.MLV").absolutePath
         recordPath = path
-        val lj92 = lj92Box.isChecked
+        val c = codec
         val b = bin
         val ring = ringMb()
         recording = true
         recordButton.isActivated = true
         setModeControls(false)
         worker.execute {
-            if (!Native.startRecording(path, a[0], a[1], b, lj92, false, ring, 0L)) {
+            if (!Native.startRecording(path, a[0], a[1], b, c, false, ring, 0L)) {
                 val e = Native.lastError()
                 recording = false
                 ui.post { recordButton.isActivated = false; setModeControls(true); toast("Record: $e") }
@@ -547,7 +553,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun setModeControls(on: Boolean) {
-        for (v in listOf<View>(sizeSpinner, cropSpinner, fpsSpinner, exposureSpinner, binBox, lj92Box, soundBox, findViewById(R.id.switchCamera)))
+        for (v in listOf<View>(sizeSpinner, cropSpinner, fpsSpinner, exposureSpinner, binBox, codecSpinner, soundBox, findViewById(R.id.switchCamera)))
             v.isEnabled = on
     }
 
@@ -572,10 +578,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    // MB/s a mode takes, about: LJ92 at ~4.5 bits a pixel at 10 bits (real phone frames: 3.9 to 4.8),
-    // a bit more a bit of depth; packed at its bits
+    // MB/s a mode takes, about: the codec's bits a pixel at 10 bits (LJ92: real phone frames 3.9 to
+    // 4.8; HTJ2K: photo-like frames), a bit more a bit of depth past 10; packed at its bits
     private fun estimateMBs(w: Int, h: Int, bits: Int): Double {
-        val bpp = if (lj92Box.isChecked) 4.5 + 0.7 * (bits - 10) else bits.toDouble()
+        val bpp = CODECS[codec].bitsPerPixel?.let { it + 0.7 * (bits - 10) } ?: bits.toDouble()
         return w.toDouble() * h * fps * bpp / 8 / 1e6
     }
 
@@ -594,7 +600,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             recordArea()?.let { a ->
                 val bits = s.bits + if (bin == 2) 2 else 0
                 sb.append(String.format(Locale.US, "MLV %dx%d %d-bit%s %s  ≈%.0f MB/s\n", a[0], a[1], bits,
-                    if (bin == 2) " binned" else "", if (lj92Box.isChecked) "LJ92" else "packed", estimateMBs(a[0], a[1], bits)))
+                    if (bin == 2) " binned" else "", CODECS[codec].label, estimateMBs(a[0], a[1], bits)))
             }
             if (s.soundChannels > 0) {
                 val bars = ((s.soundDb + 60) / 3).toInt().coerceIn(0, 20)
@@ -607,8 +613,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 val mbps = if (s.recordSeconds > 0) s.bytes / s.recordSeconds / 1e6 else 0.0
                 sb.append(String.format(Locale.US, "● REC %02d:%02d  %d frames  %d dropped  %.0f MB  %.0f MB/s\n",
                     secs / 60, secs % 60, s.written, s.dropped, s.bytes / 1e6, mbps))
-                sb.append(String.format(Locale.US, "buffer %.0f/%.0f MB  staging %d/%d  encode %.1f ms  no meta %d",
-                    s.ringUsed / 1048576.0, s.ringSize / 1048576.0, s.stagingUsed, s.stagingSize, s.encodeMs, s.withoutMeta))
+                val capacity = if (s.encodeMs > 0) s.encoders * 1000 / s.encodeMs else 0.0
+                sb.append(String.format(Locale.US, "buffer %.0f/%.0f MB  staging %d/%d  encode %.1f ms (≤%.0f fps)  no meta %d",
+                    s.ringUsed / 1048576.0, s.ringSize / 1048576.0, s.stagingUsed, s.stagingSize, s.encodeMs, capacity, s.withoutMeta))
             }
             if (saving) sb.append("saving…\n")
             if (s.stillsPending > 0) sb.append("still…")
@@ -653,6 +660,11 @@ val CROPS = listOf(
     fixed("2560×1440", 2560, 1440),
     fixed("1920×1080", 1920, 1080),
 )
+
+// The frames' codecs (native: RecordOptions.codec), with their bits a pixel at 10 bits, about (null: packed)
+class Codec(val label: String, val bitsPerPixel: Double?)
+val CODECS = listOf(Codec("packed", null), Codec("LJ92", 4.5), Codec("HTJ2K low", 1.0), Codec("HTJ2K med", 1.7),
+    Codec("HTJ2K high", 2.4), Codec("HTJ2K v.high", 3.1))
 
 val ISOS = listOf(25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500,
     3200, 4000, 5000, 6400, 8000, 10000)

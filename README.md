@@ -137,9 +137,23 @@ overrun silence in its place. On the Pixel a recording of 479 frames at 24 fps (
 sound to the end (20.0 s: to the end of the last 100 ms block) with
 nothing to correct; mlv_dump extracts it whole.
 
+### HTJ2K
+
+Besides LJ92 and packed frames, MLV-App's HTJ2K frames (lossy; MLVRaw Lab writes and reads them
+too): the values through MLV-App's log curve onto 12 bits (a CURV block takes them back), each
+2x2 cell's four planes an HTJ2K codestream (OpenJPH, BSD-2, built in), at MLVRaw Lab's four
+qualities. MLVRaw Lab decodes mlvrec's HTJ2K files as mlvrec's reader does (a smooth test picture:
+0.5 units off on average, clipped pixels at white exactly). OpenJPH has SIMD for x86 only: on the
+Pixel's cores its portable code, `lj92bench --htj2k` on photo-like 12.5 MP frames six threads
+17 (very high) to 29 (low) fps at 1 to 3 bits a pixel. On the phone's real frames in the dark (ISO
+1410, the frame mostly noise) it is far slower and hardly smaller than LJ92 (4 to 5 bits a pixel,
+a 9.3 MP frame 230 ms an encoder): there it keeps up with small frames only (the status shows the
+encoders' frames a second while recording). Still to measure: a lit scene.
+
 Every choice is kept for the next start.
 
 ## Next
 
 3. (Left of it: opening the phone's files in MLV-App and MLVRaw Lab.)
-4. (Left of sound: a clap test of its sync.) HTJ2K; recording to a USB SSD.
+4. (Left: a clap test of the sound's sync; HTJ2K in a lit scene, and its speed on ARM.)
+   Recording to a USB SSD.

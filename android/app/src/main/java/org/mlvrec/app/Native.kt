@@ -12,7 +12,7 @@ object Native {
     @JvmStatic external fun open(id: String, make: String, model: String, fps: Int, rawWidth: Int, rawHeight: Int, preview: Surface?): Boolean
     @JvmStatic external fun close()
     @JvmStatic external fun rawSize(): IntArray
-    @JvmStatic external fun startRecording(path: String, cropWidth: Int, cropHeight: Int, bin: Int, lj92: Boolean, nativeMeta: Boolean,
+    @JvmStatic external fun startRecording(path: String, cropWidth: Int, cropHeight: Int, bin: Int, codec: Int, nativeMeta: Boolean,
                                            ringMb: Int, splitBytes: Long): Boolean
     // {width, height, x, y, bin} of a recording of this crop (0: as large as it goes) and binning; bin 0: no camera
     @JvmStatic external fun recordArea(cropWidth: Int, cropHeight: Int, bin: Int): IntArray
@@ -56,4 +56,5 @@ class Status(v: DoubleArray) {
     val soundOverruns = v[23].toLong()  // times the microphone lost sound
     val soundFixed = v[24].toLong()     // sample frames of silence put in or of overlap left out
     val soundCorrections = v[25].toInt()
+    val encoders = v[26].toInt()
 }
