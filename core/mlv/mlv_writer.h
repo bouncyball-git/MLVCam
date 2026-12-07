@@ -29,10 +29,11 @@ namespace mlvrec {
 struct RecordingInfo {
     // The frames as stored
     uint16_t width = 0, height = 0;
-    int bitsPerPixel = 10;  // of the stored values (uncompressed: the packing; LJ92: its precision)
+    int bitsPerPixel = 10;  // the values' (uncompressed: the packing; LJ92: the stream's precision)
     int blackLevel = 0, whiteLevel = 0;
     uint32_t cfa = MLV_CFA_RGGB;
     bool lj92 = false;  // frames are lossless JPEG (MLV_VIDEO_CLASS_FLAG_LJ92), else bit-packed
+    bool lj92Camera = true;  // LJ92 in Canon's layout (lj92::Layout::Camera), else MLV-App's
     uint32_t fpsNum = 30000, fpsDen = 1000;
 
     // Where they come from on the sensor (RAWC; VIDF's crop and pan positions)
@@ -77,6 +78,12 @@ public:
     uint16_t videoClass() const;
     // An uncompressed frame's bytes
     size_t packedFrameBytes() const;
+    // RAWI's bits_per_pixel: the values' for uncompressed frames; for LJ92 14 (16 past 14 bits),
+    // as Magic Lantern's mlv_lite writes it, the levels telling readers the values' range
+    int rawiBits() const;
+    // The most a frame's data may take: uncompressed its packed size; LJ92 MLV-App's buffer for it
+    // (width x height x rawiBits / 8: it reads the frame into that much)
+    size_t maxFrameBytes() const;
 
     // File `fileNum`'s headers (0 the .MLV, 1 the .M00, ...), a multiple of blockAlign.
     void fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const;

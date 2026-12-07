@@ -2,6 +2,7 @@
 // both metadata forms) read back strictly, every value compared.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "mlv/frame_encoder.h"
 #include "mlv/mlv_reader.h"
 #include "mlv/mlv_writer.h"
 #include "synth.h"
@@ -103,8 +104,11 @@ static void TestRecords() {
     CHECK(!recordInBlock(text.data(), text.size(), &r));
 }
 
-static void TestRecording(const std::string& dir, MetaForm form, uint64_t split, bool audio, int bpp) {
+static void TestRecording(const std::string& dir, MetaForm form, uint64_t split, bool audio, int bpp,
+                          int lj92 = 0 /* 1 Canon's layout, 2 MLV-App's */) {
     SynthOptions o;
+    o.lj92 = lj92 != 0;
+    o.lj92Camera = lj92 == 1;
     o.width = 640;
     o.height = 360;
     o.bitsPerPixel = bpp;
@@ -113,7 +117,8 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
     o.splitBytes = split;
     o.audio = audio;
     o.framesPerWrite = 3;
-    const std::string path = dir + "/T" + std::to_string(int(form)) + "_" + std::to_string(bpp) + ".MLV";
+    const std::string path = dir + "/T" + std::to_string(int(form)) + "_" + std::to_string(bpp) +
+                             (lj92 ? "_LJ" + std::to_string(lj92) : std::string()) + ".MLV";
     std::string error;
     if (!writeSynthetic(path, o, &error)) {
         std::fprintf(stderr, "write: %s\n", error.c_str());
@@ -137,8 +142,15 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
         return;
     }
     CHECK(std::memcmp(r.mlvi().versionString, "v2.0", 5) == 0);
-    CHECK(r.mlvi().videoClass == MLV_VIDEO_CLASS_RAW);
-    CHECK(r.rawi().xRes == 640 && r.rawi().yRes == 360 && r.rawi().raw_info.bits_per_pixel == bpp);
+    if (lj92) {
+        // as mlv_lite: 14 bits in RAWI, the values' range in the levels
+        CHECK(r.mlvi().videoClass == (MLV_VIDEO_CLASS_RAW | MLV_VIDEO_CLASS_FLAG_LJ92));
+        CHECK(r.rawi().raw_info.bits_per_pixel == 14 && r.rawi().raw_info.white_level == (1 << bpp) - 1);
+    } else {
+        CHECK(r.mlvi().videoClass == MLV_VIDEO_CLASS_RAW);
+        CHECK(r.rawi().raw_info.bits_per_pixel == bpp);
+    }
+    CHECK(r.rawi().xRes == 640 && r.rawi().yRes == 360);
     CHECK(uint32_t(r.rawi().raw_info.cfa_pattern) == MLV_CFA_RGGB);
     CHECK(r.rawi().raw_info.color_matrix1[0] == 6142 && r.rawi().raw_info.color_matrix1[1] == 10000);
     CHECK(r.idnt().cameraModel == 0);
@@ -160,7 +172,8 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
     for (size_t i = 0; i < r.frames().size(); ++i) {
         const auto& d = r.frames()[i];
         CHECK(d.offset % 64 == 0);
-        CHECK(d.size == (packedBytes(size_t(o.width) * o.height, bpp) + 3) / 4 * 4);
+        if (!lj92) CHECK(d.size == (packedBytes(size_t(o.width) * o.height, bpp) + 3) / 4 * 4);
+        else CHECK(d.size <= size_t(o.width) * o.height * 14 / 8 + 4);
         CHECK(d.number == i);
         CHECK(d.timestamp == uint64_t(i) * 1'000'000 / 30);
         CHECK(r.readFrame(i, px, &error));
@@ -198,6 +211,26 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
     }
 }
 
+// An LJ92 frame that would pass MLV-App's buffer (14-bit noise takes more than 14 bits a pixel)
+// is refused, not written
+static void TestLj92Limit() {
+    RecordingInfo info;
+    info.width = 256;
+    info.height = 128;
+    info.bitsPerPixel = 14;
+    info.lj92 = true;
+    Writer writer(info, nullptr);
+    FrameEncoder enc(writer);
+    std::vector<uint16_t> v(size_t(info.width) * info.height);
+    std::mt19937 rng(3);
+    for (auto& x : v) x = uint16_t(rng() & 0x3FFF);
+    std::vector<uint8_t> out(writer.maxFrameBytes() * 2);
+    CHECK(enc.encode({v.data(), info.width, info.height, size_t(info.width), 14}, out.data(), out.size()) == 0);
+    // the same frame smooth fits
+    for (size_t i = 0; i < v.size(); ++i) v[i] = uint16_t(1000 + (i % info.width));
+    CHECK(enc.encode({v.data(), info.width, info.height, size_t(info.width), 14}, out.data(), out.size()) > 0);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "test-out";
     std::filesystem::create_directories(dir);
@@ -208,6 +241,9 @@ int main(int argc, char** argv) {
     TestRecording(dir, MetaForm::Debg, 0, false, 14);
     TestRecording(dir, MetaForm::Debg, 0, false, 16);
     TestRecording(dir, MetaForm::Native, 0, true, 10);
+    TestRecording(dir, MetaForm::Debg, 0, true, 10, 1);               // LJ92, Canon's layout
+    TestRecording(dir, MetaForm::Debg, 3 * 1024 * 1024, true, 10, 2);  // LJ92, MLV-App's, split
+    TestLj92Limit();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

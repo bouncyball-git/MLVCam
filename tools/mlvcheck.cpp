@@ -32,6 +32,13 @@ int main(int argc, char** argv) {
     std::printf("camera \"%.32s\" (model 0x%x), VERS \"%s\"\n", reinterpret_cast<const char*>(r.idnt().cameraName),
                 r.idnt().cameraModel, r.vers().c_str());
     std::printf("%zu video frames, %zu audio blocks", r.frames().size(), r.audio().size());
+    if (!r.frames().empty()) {
+        uint64_t bytes = 0;
+        for (const auto& d : r.frames()) bytes += d.size;
+        const double avg = double(bytes) / r.frames().size();
+        std::printf(" (frames %.0f bytes on average, %.2f bits a pixel%s)", avg,
+                    8 * avg / (double(r.rawi().xRes) * r.rawi().yRes), (m.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92) ? ", LJ92" : "");
+    }
     if (r.hasWavi()) std::printf(" (%u Hz, %u ch, %u bits)", r.wavi().samplingRate, r.wavi().channels, r.wavi().bitsPerSample);
     std::printf("\nblocks:");
     for (const auto& b : r.blockCounts()) std::printf(" %s %u", b.type.c_str(), b.count);

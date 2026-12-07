@@ -59,6 +59,16 @@ size_t Writer::packedFrameBytes() const {
     return packedBytes(size_t(info_.width) * info_.height, info_.bitsPerPixel);
 }
 
+int Writer::rawiBits() const {
+    if (!info_.lj92) return info_.bitsPerPixel;
+    return info_.bitsPerPixel <= 14 ? 14 : 16;
+}
+
+size_t Writer::maxFrameBytes() const {
+    if (!info_.lj92) return packedFrameBytes();
+    return size_t(info_.width) * info_.height * size_t(rawiBits()) / 8;
+}
+
 void Writer::fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const {
     out.clear();
     const RecordingInfo& r = info_;
@@ -81,9 +91,9 @@ void Writer::fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const {
         ri.api_version = 1;
         ri.width = r.width;
         ri.height = r.height;
-        ri.pitch = int32_t(size_t(r.width) * r.bitsPerPixel / 8);
-        ri.frame_size = int32_t(packedFrameBytes());
-        ri.bits_per_pixel = r.bitsPerPixel;
+        ri.pitch = int32_t(size_t(r.width) * rawiBits() / 8);
+        ri.frame_size = int32_t(r.lj92 ? maxFrameBytes() : packedFrameBytes());
+        ri.bits_per_pixel = rawiBits();
         ri.black_level = r.blackLevel;
         ri.white_level = r.whiteLevel;
         ri.jpeg.width = r.width;
@@ -295,11 +305,62 @@ size_t Writer::finishAudio(uint8_t* slotStart, const Slot& slot, uint32_t frameN
 
 size_t packedBytes(size_t count, int bpp) { return (count * size_t(bpp) + 15) / 16 * 2; }
 
+namespace {
+
+inline void Put16(uint8_t* o, uint32_t w) {
+    o[0] = uint8_t(w);
+    o[1] = uint8_t(w >> 8);
+}
+
+// Whole groups of values that fill whole 16-bit words: 8 x 10 bits in 5 words, 4 x 12 in 3,
+// 8 x 14 in 7 (Magic Lantern's raw_pixblock layouts). Returns the values done.
+size_t PackGroups(const uint16_t* v, size_t count, int bpp, uint8_t* o) {
+    size_t i = 0;
+    if (bpp == 10) {
+        for (; i + 8 <= count; i += 8, o += 10) {
+            const uint32_t a = v[i] & 0x3FF, b = v[i + 1] & 0x3FF, c = v[i + 2] & 0x3FF, d = v[i + 3] & 0x3FF;
+            const uint32_t e = v[i + 4] & 0x3FF, f = v[i + 5] & 0x3FF, g = v[i + 6] & 0x3FF, h = v[i + 7] & 0x3FF;
+            Put16(o, a << 6 | b >> 4);
+            Put16(o + 2, (b & 0xF) << 12 | c << 2 | d >> 8);
+            Put16(o + 4, (d & 0xFF) << 8 | e >> 2);
+            Put16(o + 6, (e & 0x3) << 14 | f << 4 | g >> 6);
+            Put16(o + 8, (g & 0x3F) << 10 | h);
+        }
+    } else if (bpp == 12) {
+        for (; i + 4 <= count; i += 4, o += 6) {
+            const uint32_t a = v[i] & 0xFFF, b = v[i + 1] & 0xFFF, c = v[i + 2] & 0xFFF, d = v[i + 3] & 0xFFF;
+            Put16(o, a << 4 | b >> 8);
+            Put16(o + 2, (b & 0xFF) << 8 | c >> 4);
+            Put16(o + 4, (c & 0xF) << 12 | d);
+        }
+    } else if (bpp == 14) {
+        for (; i + 8 <= count; i += 8, o += 14) {
+            uint32_t x[8];
+            for (int k = 0; k < 8; ++k) x[k] = v[i + k] & 0x3FFF;
+            Put16(o, x[0] << 2 | x[1] >> 12);
+            Put16(o + 2, (x[1] & 0xFFF) << 4 | x[2] >> 10);
+            Put16(o + 4, (x[2] & 0x3FF) << 6 | x[3] >> 8);
+            Put16(o + 6, (x[3] & 0xFF) << 8 | x[4] >> 6);
+            Put16(o + 8, (x[4] & 0x3F) << 10 | x[5] >> 4);
+            Put16(o + 10, (x[5] & 0xF) << 12 | x[6] >> 2);
+            Put16(o + 12, (x[6] & 0x3) << 14 | x[7]);
+        }
+    }
+    return i;
+}
+
+}  // namespace
+
 void packBits(const uint16_t* values, size_t count, int bpp, uint8_t* out) {
     if (bpp == 16) {
         std::memcpy(out, values, count * 2);
         return;
     }
+    // the groups (each ends on a word), then the rest bit by bit
+    const size_t done = PackGroups(values, count, bpp, out);
+    values += done;
+    count -= done;
+    out += done * size_t(bpp) / 8;
     const uint32_t mask = (1u << bpp) - 1;
     uint64_t acc = 0;  // bits not yet written, at the bottom
     int bits = 0;

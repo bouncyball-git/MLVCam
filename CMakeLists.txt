@@ -16,9 +16,17 @@ add_library(mlvrec_core STATIC
   core/mlv/mlv_phone.cpp
   core/mlv/mlv_file.cpp
   core/mlv/mlv_reader.cpp
+  core/mlv/frame_encoder.cpp
+  core/lj92/lj92_encoder.cpp
 )
 target_include_directories(mlvrec_core PUBLIC core)
 target_compile_options(mlvrec_core PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+
+# liblj92 (MLV-App's, with MLVRaw Lab's fixes): the LJ92 decoder (the reader's, the tests')
+add_library(liblj92 STATIC third_party/liblj92/lj92.c)
+target_include_directories(liblj92 PUBLIC third_party/liblj92)
+target_compile_options(liblj92 PRIVATE -w)
+target_link_libraries(mlvrec_core PUBLIC liblj92)
 
 if(MLVREC_TOOLS)
   add_library(mlvrec_synth STATIC tools/synth.cpp)
@@ -35,4 +43,15 @@ if(MLVREC_TOOLS)
   add_executable(test_mlv tests/test_mlv.cpp)
   target_link_libraries(test_mlv PRIVATE mlvrec_synth)
   add_test(NAME mlv COMMAND test_mlv ${CMAKE_CURRENT_BINARY_DIR}/test-out)
+
+  add_executable(test_lj92 tests/test_lj92.cpp)
+  target_include_directories(test_lj92 PRIVATE tools)
+  target_link_libraries(test_lj92 PRIVATE mlvrec_core liblj92)
+  add_test(NAME lj92 COMMAND test_lj92)
+
+  add_executable(lj92bench tools/lj92bench.cpp)
+  target_include_directories(lj92bench PRIVATE tools)
+  target_link_libraries(lj92bench PRIVATE mlvrec_core liblj92)
+  find_package(Threads REQUIRED)
+  target_link_libraries(lj92bench PRIVATE Threads::Threads)
 endif()

@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "mlv/frame_encoder.h"
 #include "mlv/mlv_file.h"
 #include "mlv/mlv_writer.h"
 
@@ -20,6 +21,8 @@ struct SynthOptions {
     bool audio = true;
     bool direct = false;
     int framesPerWrite = 4;  // slots given to one writev
+    bool lj92 = false;       // LJ92 frames (else bit-packed)
+    bool lj92Camera = true;  // in Canon's layout (else MLV-App's)
 };
 
 // The value of pixel (x, y) of frame `frame`, within the synthetic recording's black and white

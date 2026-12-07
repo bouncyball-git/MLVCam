@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mlv/mlv_reader.h"
 
+#include "lj92.h"
 #include "mlv/mlv_file.h"
 #include "mlv/mlv_writer.h"
 
@@ -79,10 +80,17 @@ bool Reader::open(const std::string& mlvPath, std::string* error, bool mlvAppStr
         }
     }
     const bool lj92 = mlvi_.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92;
-    const size_t need = packedBytes(size_t(rawi_.xRes) * rawi_.yRes, rawi_.raw_info.bits_per_pixel);
+    const size_t pixels = size_t(rawi_.xRes) * rawi_.yRes;
+    const size_t need = packedBytes(pixels, rawi_.raw_info.bits_per_pixel);
+    // MLV-App reads an LJ92 frame into width x height x bits_per_pixel / 8 + 4 bytes
+    const size_t mlvAppBuffer = pixels * size_t(rawi_.raw_info.bits_per_pixel) / 8 + 4;
     for (const Data& d : frames_) {
         if (!lj92 && d.size < need) {
             if (error) *error = "frame " + std::to_string(d.number) + " is shorter than an uncompressed frame";
+            return false;
+        }
+        if (lj92 && d.size > mlvAppBuffer) {
+            if (error) *error = "LJ92 frame " + std::to_string(d.number) + " larger than MLV-App's buffer for it";
             return false;
         }
     }
@@ -221,14 +229,26 @@ bool Reader::readData(const Data& d, std::vector<uint8_t>& out, std::string* err
 }
 
 bool Reader::readFrame(size_t index, std::vector<uint16_t>& out, std::string* error) const {
-    if (mlvi_.videoClass & ~MLV_VIDEO_CLASS_RAW) {
-        if (error) *error = "compressed frames";
+    const bool lj92 = mlvi_.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92;
+    if (mlvi_.videoClass & ~(MLV_VIDEO_CLASS_RAW | MLV_VIDEO_CLASS_FLAG_LJ92)) {
+        if (error) *error = "frames compressed in a way not read here";
         return false;
     }
     std::vector<uint8_t> data;
     if (!readData(frames_.at(index), data, error)) return false;
     const size_t n = size_t(rawi_.xRes) * rawi_.yRes;
     out.resize(n);
+    if (lj92) {
+        ::lj92 dec = nullptr;
+        int w = 0, h = 0, bits = 0, comps = 0;
+        bool ok = lj92_open(&dec, data.data(), int(data.size()), &w, &h, &bits, &comps) == LJ92_ERROR_NONE;
+        if (ok) {
+            ok = size_t(w) * h * comps == n && lj92_decode(dec, out.data(), int(n), 0, nullptr, 0) == LJ92_ERROR_NONE;
+            lj92_close(dec);
+        }
+        if (!ok && error) *error = "LJ92 frame " + std::to_string(frames_[index].number) + " doesn't decode";
+        return ok;
+    }
     unpackBits(data.data(), n, rawi_.raw_info.bits_per_pixel, out.data());
     return true;
 }

@@ -56,7 +56,7 @@ public:
 
     const std::vector<BlockCount>& blockCounts() const { return counts_; }
 
-    // An uncompressed frame's values (width x height); compressed frames: false
+    // A frame's values (width x height): uncompressed or LJ92 (liblj92 decodes it); others: false
     bool readFrame(size_t index, std::vector<uint16_t>& out, std::string* error) const;
     bool readData(const Data& d, std::vector<uint8_t>& out, std::string* error) const;
 

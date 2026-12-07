@@ -117,6 +117,8 @@ RecordingInfo synthInfo(const SynthOptions& o) {
     r.audioRate = kAudioRate;
     r.software = "mlvrec synth";
     r.metaForm = o.metaForm;
+    r.lj92 = o.lj92;
+    r.lj92Camera = o.lj92Camera;
     return r;
 }
 
@@ -131,7 +133,8 @@ bool writeSynthetic(const std::string& path, const SynthOptions& o, std::string*
     if (!sink.open(path, writer, so, error)) return false;
 
     const size_t pixels = size_t(o.width) * o.height;
-    const size_t payload = writer.packedFrameBytes();
+    const size_t payload = writer.maxFrameBytes();
+    FrameEncoder encoder(writer);
     // Slots as the recorder will have them: aligned memory, one per frame in a write
     const size_t metaMax = 64 * 1024;
     const size_t slotBytes = writer.slotCapacity(writer.layoutVideo(metaMax), payload);
@@ -182,8 +185,13 @@ bool writeSynthetic(const std::string& path, const SynthOptions& o, std::string*
             const Writer::Slot vs = writer.layoutVideo(meta.size());
             for (int y = 0; y < o.height; ++y)
                 for (int x = 0; x < o.width; ++x) values[size_t(y) * o.width + x] = synthValue(f, x, y, o.bitsPerPixel);
-            packBits(values.data(), pixels, o.bitsPerPixel, slot + vs.payloadOffset);
-            const size_t n = writer.finishVideo(slot, vs, meta.data(), uint32_t(f), ts, payload);
+            const size_t bytes = encoder.encode({values.data(), o.width, o.height, size_t(o.width), o.bitsPerPixel},
+                                                slot + vs.payloadOffset, payload);
+            if (!bytes) {
+                if (error) *error = "frame " + std::to_string(f) + " can't be stored (LJ92 past MLV-App's buffer?)";
+                return false;
+            }
+            const size_t n = writer.finishVideo(slot, vs, meta.data(), uint32_t(f), ts, bytes);
             parts.push_back({slot, n});
             ++video;
         }
