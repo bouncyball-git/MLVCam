@@ -23,6 +23,47 @@ std::atomic<int> gRotation{0};
 mlvrec::app::Exposure gExposure;   // (under gMutex)
 bool gSound = false;                // (under gMutex)
 
+JavaVM* gVm = nullptr;
+
+// A FileOpener calling `opener` (org.mlvrec.app.FileOpener: open(name) -> a detached descriptor or
+// -1), from any thread (attached for the call, as the recorder's writer thread isn't)
+mlvrec::app::FileOpener Opener(JNIEnv* env, jobject opener) {
+    if (!opener) return {};
+    env->GetJavaVM(&gVm);
+    struct Ref {
+        jobject obj;
+        jmethodID open;
+        ~Ref() {
+            JNIEnv* e = nullptr;
+            const bool attach = gVm->GetEnv(reinterpret_cast<void**>(&e), JNI_VERSION_1_6) != JNI_OK;
+            if (attach && gVm->AttachCurrentThread(&e, nullptr) != JNI_OK) return;
+            e->DeleteGlobalRef(obj);
+            if (attach) gVm->DetachCurrentThread();
+        }
+    };
+    auto ref = std::make_shared<Ref>();
+    ref->obj = env->NewGlobalRef(opener);
+    ref->open = env->GetMethodID(env->GetObjectClass(opener), "open", "(Ljava/lang/String;)I");
+    return [ref](const std::string& name, std::string* error) -> int {
+        JNIEnv* e = nullptr;
+        const bool attach = gVm->GetEnv(reinterpret_cast<void**>(&e), JNI_VERSION_1_6) != JNI_OK;
+        if (attach && gVm->AttachCurrentThread(&e, nullptr) != JNI_OK) {
+            if (error) *error = "can't attach to the VM";
+            return -1;
+        }
+        jstring n = e->NewStringUTF(name.c_str());
+        int fd = e->CallIntMethod(ref->obj, ref->open, n);
+        if (e->ExceptionCheck()) {
+            e->ExceptionClear();
+            fd = -1;
+        }
+        e->DeleteLocalRef(n);
+        if (attach) gVm->DetachCurrentThread();
+        if (fd < 0 && error) *error = "the drive refused it";
+        return fd;
+    };
+}
+
 std::string Str(JNIEnv* env, jstring s) {
     if (!s) return {};
     const char* c = env->GetStringUTFChars(s, nullptr);
@@ -74,7 +115,7 @@ JNIEXPORT jintArray JNICALL Java_org_mlvrec_app_Native_rawSize(JNIEnv* env, jcla
 
 JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_startRecording(JNIEnv* env, jclass, jstring path, jint cropWidth,
                                                                      jint cropHeight, jint bin, jint codec, jboolean nativeMeta,
-                                                                     jint ringMb, jlong splitBytes) {
+                                                                     jint ringMb, jlong splitBytes, jobject opener) {
     std::lock_guard<std::mutex> lk(gMutex);
     if (!gCamera) return Fail("no camera open");
     mlvrec::app::RecordOptions o;
@@ -85,6 +126,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_startRecording(JNIEnv* env
     o.nativeMeta = nativeMeta;
     o.ringBytes = size_t(std::max(64, int(ringMb))) << 20;
     o.splitBytes = uint64_t(std::max<jlong>(0, splitBytes));
+    o.open = Opener(env, opener);
     std::string err;
     return gCamera->startRecording(Str(env, path), o, &err) ? JNI_TRUE : Fail(err);
 }
@@ -121,11 +163,11 @@ JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_stopRecording(JNIEnv*, jcl
     return ok ? JNI_TRUE : Fail("recording: " + err);
 }
 
-JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_takeStill(JNIEnv* env, jclass, jstring path, jboolean lossless) {
+JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_takeStill(JNIEnv* env, jclass, jstring path, jboolean lossless, jobject opener) {
     std::lock_guard<std::mutex> lk(gMutex);
     if (!gCamera) return Fail("no camera open");
     std::string err;
-    return gCamera->takeStill(Str(env, path), lossless, &err) ? JNI_TRUE : Fail(err);
+    return gCamera->takeStill(Str(env, path), lossless, Opener(env, opener), &err) ? JNI_TRUE : Fail(err);
 }
 
 // Exposure: mode 0 auto, 1 locked, 2 manual (ISO, exposure ns: 0 half the frame); on the running
@@ -158,7 +200,7 @@ JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_setDeviceRotation(JNIEnv*, jcl
 // The status as numbers (Native.kt names them). Never waits for a call in progress (opening the
 // camera, a recording's last frames being written): then the last numbers again.
 JNIEXPORT jdoubleArray JNICALL Java_org_mlvrec_app_Native_status(JNIEnv* env, jclass) {
-    static std::vector<jdouble> last(27, 0.0);
+    static std::vector<jdouble> last(28, 0.0);
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
     if (lk.owns_lock()) {
         mlvrec::app::Status s;
@@ -169,7 +211,8 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvrec_app_Native_status(JNIEnv* env, jc
                 double(s.rec.bytes), double(s.rec.ringUsed), double(s.rec.ringSize), double(s.rec.stagingUsed),
                 double(s.rec.stagingSize), s.rec.encodeMs, s.recordSeconds, double(s.stillsPending),
                 double(s.sound ? s.soundChannels : 0), s.soundDb, double(s.soundOverruns),
-                double(s.rec.soundSilence + s.rec.soundSkipped), double(s.rec.soundCorrections), double(s.rec.encoders)};
+                double(s.rec.soundSilence + s.rec.soundSkipped), double(s.rec.soundCorrections), double(s.rec.encoders),
+                double(s.rec.failed)};
         const std::string e = gCamera ? gCamera->takeError() : std::string();
         std::lock_guard<std::mutex> tl(gTextMutex);
         gLastStill = s.lastStill;

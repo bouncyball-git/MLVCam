@@ -8,9 +8,11 @@
 #include <algorithm>
 #include <android/log.h>
 #include <android/native_window.h>
+#include <cerrno>
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <unistd.h>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "mlvrec", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "mlvrec", __VA_ARGS__)
@@ -591,6 +593,7 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     cfg.camera.binX = cfg.camera.binY = uint8_t(scale_ * area.bin);
     cfg.ringBytes = o.ringBytes;
     cfg.file.splitBytes = o.splitBytes;
+    cfg.file.open = o.open;
     cfg.metaWaitNs = 500'000'000;
 
     auto rec = std::make_unique<Recorder>();
@@ -652,7 +655,7 @@ int Camera::PictureRotation() const {
     return frontFacing_ ? (camera_.sensorOrientation - device + 360) % 360 : (camera_.sensorOrientation + device) % 360;
 }
 
-bool Camera::takeStill(const std::string& path, bool lossless, std::string* error) {
+bool Camera::takeStill(const std::string& path, bool lossless, const FileOpener& open, std::string* error) {
     if (!session_) {
         if (error) *error = "the camera isn't running";
         return false;
@@ -664,10 +667,31 @@ bool Camera::takeStill(const std::string& path, bool lossless, std::string* erro
     }
     StillJob j;
     j.path = path;
+    j.open = open;
     j.lossless = lossless;
     j.rotation = PictureRotation();
     stills_.push_back(std::move(j));
     return true;
+}
+
+// A still through a FileOpener (a USB drive's): encoded, then written to the file it opens
+static bool WriteStillTo(const FileOpener& open, const std::string& path, const dng::Still& s, std::string* error) {
+    std::vector<uint8_t> file;
+    if (!dng::encodeStill(s, file, error)) return false;
+    const size_t slash = path.find_last_of('/');
+    const int fd = open(slash == std::string::npos ? path : path.substr(slash + 1), error);
+    if (fd < 0) return false;
+    size_t done = 0;
+    while (done < file.size()) {
+        const ssize_t n = ::write(fd, file.data() + done, file.size() - done);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        done += size_t(n);
+    }
+    const bool ok = done == file.size() && ::fsync(fd) == 0;
+    ::close(fd);
+    if (!ok && error) *error = std::string("can't write ") + path + ": " + std::strerror(errno);
+    return ok;
 }
 
 void Camera::StillLoop() {
@@ -721,7 +745,7 @@ void Camera::StillLoop() {
         s.lossless = job.lossless;
         std::string err;
         const int64_t t0 = Now();
-        if (dng::writeStill(job.path, s, &err)) {
+        if (job.open ? WriteStillTo(job.open, job.path, s, &err) : dng::writeStill(job.path, s, &err)) {
             LOGI("still %s in %.0f ms", job.path.c_str(), (Now() - t0) / 1e6);
             std::lock_guard<std::mutex> lk(mutex_);
             lastStill_ = job.path;

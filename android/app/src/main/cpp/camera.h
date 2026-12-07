@@ -21,6 +21,7 @@
 #include <camera/NdkCameraMetadata.h>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <media/NdkImageReader.h>
 #include <memory>
 #include <mutex>
@@ -30,6 +31,10 @@
 
 namespace mlvrec::app {
 
+// Opens a new file by name in the destination (a USB drive's folder through Android's documents:
+// no path to open), a descriptor for reading and writing; -1 and `error` if it can't
+using FileOpener = std::function<int(const std::string& name, std::string* error)>;
+
 struct RecordOptions {
     int cropWidth = 0, cropHeight = 0;   // the recorded frame (after binning), centred; 0: as large as it goes
     int bin = 1;                         // 2: binned 2x2 (sums: two bits more)
@@ -38,6 +43,7 @@ struct RecordOptions {
     bool nativeMeta = false;  // PCAM/PFRM as blocks of their own (else DEBG)
     size_t ringBytes = 256u << 20;
     uint64_t splitBytes = 0;
+    FileOpener open;   // empty: by path
 };
 
 // Exposure: auto; locked (exposure, white balance and focus held as they are); manual (ISO and
@@ -85,7 +91,8 @@ public:
     // without holding anything up: its last frames written and its files closed take a while
     std::unique_ptr<Recorder> detachRecorder();
     // The next raw frame as a DNG at `path` (written on a thread of its own)
-    bool takeStill(const std::string& path, bool lossless, std::string* error);
+    // (`open`: the file opened through it, by the path's name)
+    bool takeStill(const std::string& path, bool lossless, const FileOpener& open, std::string* error);
 
     // Applied to the running camera at once (and kept for the next start)
     bool setExposure(const Exposure& e, std::string* error);
@@ -180,6 +187,7 @@ private:
     // stills
     struct StillJob {
         std::string path;
+        FileOpener open;
         bool lossless = true;
         int rotation = 0;
         std::vector<uint16_t> pixels;

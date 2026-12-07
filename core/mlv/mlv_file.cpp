@@ -66,6 +66,7 @@ bool PwriteAll(int fd, const void* data, size_t bytes, off_t at) {
 
 FileSink::~FileSink() {
     if (fd_ >= 0) ::close(fd_);
+    for (int fd : kept_) ::close(fd);
 }
 
 std::string FileSink::chunkPath(const std::string& mlvPath, uint16_t fileNum) {
@@ -89,6 +90,8 @@ bool FileSink::open(const std::string& path, const Writer& writer, const Options
     total_ = 0;
     paths_.clear();
     files_.clear();
+    for (int fd : kept_) ::close(fd);
+    kept_.clear();
     if (!StartFile(0, error)) return false;
     if (options_.preallocate) {
         // Reserves the space so the file system doesn't look for it while recording (best effort)
@@ -101,14 +104,24 @@ bool FileSink::open(const std::string& path, const Writer& writer, const Options
 
 bool FileSink::StartFile(uint16_t fileNum, std::string* error) {
     const std::string p = chunkPath(path_, fileNum);
-    int flags = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC;
+    if (options_.open) {
+        const size_t slash = p.find_last_of('/');
+        std::string e;
+        fd_ = options_.open(slash == std::string::npos ? p : p.substr(slash + 1), &e);
+        if (fd_ < 0) {
+            if (error) *error = "can't create " + p + (e.empty() ? "" : ": " + e);
+            return false;
+        }
+    } else {
+        int flags = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC;
 #ifdef O_DIRECT
-    if (options_.direct) flags |= O_DIRECT;
+        if (options_.direct) flags |= O_DIRECT;
 #endif
-    fd_ = ::open(p.c_str(), flags, 0644);
-    if (fd_ < 0) {
-        if (error) *error = Errno("can't create", p);
-        return false;
+        fd_ = ::open(p.c_str(), flags, 0644);
+        if (fd_ < 0) {
+            if (error) *error = Errno("can't create", p);
+            return false;
+        }
     }
     paths_.push_back(p);
     files_.push_back({});
@@ -186,7 +199,18 @@ void FileSink::WriteBehind() {
 
 bool FileSink::FinishFile(std::string* error) {
     // the space reserved past the data goes back (the size was kept by FALLOC_FL_KEEP_SIZE)
-    if (::ftruncate(fd_, off_t(fileBytes_)) != 0 || ::close(fd_) != 0) {
+    if (::ftruncate(fd_, off_t(fileBytes_)) != 0) {
+        if (error) *error = Errno("can't close", paths_.back());
+        ::close(fd_);
+        fd_ = -1;
+        return false;
+    }
+    if (options_.open) {   // (its headers' counts written through it at the end)
+        kept_.push_back(fd_);
+        fd_ = -1;
+        return true;
+    }
+    if (::close(fd_) != 0) {
         if (error) *error = Errno("can't close", paths_.back());
         fd_ = -1;
         return false;
@@ -204,7 +228,7 @@ bool FileSink::close(uint32_t fileFlags, std::string* error) {
     // Every file's MLVI: its counts, the number of files (opened again: O_DIRECT would want an
     // aligned write of the header block)
     for (size_t i = 0; i < paths_.size(); ++i) {
-        const int fd = ::open(paths_[i].c_str(), O_RDWR | O_CLOEXEC);
+        const int fd = options_.open ? (i < kept_.size() ? kept_[i] : -1) : ::open(paths_[i].c_str(), O_RDWR | O_CLOEXEC);
         mlv_file_hdr_t h;
         if (fd < 0 || ::pread(fd, &h, sizeof h, 0) != ssize_t(sizeof h)) {
             if (ok && error) *error = Errno("can't finish", paths_[i]);
@@ -220,6 +244,7 @@ bool FileSink::close(uint32_t fileFlags, std::string* error) {
         }
         ::close(fd);
     }
+    kept_.clear();   // (closed above)
     return ok;
 }
 

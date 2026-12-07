@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <random>
 #include <string>
@@ -48,6 +49,7 @@ struct Case {
     size_t ringBytes = 0;       // 0: the default
     uint64_t split = 0;
     bool direct = false;
+    bool opener = false;        // the files opened by a FileOpener (a USB drive's documents), not by path
 };
 
 void Run(const std::string& dir, const Case& c) {
@@ -71,9 +73,17 @@ void Run(const std::string& dir, const Case& c) {
     cfg.testWriteDelayMs = c.writeDelayMs;
 
     const std::string path = dir + "/R_" + c.name + ".MLV";
+    std::vector<std::string> opened;
+    if (c.opener)   // (the path given then only names the files: one that can't be opened)
+        cfg.file.open = [&](const std::string& name, std::string* e) {
+            opened.push_back(name);
+            const int fd = ::open((dir + "/" + name).c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+            if (fd < 0 && e) *e = "can't open";
+            return fd;
+        };
     Recorder rec;
     std::string error;
-    if (!rec.start(path, cfg, &error)) {
+    if (!rec.start(c.opener ? "/nonexistent/R_" + std::string(c.name) + ".MLV" : path, cfg, &error)) {
         std::fprintf(stderr, "%s: start: %s\n", c.name, error.c_str());
         ++failures;
         return;
@@ -122,6 +132,11 @@ void Run(const std::string& dir, const Case& c) {
     CHECK(r.frames().size() == s.written);
     CHECK(bool(r.mlvi().fileFlags & MLV_FILE_FLAG_DROPPED_FRAMES) == (s.dropped > 0));
     if (c.split) CHECK(r.fileCount() > 1);
+    if (c.opener) {
+        CHECK(opened.size() == r.fileCount());
+        for (size_t k = 0; k < opened.size(); ++k)
+            CHECK(dir + "/" + opened[k] == FileSink::chunkPath(path, uint16_t(k)));
+    }
 
     // the frames recorded: the ones taken, in order, numbered 0.., at their sensor time
     std::vector<int> recorded;
@@ -422,6 +437,13 @@ int main(int argc, char** argv) {
     one.bits = 14;
     one.split = 3u << 20;
     Run(dir, one);
+
+    // a USB drive's: each file opened by the app, split (FAT32), counts set through the kept descriptors
+    Case opener{"opener"};
+    opener.lj92 = true;
+    opener.opener = true;
+    opener.split = 2u << 20;
+    Run(dir, opener);
 
     Case direct{"direct"};
     direct.lj92 = true;

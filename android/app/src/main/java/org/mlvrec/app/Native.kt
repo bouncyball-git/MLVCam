@@ -13,11 +13,12 @@ object Native {
     @JvmStatic external fun close()
     @JvmStatic external fun rawSize(): IntArray
     @JvmStatic external fun startRecording(path: String, cropWidth: Int, cropHeight: Int, bin: Int, codec: Int, nativeMeta: Boolean,
-                                           ringMb: Int, splitBytes: Long): Boolean
+                                           ringMb: Int, splitBytes: Long, opener: FileOpener?): Boolean
     // {width, height, x, y, bin} of a recording of this crop (0: as large as it goes) and binning; bin 0: no camera
     @JvmStatic external fun recordArea(cropWidth: Int, cropHeight: Int, bin: Int): IntArray
     @JvmStatic external fun stopRecording(): Boolean
-    @JvmStatic external fun takeStill(path: String, lossless: Boolean): Boolean
+    // (opener: the files made through it, by the path's names: a USB drive's)
+    @JvmStatic external fun takeStill(path: String, lossless: Boolean, opener: FileOpener?): Boolean
     // mode 0 auto, 1 locked, 2 manual (iso, exposureNs: 0 half the frame); kept for the next open
     @JvmStatic external fun setExposure(mode: Int, iso: Int, exposureNs: Long): Boolean
     // the microphone on or off (kept for the next open); false: lastError()
@@ -57,4 +58,5 @@ class Status(v: DoubleArray) {
     val soundFixed = v[24].toLong()     // sample frames of silence put in or of overlap left out
     val soundCorrections = v[25].toInt()
     val encoders = v[26].toInt()
+    val failed = v[27] != 0.0   // the recording stopped by an error (lastError())
 }

@@ -10,6 +10,7 @@
 #include "mlv/mlv_writer.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,11 @@ public:
         // page cache doesn't fill with the recording), and a storage slower than the recording
         // holds the writer up: the recorder's ring shows it at once. 0: the kernel's own writeback.
         uint64_t writeBehind = 32u << 20;
+        // Files opened by the caller (Android's Storage Access Framework: a USB drive's files exist
+        // only as documents): given a file's name (NAME.MLV, NAME.M00...), returns a descriptor
+        // open for reading and writing at its start, -1 if it can't (`error`). Kept open to the
+        // end (the headers' counts written through it). Empty: open() by path.
+        std::function<int(const std::string& name, std::string* error)> open;
     };
     static constexpr uint64_t kFat32Limit = 0xFFFFFFFFull;
 
@@ -70,6 +76,7 @@ private:
     uint64_t fileBytes_ = 0, total_ = 0;
     uint64_t sentTo_ = 0, waitedTo_ = 0;  // write-behind: the current file sent to the storage, and done, up to
     std::vector<std::string> paths_;
+    std::vector<int> kept_;   // (Options::open) the finished files' descriptors
     std::vector<FileInfo> files_;
     std::vector<uint8_t> headers_;
 };

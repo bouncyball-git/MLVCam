@@ -44,8 +44,8 @@ screen, the camera's automatic exposure).
   sensor's full size beside a preview; each frame goes from the image reader's buffer to the
   recorder, each capture result to its PFRM, with no Java in between. Frames are recorded RGGB (a
   sensor of another CFA from one row and/or column in, as MLV-App takes every frame as RGGB);
-  stills keep the whole frame and the sensor's CFA. Files go to
-  `Android/data/org.mlvrec.app/files/mlvrec/`.
+  stills keep the whole frame and the sensor's CFA. Files go to `DCIM/mlvrec` on the phone or on
+  a USB drive (below).
 - `third_party/liblj92`: MLV-App's LJ92 library with MLVRaw Lab's fixes: the decoder the reader and
   the tests use (MIT).
 
@@ -150,10 +150,28 @@ Pixel's cores its portable code, `lj92bench --htj2k` on photo-like 12.5 MP frame
 a 9.3 MP frame 230 ms an encoder): there it keeps up with small frames only (the status shows the
 encoders' frames a second while recording). Still to measure: a lit scene.
 
+### USB drives
+
+A USB drive (or a card) plugged in is where recordings and stills go, as a camera's card: in
+`DCIM/mlvrec` on it, the status saying where, its free space and the minutes left in the mode.
+Recordings on it are split under 4 GiB (.MLV, .M00, ...: a FAT32 drive takes no larger file, and
+Android doesn't say which file system a drive has). Android shows apps a drive mounted as a path
+(with "All files access", as the Pixel's exFAT SSD) or only through the document picker (then
+asked for once; each file made as a document, its descriptor given to the native writer:
+FileSink's `open`). A drive ejected while recording stops the recording, its files whole (the
+emulator's card); one pulled out should fail it, the status saying so (not yet tried).
+
+On the Pixel (USB 3, an exFAT SATA SSD in an ASMedia enclosure): 2032 x 1534 LJ92 at 60 fps for
+62 s (5.3 GB, 86 MB/s) with no drop until the stop (one frame), split at 4.29 GB; full-sensor 30
+fps (~150 MB/s) drops frames once the ring fills: the phone wrote at ~106 MB/s, the same drive
+395 MB/s on a laptop. The phone's 900 mA port can be too little for a drive: this one dropped out
+once (a USB-C hub with power passthrough fixes that); Android checks a drive at mounting, and
+mounts one plugged in while the phone is locked only after unlocking.
+
 Every choice is kept for the next start.
 
 ## Next
 
 3. (Left of it: opening the phone's files in MLV-App and MLVRaw Lab.)
-4. (Left: a clap test of the sound's sync; HTJ2K in a lit scene, and its speed on ARM.)
-   Recording to a USB SSD.
+4. Left: a clap test of the sound's sync; HTJ2K in a lit scene, and its speed on ARM; why the
+   phone writes a USB SSD at a quarter of its speed.

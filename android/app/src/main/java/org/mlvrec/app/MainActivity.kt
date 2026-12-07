@@ -10,10 +10,16 @@ import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbManager
+import android.os.StatFs
+import android.os.storage.StorageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.content.Context
 import android.content.SharedPreferences
@@ -92,6 +98,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var saving = false   // a recording's last frames being written
     private var lastStillShown = ""
     private var recordPath = ""
+    private var dest = Destination("phone", File("/sdcard"), false)   // where recordings and stills go (chooseDestination)
+    private var recordDest: Destination? = null                       // the recording's
+    private var freeBytes = -1L                                         // dest's, lately (-1: unknown)
     private var ticks = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -249,12 +258,20 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         } else {
             applySound()   // (before the camera opens: it starts the microphone with it)
             openIfReady()
+            chooseDestination()
             storageReady(true)
         }
+        val f = IntentFilter().apply {
+            for (a in listOf(Intent.ACTION_MEDIA_MOUNTED, Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_EJECT,
+                    Intent.ACTION_MEDIA_REMOVED, Intent.ACTION_MEDIA_BAD_REMOVAL)) addAction(a)
+            addDataScheme("file")
+        }
+        registerReceiver(mediaReceiver, f)
         ui.post(statusTick)
     }
 
     override fun onPause() {
+        unregisterReceiver(mediaReceiver)
         resumed = false
         orientation.disable()
         ui.removeCallbacks(statusTick)
@@ -452,26 +469,147 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     // --- recording and stills ---
 
-    // DCIM/mlvrec (shared: the gallery, a computer over USB)
-    private fun outputDir(): File {
-        @Suppress("DEPRECATION")
-        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "mlvrec")
-        dir.mkdirs()
+    // DCIM/mlvrec on the destination (shared: the gallery, a computer over USB)
+    private fun outputDir(d: Destination = dest): File {
+        val dir = File(d.root, "DCIM/mlvrec")
+        if (d.drive == null) dir.mkdirs()
         return dir
     }
 
-    // Whether files can be written there (an MLV too: not a media type Android knows); if not,
-    // asks for "all files access" (Android 11 on)
-    private var askedStorage = false
-    private fun storageReady(ask: Boolean): Boolean {
-        val probe = File(outputDir(), ".probe.MLV")
+    // A USB drive: granted once (the document picker), then used whenever it's there
+    private var askedDrive = false   // (this plugging in)
+    private var lastPlugged = false
+    private fun savedDrive(): Drive? = prefs.getString("driveTree", null)?.let { Drive(contentResolver, Uri.parse(it)) }
+
+    private fun askForDrive() {
+        askedDrive = true
+        AlertDialog.Builder(this)
+            .setTitle("USB drive")
+            .setMessage("To record to the USB drive, choose it (its top folder: the files go in DCIM/mlvrec on it) on the next screen and allow access.")
+            .setPositiveButton("Choose") { _, _ ->
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), REQUEST_DRIVE)
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    @Deprecated("startActivityForResult's")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        val tree = data?.data
+        if (requestCode != REQUEST_DRIVE || resultCode != RESULT_OK || tree == null) return
+        if (DocumentsContract.getTreeDocumentId(tree).startsWith("primary:")) {   // (the phone's own storage)
+            toast("That's on the phone: choose the USB drive (☰ menu)")
+            return
+        }
+        contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        prefs.edit().putString("driveTree", tree.toString()).apply()
+        Log.i(TAG, "drive granted: $tree")
+        if (!recording) chooseDestination()
+    }
+
+    // Every 2 s (not while recording): a drive plugged in or out
+    private fun checkDrive() {
+        val plugged = Drive.storagePlugged(getSystemService(UsbManager::class.java))
+        if (!plugged) askedDrive = false
+        if (plugged != lastPlugged) Log.i(TAG, "USB storage ${if (plugged) "plugged in" else "out"}")
+        lastPlugged = plugged
+        val d = dest.drive
+        if (d != null) {
+            if (d.label() == null) chooseDestination()
+        } else if (plugged && !dest.removable) {
+            chooseDestination()
+        }
+    }
+
+    // A USB drive (or a card) if one is mounted and can be written, as a camera records to its
+    // card; else the phone
+    private fun chooseDestination() {
+        @Suppress("DEPRECATION")
+        val phone = Destination("phone", Environment.getExternalStorageDirectory(), false)
+        var chosen = phone
+        if (Build.VERSION.SDK_INT >= 30) {
+            val sm = getSystemService(StorageManager::class.java)
+            for (v in sm.storageVolumes) {
+                val dir = v.directory ?: continue
+                if (!v.isRemovable || v.state != Environment.MEDIA_MOUNTED) continue
+                val d = Destination(v.getDescription(this), dir, true)
+                if (canWrite(d)) {
+                    chosen = d
+                    break
+                }
+                Log.w(TAG, "can't write to ${d.root}")
+                toast("Can't write to ${d.label}: recording to the phone")
+            }
+        }
+        if (chosen === phone) {   // a USB drive (shown to apps through documents only)
+            val drive = savedDrive()?.takeIf { !DocumentsContract.getTreeDocumentId(it.tree).startsWith("primary:") }
+            val label = drive?.label()
+            if (drive != null && label != null) {
+                chosen = Destination(label, File("/usb"), true, drive)
+            } else if (!askedDrive && resumed && Drive.storagePlugged(getSystemService(UsbManager::class.java))) {
+                askForDrive()
+            }
+        }
+        if (!chosen.same(dest)) {
+            dest = chosen
+            Log.i(TAG, "recording to ${dest.label} (${dest.drive?.tree ?: dest.root})")
+            if (dest.removable) toast("Recording to ${dest.label}")
+        }
+        updateFree(true)
+    }
+
+    private fun canWrite(d: Destination): Boolean {
+        if (d.drive != null) return d.drive.label() != null
+        val probe = File(outputDir(d), ".probe.MLV")
         val ok = try {
             probe.createNewFile() || probe.exists()
         } catch (e: java.io.IOException) {
             false
         }
         probe.delete()
-        if (ok) return true
+        return ok
+    }
+
+    // (a drive's: only when asked, a file made for it)
+    private fun updateFree(drive: Boolean = false) {
+        val d = dest.drive
+        if (d != null) {
+            if (drive) freeBytes = d.freeBytes()
+            return
+        }
+        freeBytes = try { StatFs(dest.root.path).availableBytes } catch (e: IllegalArgumentException) { -1L }
+    }
+
+    // A drive mounted, ejected or pulled out: the destination again; the recording on it stopped
+    // first (an eject asked for: its files closed while it is still there)
+    private val mediaReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            Log.i(TAG, "${i.action} ${i.data}")
+            val gone = i.action != Intent.ACTION_MEDIA_MOUNTED
+            val path = i.data?.path ?: ""
+            val r = recordDest
+            if (gone && recording && r != null && r.removable && path.startsWith(r.root.path)) {
+                toast("${r.label} is going: recording stopped")
+                stopRecording()
+            }
+            if (!recording) chooseDestination()
+        }
+    }
+
+    // Whether files can be written there (an MLV too: not a media type Android knows); if not,
+    // asks for "all files access" (Android 11 on)
+    private var askedStorage = false
+    private fun storageReady(ask: Boolean): Boolean {
+        if (canWrite(dest)) return true
+        if (dest.removable) {   // (gone since): the phone
+            chooseDestination()
+            if (canWrite(dest)) return true
+        }
         if (ask && Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager() && !askedStorage) {
             askedStorage = true
             AlertDialog.Builder(this)
@@ -515,6 +653,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val a = recordArea() ?: return
         val path = File(outputDir(), "M${stamp()}.MLV").absolutePath
         recordPath = path
+        recordDest = dest
+        // a drive may be FAT32 (no file of 4 GB): split under it there, as ML on a card (.M00, .M01...)
+        val split = if (dest.removable) (4L shl 30) - (1L shl 20) else 0L
         val c = codec
         val b = bin
         val ring = ringMb()
@@ -522,7 +663,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         recordButton.isActivated = true
         setModeControls(false)
         worker.execute {
-            if (!Native.startRecording(path, a[0], a[1], b, c, false, ring, 0L)) {
+            if (!Native.startRecording(path, a[0], a[1], b, c, false, ring, split, recordDest?.drive)) {
                 val e = Native.lastError()
                 recording = false
                 ui.post { recordButton.isActivated = false; setModeControls(true); toast("Record: $e") }
@@ -544,9 +685,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 Log.i(TAG, "stop took ${(System.nanoTime() - t0) / 1000000} ms")
                 saving = false
                 val path = recordPath
+                val where = recordDest ?: dest
                 ui.post {
-                    if (path.isNotEmpty()) scan(path)
-                    toast(if (ok) "Saved in ${outputDir()}" else "Recording failed: $e")
+                    if (path.isNotEmpty() && where.drive == null) scan(path)
+                    toast(if (ok) "Saved in ${where.label}: DCIM/mlvrec" else "Recording failed: $e")
+                    if (!recording) chooseDestination()
                 }
             }.start()
         }
@@ -561,8 +704,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (!cameraOpen || !storageReady(true)) return
         val path = File(outputDir(), "IMG_${stamp()}_${System.currentTimeMillis() % 1000}.dng").absolutePath
         val lossless = losslessBox.isChecked
+        val drive = dest.drive
         worker.execute {
-            if (!Native.takeStill(path, lossless)) {
+            if (!Native.takeStill(path, lossless, drive)) {
                 val e = Native.lastError()
                 ui.post { toast("Still: $e") }
             }
@@ -587,6 +731,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun showStatus() {
         val s = Status(Native.status())
+        if (ticks % 4 == 0) updateFree()
+        if (!s.recording && ticks % 8 == 0) checkDrive()
+        if (!s.recording) ++ticks   // (recording: counted below)
+        if (recording && s.recording && s.failed) {   // (the storage gone, full...)
+            stopRecording()   // (its toast says why)
+        }
         if (s.recording && ++ticks % 16 == 0)   // (every 4 s, for adb logcat)
             Log.i(TAG, String.format(Locale.US, "rec %.0f s: %d written, %d dropped, %.0f MB, buffer %.0f MB, staging %d, encode %.1f ms",
                 s.recordSeconds, s.written, s.dropped, s.bytes / 1e6, s.ringUsed / 1048576.0, s.stagingUsed, s.encodeMs))
@@ -599,8 +749,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 rawCameras.getOrNull(cameraIndex), s.rawWidth, s.rawHeight, s.bits, s.measuredFps, s.fps, s.iso, shutter))
             recordArea()?.let { a ->
                 val bits = s.bits + if (bin == 2) 2 else 0
+                val mbs = estimateMBs(a[0], a[1], bits)
                 sb.append(String.format(Locale.US, "MLV %dx%d %d-bit%s %s  ≈%.0f MB/s\n", a[0], a[1], bits,
-                    if (bin == 2) " binned" else "", CODECS[codec].label, estimateMBs(a[0], a[1], bits)))
+                    if (bin == 2) " binned" else "", CODECS[codec].label, mbs))
+                val to = recordDest.takeIf { recording } ?: dest
+                // (a drive's free space is from its start: the recording's bytes off it)
+                val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes
+                if (free >= 0)
+                    sb.append(String.format(Locale.US, "→ %s  %.1f GB free  ≈%d min\n", to.label,
+                        free / 1e9, (free / 1e6 / mbs / 60).toLong()))
             }
             if (s.soundChannels > 0) {
                 val bars = ((s.soundDb + 60) / 3).toInt().coerceIn(0, 20)
@@ -624,7 +781,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val still = Native.lastStill()
         if (still.isNotEmpty() && still != lastStillShown) {
             lastStillShown = still
-            scan(still)
+            if (!still.startsWith("/usb/")) scan(still)
             toast("DNG: ${File(still).name}")
         }
         val err = if (s.open) Native.lastError() else ""
@@ -640,10 +797,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     companion object {
         const val TAG = "mlvrec"
+        const val REQUEST_DRIVE = 3
     }
 }
 
 // A crop of the recording's frame (after binning): its size from the largest one there is
+// Where recordings go: the phone's shared storage, or a removable drive's root
+// (drive: a USB drive's folder through documents, root then only names the files)
+data class Destination(val label: String, val root: File, val removable: Boolean, val drive: Drive? = null) {
+    fun same(o: Destination) = label == o.label && root == o.root && drive?.tree == o.drive?.tree
+}
+
 class Crop(val label: String, val size: (Int, Int) -> Pair<Int, Int>)
 
 private fun aspect(label: String, a: Double) = Crop(label) { w, h ->
