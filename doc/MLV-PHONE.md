@@ -82,7 +82,7 @@ Before each VIDF, in the same file, with that frame's number.
 | Type | Field | |
 |---|---|---|
 | u32 | frameNumber | the VIDF's |
-| u32 | flags | 1: noise profile given; 2: lens shading map given; 4: the lens shading map is the previous PFRM's (none stored here) |
+| u32 | flags | 1: noise profile given; 2: lens shading map given; 4: the lens shading map is the previous PFRM's (none stored here); 8: the lens was moving (focusing: LENS_STATE) |
 | i64 | sensorTimestamp | ns (SENSOR_TIMESTAMP; its time base: SENSOR_INFO_TIMESTAMP_SOURCE) |
 | i64 | exposureTime | ns |
 | i64 | frameDuration | ns |

@@ -45,7 +45,7 @@ struct PhoneCamera {
 };
 
 struct PhoneFrame {
-    enum Flags : uint32_t { kNoise = 1, kShading = 2, kShadingSameAsPrevious = 4 };
+    enum Flags : uint32_t { kNoise = 1, kShading = 2, kShadingSameAsPrevious = 4, kLensMoving = 8 };
     uint32_t frameNumber = 0;
     uint32_t flags = 0;
     int64_t sensorTimestamp = 0, exposureTime = 0, frameDuration = 0;  // ns

@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mlv/mlv_reader.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -56,6 +57,20 @@ int main(int argc, char** argv) {
                         f->asShotNeutral[1].value(), f->asShotNeutral[2].value(), f->black[0], f->white, f->mapWidth,
                         f->mapHeight);
         }
+        // focus over the recording: its range, the frames taken while the lens moved
+        int withMeta = 0, moving = 0;
+        float nearest = 0, farthest = 1e9f;
+        for (const auto& fr : r.frames())
+            if (const auto* f = r.frameMeta(fr.number)) {
+                ++withMeta;
+                moving += (f->flags & mlvcam::PhoneFrame::kLensMoving) != 0;
+                nearest = std::max(nearest, f->focusDistance);
+                farthest = std::min(farthest, f->focusDistance);
+            }
+        if (withMeta)
+            std::printf("focus: %.2f to %.2f diopters (%s to %s), the lens moving in %d of %d frames\n", farthest, nearest,
+                        farthest > 0 ? (std::to_string(int(1000 / farthest)) + " mm").c_str() : "infinity",
+                        nearest > 0 ? (std::to_string(int(1000 / nearest)) + " mm").c_str() : "infinity", moving, withMeta);
     }
     std::printf("OK\n");
     return 0;

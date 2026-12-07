@@ -158,6 +158,13 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
     if (Entry(c, ACAMERA_LENS_INFO_AVAILABLE_FOCAL_LENGTHS, &e)) p.focalLength = e.data.f[0];
     if (Entry(c, ACAMERA_LENS_INFO_AVAILABLE_APERTURES, &e)) p.aperture = e.data.f[0];
     if (Entry(c, ACAMERA_SENSOR_INFO_PHYSICAL_SIZE, &e) && e.count >= 2) p.sensorSize[0] = e.data.f[0], p.sensorSize[1] = e.data.f[1];
+    focusInfo_ = {};
+    if (Entry(c, ACAMERA_CONTROL_AF_AVAILABLE_MODES, &e))
+        for (uint32_t i = 0; i < e.count; ++i) focusInfo_.autofocus = focusInfo_.autofocus || e.data.u8[i] != ACAMERA_CONTROL_AF_MODE_OFF;
+    if (Entry(c, ACAMERA_LENS_INFO_MINIMUM_FOCUS_DISTANCE, &e)) focusInfo_.minimumDiopters = e.data.f[0];
+    if (Entry(c, ACAMERA_LENS_INFO_HYPERFOCAL_DISTANCE, &e)) focusInfo_.hyperfocalDiopters = e.data.f[0];
+    if (Entry(c, ACAMERA_LENS_INFO_FOCUS_DISTANCE_CALIBRATION, &e)) focusInfo_.calibration = e.data.u8[0];
+    if (focusInfo_.minimumDiopters <= 0) focusInfo_.autofocus = false;   // (fixed focus)
     mapW_ = mapH_ = 0;
     if (Entry(c, ACAMERA_LENS_INFO_SHADING_MAP_SIZE, &e) && e.count >= 2) mapW_ = e.data.i32[0], mapH_ = e.data.i32[1];
     p.manufacturer = make_;
@@ -213,9 +220,19 @@ bool Camera::open(const std::string& id, const std::string& physicalId, const st
         if (error) *error = "no camera " + charsId;
         return false;
     }
-    const bool ok = ReadCharacteristics(chars, error);
+    bool ok = ReadCharacteristics(chars, error);
     ACameraMetadata_free(chars);
     if (!ok) return false;
+    // Regions are in the active array of the camera the requests go to (a lens's: the logical one's;
+    // its lenses take no focus settings of their own)
+    regionArray_[0] = regionArray_[1] = 0;
+    if (ACameraManager_getCameraCharacteristics(manager_, id.c_str(), &chars) == ACAMERA_OK) {
+        ACameraMetadata_const_entry e;
+        if (Entry(chars, ACAMERA_SENSOR_INFO_ACTIVE_ARRAY_SIZE, &e) && e.count >= 4)
+            regionArray_[0] = e.data.i32[2] - e.data.i32[0], regionArray_[1] = e.data.i32[3] - e.data.i32[1];
+        maxZoom_ = Entry(chars, ACAMERA_SCALER_AVAILABLE_MAX_DIGITAL_ZOOM, &e) ? std::max(1.0f, e.data.f[0]) : 1.0f;
+        ACameraMetadata_free(chars);
+    }
     deviceCallbacks_.context = this;
     deviceCallbacks_.onDisconnected = OnDisconnected;
     deviceCallbacks_.onError = OnError;
@@ -294,7 +311,122 @@ bool Camera::startPreview(ANativeWindow* preview, std::string* error) {
     logicalCallbacks_.context = this;
     logicalCallbacks_.onLogicalCameraCaptureCompleted = OnLogicalResult;
     logicalCallbacks_.onLogicalCameraCaptureFailed = OnLogicalFailed;
-    return ApplyExposure(error);
+    magnify_ = 1;   // (a new camera: whole)
+    SetCropEntries();
+    SetFocusEntries(false);
+    if (!ApplyExposure(error)) return false;
+    // AF-S: focused once as it starts
+    if (focus_.mode == Focus::kSingle && focusInfo_.autofocus) {
+        SetFocusEntries(true);
+        CaptureOnce(nullptr);
+        SetFocusEntries(false);
+    }
+    return true;
+}
+
+bool Camera::Repeat(std::string* error) {
+    const camera_status_t st = physicalId_.empty()
+                                   ? ACameraCaptureSession_setRepeatingRequest(session_, &captureCallbacks_, 1, &request_, nullptr)
+                                   : ACameraCaptureSession_logicalCamera_setRepeatingRequest(session_, &logicalCallbacks_, 1, &request_, nullptr);
+    if (st != ACAMERA_OK) {
+        if (error) *error = "setRepeatingRequest failed (" + std::to_string(int(st)) + ")";
+        return false;
+    }
+    return true;
+}
+
+bool Camera::CaptureOnce(std::string* error) {
+    const camera_status_t st = physicalId_.empty()
+                                   ? ACameraCaptureSession_capture(session_, &captureCallbacks_, 1, &request_, nullptr)
+                                   : ACameraCaptureSession_logicalCamera_capture(session_, &logicalCallbacks_, 1, &request_, nullptr);
+    if (st != ACAMERA_OK) {
+        if (error) *error = "capture failed (" + std::to_string(int(st)) + ")";
+        return false;
+    }
+    return true;
+}
+
+void Camera::SetFocusEntries(bool trigger) {
+    const Focus& f = focus_;
+    if (!focusInfo_.autofocus) return;   // (fixed focus: as the camera has it)
+    const uint8_t mode = f.mode == Focus::kManual   ? ACAMERA_CONTROL_AF_MODE_OFF
+                         : f.mode == Focus::kSingle ? ACAMERA_CONTROL_AF_MODE_AUTO
+                                                    : ACAMERA_CONTROL_AF_MODE_CONTINUOUS_VIDEO;
+    ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AF_MODE, 1, &mode);
+    if (f.mode == Focus::kManual) {
+        const float d = std::clamp(f.diopters, 0.0f, focusInfo_.minimumDiopters);
+        ACaptureRequest_setEntry_float(request_, ACAMERA_LENS_FOCUS_DISTANCE, 1, &d);
+    }
+    // the point: a square a sixth of the frame's short side, in the requests' active array
+    if (f.mode != Focus::kManual && f.x >= 0 && f.y >= 0 && regionArray_[0] > 0 && rawW_ > 0 && rawH_ > 0) {
+        const double aw = regionArray_[0], ah = regionArray_[1];
+        double vx, vy, vw, vh;
+        Shown(&vx, &vy, &vw, &vh);
+        const double cx = vx + f.x * vw, cy = vy + f.y * vh, half = std::min(vw, vh) / 12 / magnify_;   // (as shown)
+        int32_t region[5] = {int32_t(std::max(0.0, cx - half)), int32_t(std::max(0.0, cy - half)), int32_t(std::min(aw - 1, cx + half)),
+                             int32_t(std::min(ah - 1, cy + half)), 1000};
+        ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AF_REGIONS, 5, region);
+    } else {
+        ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AF_REGIONS, 0, nullptr);   // (the camera's own choice)
+    }
+    const uint8_t t = trigger ? ACAMERA_CONTROL_AF_TRIGGER_START : ACAMERA_CONTROL_AF_TRIGGER_IDLE;
+    ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AF_TRIGGER, 1, &t);
+}
+
+void Camera::Shown(double* x, double* y, double* w, double* h) const {
+    const double aw = regionArray_[0], ah = regionArray_[1], aspect = rawH_ > 0 ? double(rawW_) / rawH_ : aw / ah;
+    *w = std::min(aw, ah * aspect);
+    *h = *w / aspect;
+    *x = (aw - *w) / 2;
+    *y = (ah - *h) / 2;
+}
+
+void Camera::SetCropEntries() {
+    if (regionArray_[0] <= 0) return;
+    double vx, vy, vw, vh;
+    Shown(&vx, &vy, &vw, &vh);
+    int32_t crop[4] = {0, 0, regionArray_[0], regionArray_[1]};   // left, top, width, height
+    if (magnify_ > 1) {
+        const double w = vw / magnify_, h = vh / magnify_;
+        const double l = std::clamp(vx + magnifyX_ * vw - w / 2, vx, vx + vw - w);
+        const double t = std::clamp(vy + magnifyY_ * vh - h / 2, vy, vy + vh - h);
+        crop[0] = int32_t(l), crop[1] = int32_t(t), crop[2] = int32_t(w), crop[3] = int32_t(h);
+    }
+    ACaptureRequest_setEntry_i32(request_, ACAMERA_SCALER_CROP_REGION, 4, crop);
+}
+
+float Camera::setMagnify(float factor, float x, float y, std::string* error) {
+    magnify_ = std::clamp(factor, 1.0f, maxZoom_);
+    magnifyX_ = std::clamp(x, 0.0f, 1.0f);
+    magnifyY_ = std::clamp(y, 0.0f, 1.0f);
+    if (!session_) return magnify_;
+    SetCropEntries();
+    SetFocusEntries(false);
+    if (!ApplyExposure(error)) return 0;   // (holding AE, AWB while magnified)
+    LOGI("magnify %.1fx at %.2f,%.2f", magnify_, magnifyX_, magnifyY_);
+    return magnify_;
+}
+
+bool Camera::setFocus(const Focus& f, bool trigger, std::string* error) {
+    // (AF-C from AF-S: a cancel first, lest the lens stay locked)
+    const bool cancel = session_ && focus_.mode == Focus::kSingle && f.mode != Focus::kSingle;
+    focus_ = f;
+    if (!session_) return true;
+    if (cancel && focusInfo_.autofocus) {
+        const uint8_t c = ACAMERA_CONTROL_AF_TRIGGER_CANCEL;
+        ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AF_TRIGGER, 1, &c);
+        if (!CaptureOnce(error)) return false;
+    }
+    if (trigger && f.mode == Focus::kSingle && focusInfo_.autofocus) {
+        SetFocusEntries(true);
+        if (!CaptureOnce(error)) return false;
+    }
+    SetFocusEntries(false);
+    if (!Repeat(error)) return false;
+    if (f.mode != Focus::kManual || trigger || cancel)   // (not each step of MF's bar)
+        LOGI("focus: %s, point %.2f,%.2f%s", f.mode == Focus::kManual ? "MF" : f.mode == Focus::kSingle ? "AF-S" : "AF-C", f.x, f.y,
+             trigger ? ", triggered" : "");
+    return true;
 }
 
 bool Camera::setExposure(const Exposure& e, std::string* error) {
@@ -304,17 +436,11 @@ bool Camera::setExposure(const Exposure& e, std::string* error) {
 
 bool Camera::ApplyExposure(std::string* error) {
     const Exposure& e = exposure_;
-    float focus = 0;   // the focus now (diopters), for a held one
-    {
-        std::lock_guard<std::mutex> lk(mutex_);
-        if (!results_.empty()) focus = results_.back().focusDistance;
-    }
     const uint8_t aeOn = ACAMERA_CONTROL_AE_MODE_ON, aeOff = ACAMERA_CONTROL_AE_MODE_OFF;
-    const uint8_t lock = e.mode == Exposure::kLocked ? ACAMERA_CONTROL_AE_LOCK_ON : ACAMERA_CONTROL_AE_LOCK_OFF;
-    const uint8_t awbLock = e.mode == Exposure::kAuto ? ACAMERA_CONTROL_AWB_LOCK_OFF : ACAMERA_CONTROL_AWB_LOCK_ON;
-    const uint8_t af = e.mode == Exposure::kAuto ? ACAMERA_CONTROL_AF_MODE_CONTINUOUS_VIDEO : ACAMERA_CONTROL_AF_MODE_OFF;
-    ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AF_MODE, 1, &af);
-    if (e.mode != Exposure::kAuto) ACaptureRequest_setEntry_float(request_, ACAMERA_LENS_FOCUS_DISTANCE, 1, &focus);
+    // (magnified: AE and AWB would measure the part shown alone, so they hold)
+    const bool hold = e.mode == Exposure::kLocked || magnify_ > 1;
+    const uint8_t lock = hold ? ACAMERA_CONTROL_AE_LOCK_ON : ACAMERA_CONTROL_AE_LOCK_OFF;
+    const uint8_t awbLock = e.mode == Exposure::kAuto && !hold ? ACAMERA_CONTROL_AWB_LOCK_OFF : ACAMERA_CONTROL_AWB_LOCK_ON;
     ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AWB_LOCK, 1, &awbLock);
     if (e.mode == Exposure::kManual) {
         const int64_t frame = int64_t(1e9 / wantFps_ + 0.5);
@@ -338,13 +464,7 @@ bool Camera::ApplyExposure(std::string* error) {
         ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AE_LOCK, 1, &lock);
         ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, fpsRange_);
     }
-    const camera_status_t st = physicalId_.empty()
-                                   ? ACameraCaptureSession_setRepeatingRequest(session_, &captureCallbacks_, 1, &request_, nullptr)
-                                   : ACameraCaptureSession_logicalCamera_setRepeatingRequest(session_, &logicalCallbacks_, 1, &request_, nullptr);
-    if (st != ACAMERA_OK) {
-        if (error) *error = "setRepeatingRequest failed (" + std::to_string(int(st)) + ")";
-        return false;
-    }
+    if (!Repeat(error)) return false;
     LOGI("exposure: %s, ISO %d, %lld ns, %d fps", e.mode == Exposure::kManual ? "manual" : e.mode == Exposure::kLocked ? "locked" : "auto",
          e.iso, (long long)e.exposureNs, frameRate());
     return true;
@@ -433,6 +553,7 @@ PhoneFrame Camera::FrameOf(const ACameraMetadata* r, const ACameraMetadata* fall
     if (Entry(r, ACAMERA_SENSOR_FRAME_DURATION, &e)) f.frameDuration = e.data.i64[0];
     if (Entry(r, ACAMERA_SENSOR_SENSITIVITY, &e)) f.iso = e.data.i32[0];
     if (Entry(r, ACAMERA_LENS_FOCUS_DISTANCE, &e)) f.focusDistance = e.data.f[0];
+    if (Entry(r, ACAMERA_LENS_STATE, &e) && e.data.u8[0] == ACAMERA_LENS_STATE_MOVING) f.flags |= PhoneFrame::kLensMoving;
     f.focalLength = camera_.focalLength;
     if (Entry(r, ACAMERA_LENS_FOCAL_LENGTH, &e)) f.focalLength = e.data.f[0];
     f.aperture = camera_.aperture;
@@ -489,6 +610,8 @@ PhoneFrame Camera::Stored(const PhoneFrame& in) const {
 
 void Camera::OnResult(void* self, ACameraCaptureSession*, ACaptureRequest*, const ACameraMetadata* result) {
     auto* c = static_cast<Camera*>(self);
+    ACameraMetadata_const_entry e;
+    if (Entry(result, ACAMERA_CONTROL_AF_STATE, &e)) c->afState_ = e.data.u8[0];
     c->Result(c->FrameOf(result));
 }
 
@@ -498,6 +621,8 @@ void Camera::OnLogicalResult(void* self, ACameraCaptureSession*, ACaptureRequest
     const ACameraMetadata* mine = nullptr;
     for (size_t i = 0; i < count; ++i)
         if (physicalIds[i] && c->physicalId_ == physicalIds[i]) mine = physicalResults[i];
+    ACameraMetadata_const_entry e;
+    if (Entry(mine, ACAMERA_CONTROL_AF_STATE, &e) || Entry(result, ACAMERA_CONTROL_AF_STATE, &e)) c->afState_ = e.data.u8[0];
     c->Result(mine ? c->FrameOf(mine, result) : c->FrameOf(result));
 }
 
@@ -814,7 +939,13 @@ Status Camera::status() {
     {
         std::lock_guard<std::mutex> lk(mutex_);
         if (frameTimes_.size() >= 2) s.measuredFps = (frameTimes_.size() - 1) * 1e9 / double(frameTimes_.back() - frameTimes_.front());
-        if (!results_.empty()) s.iso = results_.back().iso, s.exposureNs = results_.back().exposureTime;
+        if (!results_.empty()) {
+            const PhoneFrame& f = results_.back();
+            s.iso = f.iso, s.exposureNs = f.exposureTime;
+            s.focusDiopters = f.focusDistance;
+            s.lensMoving = f.flags & PhoneFrame::kLensMoving;
+        }
+        s.afState = afState_;
         s.lastStill = lastStill_;
         s.error = error_;
         s.stillsPending = int(stills_.size());

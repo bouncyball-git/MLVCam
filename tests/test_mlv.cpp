@@ -55,6 +55,7 @@ static void TestPacking() {
 static bool SameFrame(const PhoneFrame& a, const PhoneFrame& b) {
     return a.frameNumber == b.frameNumber && a.sensorTimestamp == b.sensorTimestamp && a.exposureTime == b.exposureTime &&
            a.frameDuration == b.frameDuration && a.iso == b.iso && a.focusDistance == b.focusDistance &&
+           (a.flags & PhoneFrame::kLensMoving) == (b.flags & PhoneFrame::kLensMoving) &&
            a.asShotNeutral[0] == b.asShotNeutral[0] && a.asShotNeutral[2] == b.asShotNeutral[2] &&
            std::memcmp(a.black, b.black, sizeof a.black) == 0 && a.white == b.white && a.orientation == b.orientation &&
            std::memcmp(a.noise, b.noise, sizeof a.noise) == 0 && a.mapWidth == b.mapWidth &&

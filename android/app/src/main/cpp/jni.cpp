@@ -22,6 +22,7 @@ std::mutex gTextMutex;   // the texts below
 std::string gError, gCameraError, gLastStill;
 std::atomic<int> gRotation{0};
 mlvcam::app::Exposure gExposure;   // (under gMutex)
+mlvcam::app::Focus gFocus;         // (under gMutex)
 bool gSound = false;                // (under gMutex)
 
 JavaVM* gVm = nullptr;
@@ -94,6 +95,8 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
     cam->setDeviceRotation(gRotation);
     cam->setExposure(gExposure, nullptr);   // (kept: applied as the preview starts)
+    gFocus.x = gFocus.y = -1;               // (a point of the last camera's: none)
+    cam->setFocus(gFocus, false, nullptr);
     if (!cam->startPreview(window, &err)) return Fail(err);
     if (gSound && !cam->setSound(true, &err)) Fail(err);   // (the camera works without)
     gCamera = std::move(cam);
@@ -183,6 +186,45 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setExposure(JNIEnv*, jclas
     return gCamera->setExposure(gExposure, &err) ? JNI_TRUE : Fail(err);
 }
 
+// Focus: mode 0 AF-C, 1 AF-S, 2 MF (`diopters`); the point (x, y: fractions of the frame as the
+// sensor sees it; negative: the whole frame); `trigger`: AF-S focuses now. Kept for the next open.
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setFocus(JNIEnv*, jclass, jint mode, jfloat diopters, jfloat x, jfloat y,
+                                                               jboolean trigger) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    gFocus.mode = mode;
+    gFocus.diopters = diopters;
+    gFocus.x = x;
+    gFocus.y = y;
+    if (!gCamera) return JNI_TRUE;
+    std::string err;
+    return gCamera->setFocus(gFocus, trigger, &err) ? JNI_TRUE : Fail(err);
+}
+
+// The preview magnified (1: whole) about a point (fractions of the frame as the sensor sees it);
+// the factor applied (the camera's digital zoom at most; 0: failed, lastError())
+JNIEXPORT jfloat JNICALL Java_org_mlvcam_app_Native_setMagnify(JNIEnv*, jclass, jfloat factor, jfloat x, jfloat y) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    if (!gCamera) return 1;
+    std::string err;
+    const float f = gCamera->setMagnify(factor, x, y, &err);
+    if (f == 0) Fail(err);
+    return f;
+}
+
+// The open lens's focus: {autofocus (0/1), closest (diopters; 0: fixed focus), hyperfocal (diopters),
+// calibration (0 uncalibrated, 1 approximate, 2 calibrated)}; zeros: none open
+JNIEXPORT jfloatArray JNICALL Java_org_mlvcam_app_Native_focusInfo(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    float v[4] = {};
+    if (gCamera) {
+        const auto& i = gCamera->focusInfo();
+        v[0] = i.autofocus, v[1] = i.minimumDiopters, v[2] = i.hyperfocalDiopters, v[3] = float(i.calibration);
+    }
+    jfloatArray a = env->NewFloatArray(4);
+    env->SetFloatArrayRegion(a, 0, 4, v);
+    return a;
+}
+
 // The microphone on or off (kept for the next open). False: lastError() (no microphone, no permission)
 JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setSound(JNIEnv*, jclass, jboolean on) {
     std::lock_guard<std::mutex> lk(gMutex);
@@ -201,7 +243,7 @@ JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setDeviceRotation(JNIEnv*, jcl
 // The status as numbers (Native.kt names them). Never waits for a call in progress (opening the
 // camera, a recording's last frames being written): then the last numbers again.
 JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_status(JNIEnv* env, jclass) {
-    static std::vector<jdouble> last(28, 0.0);
+    static std::vector<jdouble> last(31, 0.0);
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
     if (lk.owns_lock()) {
         mlvcam::app::Status s;
@@ -213,7 +255,7 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_status(JNIEnv* env, jc
                 double(s.rec.stagingSize), s.rec.encodeMs, s.recordSeconds, double(s.stillsPending),
                 double(s.sound ? s.soundChannels : 0), s.soundDb, double(s.soundOverruns),
                 double(s.rec.soundSilence + s.rec.soundSkipped), double(s.rec.soundCorrections), double(s.rec.encoders),
-                double(s.rec.failed)};
+                double(s.rec.failed), double(s.focusDiopters), double(s.afState), double(s.lensMoving)};
         const std::string e = gCamera ? gCamera->takeError() : std::string();
         std::lock_guard<std::mutex> tl(gTextMutex);
         gLastStill = s.lastStill;

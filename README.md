@@ -128,8 +128,8 @@ recording's MB/s and the minutes the destination holds.
 up to the format's fastest, all exact on the Pixel).
 
 **ISO, shutter**: auto, or either set: the exposure manual, the other taken on from auto's (no
-jump); either back to auto: both. Shutter 180 degrees or 1/24 to 1/8000; focus held in manual.
-"AE lock" holds auto exposure, white balance and focus. In low light the Pixel's AE lengthens
+jump); either back to auto: both. Shutter 180 degrees or 1/24 to 1/8000. "AE lock" holds auto
+exposure and white balance (focus is its own, below). In low light the Pixel's AE lengthens
 frames past its fixed range (30 fps comes at 29.73); the file then says the rate the frames come
 at, as of the start.
 
@@ -143,6 +143,26 @@ flash's fast part), 2032 x 1534 (the sensor's binning) at 60 fps (~85 MB/s), 2.3
 2288 at 30 fps (~100 MB/s). The ultrawide recorded 4032 x 3024 at 30 fps (118 frames, none
 dropped) and a DNG; it and the telephoto run at their formats' rates (the ultrawide's 4032 x 2272
 at 60 fps).
+
+### Focus
+
+Apart from exposure, kept across lens switches: **AF-C** (continuous), **AF-S** (focuses once, then
+holds) or **MF** (the bar: the closest focus on the left, infinity on the right; it starts where
+AF had the lens). The distance beside it is the lens's, from the camera (green: in focus, red:
+not found). A tap on the picture focuses there (AF-C keeps to it, AF-S focuses on it once), shown
+by a box a sixth of the frame's short side, the region the camera measures; a double tap: AF-C on
+the whole frame. A long press magnifies the preview 4x about that point at the sensor's
+resolution (the camera's crop region, which RAW outputs don't take: a DNG taken magnified is the
+whole frame), holding auto exposure and white balance meanwhile (they'd measure the part shown
+alone); another long press: the whole. All of it works while recording; each frame's PFRM says
+the lens's distance and whether it was moving (`mlvcheck` counts those frames).
+
+Every lens of the Pixel focuses: the ultrawide from 2 cm, the main from 10.5 cm, the telephoto
+from 80 cm, the front from 20 cm, all to infinity, each through MF's whole range. The back lenses
+take focus through the logical camera's request (they accept no focus settings of their own). On
+the Pixel, a recording with two AF-S refocuses and MF moved: 32 of 300 frames with the lens moving,
+none dropped. Not yet tried: whether a tap focuses on what is under it in a lit scene with near
+and far things (the box's mapping to the sensor is the inverse of the recorded area's frame).
 
 ### Sound
 

@@ -41,7 +41,7 @@
                 android:backgroundTint="#FFFFFF" />
         </LinearLayout>
 
-        <!-- the codec; AE/AF lock; stills' compression -->
+        <!-- the codec; AE (and white balance) lock; stills' compression -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
             android:gravity="center_vertical">
             <Spinner android:id="@+id/codec" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
@@ -50,6 +50,17 @@
                 android:text="AE lock" android:textColor="#FFFFFF" />
             <CheckBox android:id="@+id/stillLossless" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_marginStart="6dp" android:text="DNG LJ" android:textColor="#FFFFFF" android:checked="true" />
+        </LinearLayout>
+
+        <!-- focus: AF-C / AF-S / MF; the lens's distance (set in MF); tap the picture: focus there, double tap: AF-C -->
+        <LinearLayout android:id="@+id/focusRow" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <Spinner android:id="@+id/focus" android:layout_width="104dp" android:layout_height="wrap_content"
+                android:backgroundTint="#FFFFFF" />
+            <SeekBar android:id="@+id/focusDistance" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:max="1000" />
+            <TextView android:id="@+id/focusText" android:layout_width="72dp" android:layout_height="wrap_content"
+                android:gravity="end" android:fontFamily="monospace" android:textColor="#FFFFFF" android:textSize="13sp" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"

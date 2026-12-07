@@ -33,7 +33,8 @@ uint16_t synthValue(int frame, int x, int y, int bpp) {
 PhoneFrame synthFrameMeta(int frame, bool withMap) {
     PhoneFrame f;
     f.frameNumber = uint32_t(frame);
-    f.flags = PhoneFrame::kNoise | (withMap ? PhoneFrame::kShading : PhoneFrame::kShadingSameAsPrevious);
+    f.flags = PhoneFrame::kNoise | (withMap ? PhoneFrame::kShading : PhoneFrame::kShadingSameAsPrevious) |
+              (frame % 3 == 1 ? PhoneFrame::kLensMoving : 0);
     f.sensorTimestamp = 1'000'000'000'000ll + int64_t(frame) * 1'000'000'000ll / kFps;
     f.exposureTime = 10'000'000;
     f.frameDuration = 1'000'000'000ll / kFps;

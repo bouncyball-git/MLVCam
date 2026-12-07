@@ -22,6 +22,14 @@ object Native {
     @JvmStatic external fun takeStill(path: String, lossless: Boolean, opener: FileOpener?): Boolean
     // mode 0 auto, 1 locked, 2 manual (iso, exposureNs: 0 half the frame); kept for the next open
     @JvmStatic external fun setExposure(mode: Int, iso: Int, exposureNs: Long): Boolean
+    // focus: mode 0 AF-C, 1 AF-S, 2 MF (diopters); the point (fractions of the frame as the sensor
+    // sees it; negative: the whole frame); trigger: AF-S focuses now. Kept for the next open.
+    @JvmStatic external fun setFocus(mode: Int, diopters: Float, x: Float, y: Float, trigger: Boolean): Boolean
+    // the open lens's {autofocus 0/1, closest (diopters; 0 fixed focus), hyperfocal, calibration 0-2}
+    @JvmStatic external fun focusInfo(): FloatArray
+    // the preview magnified (1: whole) about a point (fractions of the frame as the sensor sees it),
+    // at the sensor's resolution (the recording stays whole); the factor applied (0: failed)
+    @JvmStatic external fun setMagnify(factor: Float, x: Float, y: Float): Float
     // the microphone on or off (kept for the next open); false: lastError()
     @JvmStatic external fun setSound(on: Boolean): Boolean
     @JvmStatic external fun setDeviceRotation(degrees: Int)
@@ -73,4 +81,7 @@ class Status(v: DoubleArray) {
     val soundCorrections = v[25].toInt()
     val encoders = v[26].toInt()
     val failed = v[27] != 0.0   // the recording stopped by an error (lastError())
+    val focusDiopters = v[28].toFloat()   // the lens's, lately (0: infinity)
+    val afState = v[29].toInt()           // CONTROL_AF_STATE: 4 focused and locked, 5 not focused, locked
+    val lensMoving = v[30] != 0.0
 }

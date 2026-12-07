@@ -55,12 +55,31 @@ struct Exposure {
     int64_t exposureNs = 0;   // 0: half the frame (180 degrees)
 };
 
+// Focus, apart from exposure: continuous (AF-C), once on a tap and then held (AF-S), or set (MF)
+struct Focus {
+    enum Mode { kContinuous = 0, kSingle = 1, kManual = 2 };
+    int mode = kContinuous;
+    float diopters = 0;      // kManual: 0 infinity, up to FocusInfo::minimumDiopters (closest)
+    float x = -1, y = -1;    // the point to focus on, fractions of the frame as the sensor sees it; < 0: the whole frame
+};
+
+// The open lens's focus (LENS_INFO_*)
+struct FocusInfo {
+    bool autofocus = false;          // AF modes besides off
+    float minimumDiopters = 0;       // the closest focus (0: fixed focus)
+    float hyperfocalDiopters = 0;
+    int calibration = 0;             // 0 uncalibrated (diopters only roughly so), 1 approximate, 2 calibrated
+};
+
 struct Status {
     bool open = false, previewing = false, recording = false;
     int rawWidth = 0, rawHeight = 0, bits = 0, fps = 0;
     double measuredFps = 0;        // raw frames a second, lately
     int iso = 0;
     int64_t exposureNs = 0;
+    float focusDiopters = 0;       // the lens's, lately
+    int afState = 0;               // CONTROL_AF_STATE
+    bool lensMoving = false;
     RecorderStats rec;
     double recordSeconds = 0;
     std::string lastStill, error;  // the last still written; the last error
@@ -97,6 +116,13 @@ public:
 
     // Applied to the running camera at once (and kept for the next start)
     bool setExposure(const Exposure& e, std::string* error);
+    // `trigger`: focus now (AF-S; its point or the whole frame), then hold
+    bool setFocus(const Focus& f, bool trigger, std::string* error);
+    const FocusInfo& focusInfo() const { return focusInfo_; }
+    // The preview magnified `factor` times about a point (fractions of the frame as the sensor sees
+    // it), at the sensor's resolution: the crop region, which RAW outputs don't take. 1: whole.
+    // Returns the factor applied (the camera's digital zoom at most).
+    float setMagnify(float factor, float x, float y, std::string* error);
     // The frame rate frames come at: manual exposure's exact one, else the AE range's
     int frameRate() const { return exposure_.mode == Exposure::kManual ? wantFps_ : fps_; }
 
@@ -167,7 +193,19 @@ private:
     std::vector<std::pair<int32_t, int32_t>> fpsRanges_;   // the AE ranges there are
     int wantFps_ = 30;           // the rate asked for (within the output's fastest): manual exposure's
     Exposure exposure_;
+    Focus focus_;
+    FocusInfo focusInfo_;
+    int32_t regionArray_[2] = {0, 0};          // the active array regions are given in (the logical camera's)
+    float maxZoom_ = 1;                         // SCALER_AVAILABLE_MAX_DIGITAL_ZOOM (the logical camera's)
+    float magnify_ = 1, magnifyX_ = 0.5f, magnifyY_ = 0.5f;
+    // the frame shown (the RAW frame's aspect, the middle of the active array) in regionArray_: x, y, w, h
+    void Shown(double* x, double* y, double* w, double* h) const;
+    void SetCropEntries();                      // to request_
+    std::atomic<int> afState_{0};
     bool ApplyExposure(std::string* error);   // to request_, the repeating request again
+    void SetFocusEntries(bool trigger);         // to request_
+    bool Repeat(std::string* error);            // request_ as the repeating request
+    bool CaptureOnce(std::string* error);       // request_ once (an AF trigger)
     float blackPattern_[4] = {};
     int offX_ = 0, offY_ = 0;   // the raw frame's first R (the recorded frames start on one)
     int wantW_ = 0, wantH_ = 0; // the RAW16 size asked for

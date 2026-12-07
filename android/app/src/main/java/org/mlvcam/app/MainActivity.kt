@@ -32,6 +32,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.util.Size
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.OrientationEventListener
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -43,6 +45,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.ImageButton
+import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
@@ -53,6 +56,8 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.ln
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
     private val worker = Executors.newSingleThreadExecutor()
@@ -73,6 +78,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var fpsSpinner: Spinner
     private lateinit var isoSpinner: Spinner
     private lateinit var shutterSpinner: Spinner
+    private lateinit var focusRow: View
+    private lateinit var focusSpinner: Spinner
+    private lateinit var focusBar: SeekBar
+    private lateinit var focusText: TextView
     private lateinit var orientation: OrientationEventListener
 
     // the cameras with RAW output, and the chosen one's modes
@@ -90,6 +99,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var lastIso = 0                // the camera's, lately (manual takes them on)
     private var lastExposureNs = 0L
     private var previewSize: Size? = null
+    // focus: 0 AF-C, 1 AF-S, 2 MF; the point tapped (the sensor's fractions, the view's for its box;
+    // null: the whole frame); MF's distance (diopters); the lens's (Native.focusInfo)
+    private var focusMode = 0
+    private var focusPoint: Pair<Float, Float>? = null
+    private var focusPointView: Pair<Float, Float>? = null
+    private var mfDiopters = 0f
+    private var focusInfo = floatArrayOf(0f, 0f, 0f, 0f)
+    // the magnifier: its factor (1: whole) and the point of the whole frame (view fractions) at its middle
+    private var magnify = 1f
+    private var magnifyX = 0.5f
+    private var magnifyY = 0.5f
 
     private var surfaceReady = false
     private var resumed = false
@@ -122,6 +142,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         fpsSpinner = findViewById(R.id.fps)
         isoSpinner = findViewById(R.id.iso)
         shutterSpinner = findViewById(R.id.shutter)
+        focusRow = findViewById(R.id.focusRow)
+        focusSpinner = findViewById(R.id.focus)
+        focusBar = findViewById(R.id.focusDistance)
+        focusText = findViewById(R.id.focusText)
 
         codec = prefs.getInt("codec", 1).coerceIn(0, CODECS.size - 1)
         losslessBox.isChecked = prefs.getBoolean("dngLossless", true)
@@ -191,6 +215,42 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 else setExposure(v, if (shutter >= 0) shutter else nearestShutter(lastExposureNs))
             }
         }
+
+        // Focus: the mode; the bar sets MF's distance (and shows AF's); a tap on the picture focuses
+        // there (AF-C: keeps to it; AF-S: once, then holds), a double tap: AF-C on the whole frame
+        focusMode = prefs.getInt("focus", 0).coerceIn(0, 2)
+        mfDiopters = prefs.getFloat("focusD", 0f)
+        focusSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, listOf("AF-C", "AF-S", "MF"))
+        focusSpinner.setSelection(focusMode)
+        focusSpinner.onItemSelectedListener = onSelect { pos -> if (pos != focusMode) setFocusMode(pos) }
+        focusBar.isEnabled = focusMode == 2
+        focusBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                if (!fromUser || focusMode != 2) return
+                mfDiopters = barToDiopters(p)
+                focusText.text = focusLabel(mfDiopters)
+                applyFocus(false)
+            }
+            override fun onStartTrackingTouch(s: SeekBar) {}
+            override fun onStopTrackingTouch(s: SeekBar) { prefs.edit().putFloat("focusD", mfDiopters).apply() }
+        })
+        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                val (x, y) = unmagnified(e.x / previewFrame.width, e.y / previewFrame.height)
+                focusAt(x, y)
+                return true
+            }
+            override fun onLongPress(e: MotionEvent) {
+                val (x, y) = unmagnified(e.x / previewFrame.width, e.y / previewFrame.height)
+                setMagnify(if (magnify > 1) 1f else 4f, x, y)
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                focusWhole()
+                return true
+            }
+        })
+        previewFrame.setOnTouchListener { _, e -> gestures.onTouchEvent(e) }
 
         preview.holder.addCallback(this)
         recordButton.setOnClickListener { toggleRecording() }
@@ -425,7 +485,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             for (attempt in 0 until 5) {
                 if (!cameraOpen) return@execute
                 if (Native.open(cam.id, cam.physicalId, Build.MANUFACTURER, Build.MODEL, f, w, h, surface)) {
-                    ui.post { updateOverlay() }
+                    val fi = Native.focusInfo()
+                    ui.post { updateOverlay(); focusOpened(fi) }
                     return@execute
                 }
                 e = Native.lastError()
@@ -456,6 +517,127 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun reopen() {
         closeCamera()
         openIfReady()
+    }
+
+    // --- focus ---
+
+    // A lens just opened: its focus controls (none: fixed focus), no point, not magnified
+    private fun focusOpened(info: FloatArray) {
+        focusInfo = info
+        magnify = 1f
+        overlay.cropHidden = false
+        focusRow.visibility = if (info[0] > 0) View.VISIBLE else View.GONE
+        focusPoint = null
+        focusPointView = null
+        overlay.showFocus(-1f, -1f)
+        if (info[0] <= 0) return
+        mfDiopters = mfDiopters.coerceIn(0f, info[1])
+        if (focusMode == 2) {
+            focusBar.progress = dioptersToBar(mfDiopters)
+            focusText.text = focusLabel(mfDiopters)
+        }
+        applyFocus(false)
+    }
+
+    // AF-C, AF-S (focusing now), MF (from where the lens is)
+    private fun setFocusMode(mode: Int) {
+        if (mode == 2 && focusMode != 2) {
+            val s = Status(Native.status())
+            if (s.open) mfDiopters = s.focusDiopters.coerceIn(0f, focusInfo[1])
+            prefs.edit().putFloat("focusD", mfDiopters).apply()
+            focusPoint = null
+            focusPointView = null
+        }
+        focusMode = mode
+        prefs.edit().putInt("focus", mode).apply()
+        if (focusSpinner.selectedItemPosition != mode) focusSpinner.setSelection(mode)
+        focusBar.isEnabled = mode == 2
+        if (mode == 2) {
+            focusBar.progress = dioptersToBar(mfDiopters)
+            focusText.text = focusLabel(mfDiopters)
+            focusText.setTextColor(0xFFFFFFFF.toInt())
+        }
+        applyFocus(mode == 1)
+    }
+
+    private fun applyFocus(trigger: Boolean) {
+        val (x, y) = focusPoint ?: (-1f to -1f)
+        if (!Native.setFocus(focusMode, mfDiopters, x, y, trigger)) Log.w(TAG, "focus: ${Native.lastError()}")
+        showFocusBox()
+    }
+
+    // The magnifier: `factor` times (1: whole) about a point of the whole frame (view fractions)
+    private fun setMagnify(factor: Float, x: Float, y: Float) {
+        if (!cameraOpen) return
+        val (sx, sy) = overlay.toSensor(x, y, modes.sensorOrientation, modes.front)
+        val f = Native.setMagnify(factor, sx, sy)
+        if (f <= 0) return toast("Magnify: ${Native.lastError()}")
+        magnify = f
+        val half = 0.5f / f   // (the middle kept so the magnified part stays in the frame, as the camera does)
+        magnifyX = x.coerceIn(half, 1 - half)
+        magnifyY = y.coerceIn(half, 1 - half)
+        overlay.cropHidden = f > 1
+        showFocusBox()
+    }
+
+    // A point of the view (fractions) as a point of the whole frame, the magnifier undone
+    private fun unmagnified(vx: Float, vy: Float): Pair<Float, Float> =
+        if (magnify <= 1) vx to vy else (magnifyX + (vx - 0.5f) / magnify) to (magnifyY + (vy - 0.5f) / magnify)
+
+    private fun showFocusBox(color: Int = 0xFFFFFFFF.toInt()) {
+        val p = focusPointView ?: return overlay.showFocus(-1f, -1f)
+        val x = (p.first - magnifyX) * magnify + 0.5f
+        val y = (p.second - magnifyY) * magnify + 0.5f
+        if (magnify > 1 && (x !in 0f..1f || y !in 0f..1f)) return overlay.showFocus(-1f, -1f)   // (off the part shown)
+        overlay.showFocus(if (magnify > 1) x else p.first, if (magnify > 1) y else p.second, color)
+    }
+
+    // A tap on the picture (view fractions): AF-C keeps to the point, AF-S focuses on it once
+    private fun focusAt(vx: Float, vy: Float) {
+        if (!cameraOpen || focusInfo[0] <= 0 || focusMode == 2) return
+        focusPointView = vx to vy
+        focusPoint = overlay.toSensor(vx, vy, modes.sensorOrientation, modes.front)
+        applyFocus(focusMode == 1)
+    }
+
+    private fun focusWhole() {
+        if (!cameraOpen || focusInfo[0] <= 0) return
+        focusPoint = null
+        focusPointView = null
+        setFocusMode(0)
+    }
+
+    // The bar: the closest focus on the left, infinity on the right; diopters as the square of the
+    // way from the right (fine steps far off, where most of the range is near)
+    private fun barToDiopters(p: Int): Float {
+        val u = 1 - p / 1000f
+        return focusInfo[1] * u * u
+    }
+
+    private fun dioptersToBar(d: Float): Int =
+        if (focusInfo[1] <= 0) 1000 else ((1 - sqrt((d / focusInfo[1]).coerceIn(0f, 1f))) * 1000).roundToInt()
+
+    private fun focusLabel(d: Float): String = when {
+        focusInfo[3] == 0f -> String.format(Locale.US, "%.2f D", d)   // (uncalibrated: no distances)
+        d < 0.05f -> "∞"
+        d < 1f -> String.format(Locale.US, "%.1f m", 1 / d)
+        else -> String.format(Locale.US, "%.0f cm", 100 / d)
+    }
+
+    // The lens as it is (the status): AF's distance on the bar; the box's colour by AF's state
+    private fun showFocus(s: Status) {
+        if (!s.open || focusInfo[0] <= 0) return
+        val white = 0xFFFFFFFF.toInt()
+        val color = when (s.afState) {
+            2, 4 -> 0xFF4CDB4C.toInt()   // focused (passively, locked)
+            5, 6 -> 0xFFFF5050.toInt()   // not
+            else -> white                // scanning, inactive
+        }
+        // (MF too: where the lens is, as it follows the bar)
+        if (focusMode != 2) focusBar.progress = dioptersToBar(s.focusDiopters)
+        focusText.text = focusLabel(s.focusDiopters)
+        focusText.setTextColor(if (focusMode == 2) white else color)
+        if (focusPointView != null) showFocusBox(color)
     }
 
     // --- the recording's frame ---
@@ -745,6 +927,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (s.recording && ++ticks % 16 == 0)   // (every 4 s, for adb logcat)
             Log.i(TAG, String.format(Locale.US, "rec %.0f s: %d written, %d dropped, %.0f MB, buffer %.0f MB, staging %d, encode %.1f ms",
                 s.recordSeconds, s.written, s.dropped, s.bytes / 1e6, s.ringUsed / 1048576.0, s.stagingUsed, s.encodeMs))
+        showFocus(s)
         val sb = StringBuilder()
         if (!s.open) {
             cameras.getOrNull(cameraIndex)?.let { sb.append("${it.label} closed") }
@@ -753,6 +936,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             sb.append(String.format(Locale.US, "%s  RAW %dx%d %d-bit  %.1f/%d fps  %s ISO %d %s\n",
                 cameras.getOrNull(cameraIndex)?.label, s.rawWidth, s.rawHeight, s.bits, s.measuredFps, s.fps,
                 if (manual) "manual" else if (lockBox.isChecked) "locked" else "auto", s.iso, shutter))
+            if (magnify > 1) sb.append(String.format(Locale.US, "MAGNIFIED ×%.0f (the preview only; long press: whole)\n", magnify))
             recordArea()?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)
                 sb.append(String.format(Locale.US, "MLV %dx%d %d-bit %s  ≈%.0f MB/s\n", a[0], a[1], s.bits, CODECS[codec].label, mbs))
