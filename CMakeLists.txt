@@ -111,4 +111,8 @@ if(MLVCAM_TOOLS)
   add_executable(lj92bench tools/lj92bench.cpp)
   target_include_directories(lj92bench PRIVATE tools)
   target_link_libraries(lj92bench PRIVATE mlvcam_core liblj92)
+
+  add_executable(stagebench tools/stagebench.cpp)
+  target_include_directories(stagebench PRIVATE tools)
+  target_link_libraries(stagebench PRIVATE mlvcam_core liblj92 Threads::Threads)
 endif()

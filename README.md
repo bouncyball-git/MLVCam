@@ -59,6 +59,8 @@ build/mlv_synth out/test.MLV --frames 60 --size 1920x1080 --bpp 12   # a synthet
 build/mlvcheck out/test.MLV
 build/mlv_synth out/lj.MLV --lj92                                     # LJ92 frames (Canon's layout)
 tools/android-bench.sh --size 4080x3072 --bits 10 --threads 4       # on a phone, through adb
+tools/android-bench.sh --stagebench                                 # each stage, each kind of core
+tools/vectorize-report.sh                                           # the hot loops the compiler makes NEON
 
 cd android && ./gradlew assembleDebug                               # the app (JDK 17+: JAVA_HOME)
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
@@ -77,6 +79,10 @@ dump (`--raw`). 12.5 MP (4080 x 3072) 10-bit photo-like frames, Canon's layout, 
 
 Canon's layout is the smaller of the two (5.94 against 6.03 bits a pixel), one pass costs nothing
 in size; it is the recorder's.
+
+Where a frame's time goes, stage by stage, on each kind of core, in the app while recording (the
+recorder times its stages: the `stages:` line in `adb logcat -s MLVCam`), inside each stage
+(simpleperf), and which loops the compiler already makes NEON: [doc/SPEED.md](doc/SPEED.md).
 
 The recorder's tests push frames as a camera would (with a row stride, capture results before,
 after or never), at full speed, on one thread, split, with `O_DIRECT`, on a slow storage (frames

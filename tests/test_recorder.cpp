@@ -122,6 +122,14 @@ void Run(const std::string& dir, const Case& c) {
     const RecorderStats s = rec.stats();
     CHECK(!s.failed);
     CHECK(s.written + s.dropped == uint64_t(c.frames));
+    // the stages' figures: copies timed, writes counted, every encoded frame on a CPU (Linux)
+    CHECK(s.copyMs > 0 && s.copyMaxMs >= s.copyMs);
+    CHECK(s.writes > 0 && s.writeMs > 0 && s.writeMBs > 0);
+#ifdef __linux__
+    uint64_t onCpus = 0;
+    for (int i = 0; i < RecorderStats::kCpus; ++i) onCpus += s.encodedOn[i];
+    CHECK(onCpus > 0 && onCpus <= uint64_t(c.frames));
+#endif
 
     Reader r;
     if (!r.open(path, &error, true)) {
@@ -172,8 +180,8 @@ void Run(const std::string& dir, const Case& c) {
     else CHECK(s.withoutMeta == uint64_t((c.frames + c.metaMissingEvery - 1) / c.metaMissingEvery));
     if (!c.writeDelayMs) CHECK(s.dropped == 0);
     else CHECK(s.dropped > 0);
-    std::printf("%-12s %3llu written, %2llu dropped, %2llu without metadata, encode %.2f ms\n", c.name,
-                (unsigned long long)s.written, (unsigned long long)s.dropped, (unsigned long long)s.withoutMeta, s.encodeMs);
+    std::printf("%-12s %3llu written, %2llu dropped, %2llu without metadata; %s\n", c.name, (unsigned long long)s.written,
+                (unsigned long long)s.dropped, (unsigned long long)s.withoutMeta, stageSummary(s).c_str());
 }
 
 // Values above the bit depth (a sensor's above its white level) are clipped to it, LJ92 and packed

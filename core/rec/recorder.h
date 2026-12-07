@@ -73,6 +73,15 @@ struct RecorderStats {
     size_t ringUsed = 0, ringSize = 0;
     int stagingUsed = 0, stagingSize = 0;
     double encodeMs = 0;       // an encoder's time for a frame, on average
+    // where the time goes (averages): the staging copy (on the caller's thread, pushFrame), the
+    // encoded frame's copy into the ring, a write (several frames); the writes' speed
+    double copyMs = 0, copyMaxMs = 0, ringCopyMs = 0, writeMs = 0, writeMBs = 0;
+    uint64_t writes = 0;
+    // frames encoded on each CPU, and their encoding's time there (where the system put the
+    // encoders: a phone's cores differ by several times)
+    static constexpr int kCpus = 16;
+    uint64_t encodedOn[kCpus] = {};
+    double encodeMsOn[kCpus] = {};
     int encoders = 0;          // encoder threads (encoders x 1000 / encodeMs: the frames a second they keep up with)
     uint64_t soundFrames = 0;  // sample frames in the files (with the last block's padding)
     uint64_t soundSilence = 0, soundSkipped = 0;  // put in for sound lost; left out as overlapping
@@ -80,6 +89,9 @@ struct RecorderStats {
     bool failed = false;       // stopped by an error (errorText)
     std::string errorText;
 };
+
+// The stats' times as a line (for a log): where each frame's time went, and the encoders' cores
+std::string stageSummary(const RecorderStats& s);
 
 class Recorder {
 public:
@@ -170,9 +182,12 @@ private:
     std::vector<int16_t> soundScratch_;
 
     std::vector<std::thread> encoders_;
+    std::atomic<int> encoderCount_{0};
     std::thread writerThread_;
 
     std::atomic<uint64_t> captured_{0}, dropped_{0}, written_{0}, withoutMeta_{0}, bytes_{0}, encodeNs_{0}, encodedN_{0};
+    std::atomic<uint64_t> copyNs_{0}, copyMaxNs_{0}, copyN_{0}, ringCopyNs_{0}, writeNs_{0}, writes_{0}, writeBytes_{0};
+    std::atomic<uint64_t> encodedOn_[RecorderStats::kCpus] = {}, encodeNsOn_[RecorderStats::kCpus] = {};
     std::atomic<bool> failed_{false};
     std::string errorText_;  // (under mutex_)
 };

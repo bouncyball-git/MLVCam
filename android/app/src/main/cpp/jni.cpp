@@ -164,6 +164,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stopRecording(JNIEnv*, jcl
     __android_log_print(ANDROID_LOG_INFO, "MLVCam", "recorded %llu frames (%llu dropped), %.1f MB; sound %.3f s (%llu frames fixed, %d corrections)",
                         (unsigned long long)s.written, (unsigned long long)s.dropped, s.bytes / 1e6, s.soundFrames / 48000.0,
                         (unsigned long long)(s.soundSilence + s.soundSkipped), s.soundCorrections);
+    __android_log_print(ANDROID_LOG_INFO, "MLVCam", "stages: %s", mlvcam::stageSummary(s).c_str());
     return ok ? JNI_TRUE : Fail("recording: " + err);
 }
 

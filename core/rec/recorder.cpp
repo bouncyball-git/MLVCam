@@ -6,9 +6,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <sys/uio.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 namespace mlvcam {
 namespace {
@@ -101,6 +105,8 @@ bool Recorder::start(const std::string& path, const RecorderConfig& config, std:
     writerStop_ = false;
     writerTotal_ = 0;
     captured_ = dropped_ = written_ = withoutMeta_ = bytes_ = encodeNs_ = encodedN_ = 0;
+    copyNs_ = copyMaxNs_ = copyN_ = ringCopyNs_ = writeNs_ = writes_ = writeBytes_ = 0;
+    for (int i = 0; i < RecorderStats::kCpus; ++i) encodedOn_[i] = encodeNsOn_[i] = 0;
     failed_ = false;
     errorText_.clear();
     running_ = true;
@@ -108,6 +114,7 @@ bool Recorder::start(const std::string& path, const RecorderConfig& config, std:
     int n = config_.encoderThreads;
     if (n <= 0) n = std::clamp(int(std::thread::hardware_concurrency()) - 2, 1, 6);
     for (int i = 0; i < n; ++i) encoders_.emplace_back(&Recorder::EncoderLoop, this);
+    encoderCount_ = n;   // (kept for the stats after stop)
     writerThread_ = std::thread(&Recorder::WriterLoop, this);
     return true;
 }
@@ -131,8 +138,13 @@ bool Recorder::pushFrame(const uint16_t* data, size_t stride, int64_t sensorTime
     // (a sensor's values above its white level would break the stream: LJ92's precision, the packing)
     uint16_t* dst = staging_[size_t(buffer)].data();
     const uint16_t top = uint16_t((1u << info.bitsPerPixel) - 1);
+    const int64_t c0 = SteadyNs();
     if (config_.bin == 2) binBayer2x2(data, stride, info.width, info.height, top, dst);
     else copyClipped(data, stride, info.width, info.height, top, dst);
+    const uint64_t copyNs = uint64_t(SteadyNs() - c0);
+    copyNs_ += copyNs;
+    ++copyN_;
+    for (uint64_t m = copyMaxNs_; copyNs > m && !copyMaxNs_.compare_exchange_weak(m, copyNs);) {}
     bool first = false;
     {
         std::lock_guard<std::mutex> lk(mutex_);
@@ -305,8 +317,16 @@ void Recorder::EncoderLoop() {
             e.vidfAt = slot.vidfOffset;
             if (!meta.empty()) e.pfrmNumberAt = recordBodyOffset(info.metaForm);
         }
-        encodeNs_ += uint64_t(SteadyNs() - t0);
+        const uint64_t ns = uint64_t(SteadyNs() - t0);
+        encodeNs_ += ns;
         ++encodedN_;
+#ifdef __linux__
+        const int cpu = sched_getcpu();   // (where it ended: the system may move a thread)
+        if (cpu >= 0 && cpu < RecorderStats::kCpus) {
+            ++encodedOn_[cpu];
+            encodeNsOn_[cpu] += ns;
+        }
+#endif
 
         // room in the ring, in the frames' order
         {
@@ -329,7 +349,11 @@ void Recorder::EncoderLoop() {
             ++allocTurn_;
         }
         ringCv_.notify_all();
-        if (e.ok) std::memcpy(ring_.get() + e.at, scratch.data(), total);  // (its room is this frame's alone)
+        if (e.ok) {
+            const int64_t r0 = SteadyNs();
+            std::memcpy(ring_.get() + e.at, scratch.data(), total);  // (its room is this frame's alone)
+            ringCopyNs_ += uint64_t(SteadyNs() - r0);
+        }
         {
             std::lock_guard<std::mutex> lk(ringMutex_);
             encoded_[s.seq] = e;
@@ -378,7 +402,12 @@ void Recorder::WriterLoop() {
         }
         if (frames && !failed_) {
             std::string err;
-            if (sink_.write(parts.data(), int(parts.size()), frames, 0, &err)) {
+            const int64_t w0 = SteadyNs();
+            const bool ok = sink_.write(parts.data(), int(parts.size()), frames, 0, &err);
+            writeNs_ += uint64_t(SteadyNs() - w0);
+            ++writes_;
+            writeBytes_ += bytes;
+            if (ok) {
                 written_ += frames;
                 bytes_ += bytes;
             } else {
@@ -470,7 +499,18 @@ RecorderStats Recorder::stats() const {
     }
     const uint64_t n = encodedN_;
     s.encodeMs = n ? double(encodeNs_) / n / 1e6 : 0;
-    s.encoders = int(encoders_.size());
+    s.encoders = encoderCount_;
+    const uint64_t copies = copyN_, writes = writes_;
+    s.copyMs = copies ? double(copyNs_) / copies / 1e6 : 0;
+    s.copyMaxMs = copyMaxNs_ / 1e6;
+    s.ringCopyMs = n ? double(ringCopyNs_) / n / 1e6 : 0;
+    s.writes = writes;
+    s.writeMs = writes ? double(writeNs_) / writes / 1e6 : 0;
+    s.writeMBs = writeNs_ ? double(writeBytes_) / (writeNs_ / 1e9) / 1e6 : 0;
+    for (int i = 0; i < RecorderStats::kCpus; ++i) {
+        s.encodedOn[i] = encodedOn_[i];
+        s.encodeMsOn[i] = encodedOn_[i] ? double(encodeNsOn_[i]) / encodedOn_[i] / 1e6 : 0;
+    }
     s.soundFrames = soundWritten_;
     {
         std::lock_guard<std::mutex> lk(soundMutex_);
@@ -480,6 +520,21 @@ RecorderStats Recorder::stats() const {
     }
     s.failed = failed_;
     return s;
+}
+
+std::string stageSummary(const RecorderStats& s) {
+    char b[256];
+    std::snprintf(b, sizeof b, "copy %.1f ms (max %.1f), encode %.1f ms x %d threads, ring copy %.2f ms, write %.1f ms x %llu at %.0f MB/s;",
+                  s.copyMs, s.copyMaxMs, s.encodeMs, s.encoders, s.ringCopyMs, s.writeMs, (unsigned long long)s.writes, s.writeMBs);
+    std::string out = b;
+    out += " encoded on cpu";
+    for (int i = 0; i < RecorderStats::kCpus; ++i)
+        if (s.encodedOn[i]) {
+            std::snprintf(b, sizeof b, " %d: %llu at %.1f ms,", i, (unsigned long long)s.encodedOn[i], s.encodeMsOn[i]);
+            out += b;
+        }
+    if (out.back() == ',') out.pop_back();
+    return out;
 }
 
 }  // namespace mlvcam
