@@ -9,6 +9,6 @@ set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)   # (the encoder is slow uno
 set(MLVREC_TOOLS OFF CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../.. mlvrec)
 
-add_library(mlvrec_jni SHARED camera.cpp jni.cpp)
+add_library(mlvrec_jni SHARED camera.cpp jni.cpp sound_input.cpp)
 target_compile_options(mlvrec_jni PRIVATE -Wall -Wextra -Wno-unused-parameter)
-target_link_libraries(mlvrec_jni PRIVATE mlvrec_core camera2ndk mediandk android log)
+target_link_libraries(mlvrec_jni PRIVATE mlvrec_core camera2ndk mediandk aaudio android log)

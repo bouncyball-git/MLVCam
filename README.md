@@ -106,6 +106,10 @@ drops frames. The recorder's write-behind (FileSink) keeps the flash writing all
 ring shows this at once and stopping doesn't wait for gigabytes of page cache; a stop with a full
 ring takes as long as writing it out.
 
+Recordings and stills go to `DCIM/mlvrec` (on the phone `/sdcard/DCIM/mlvrec`; over USB the
+phone's DCIM folder), into the media index as they are done. MLV isn't a media type Android
+knows, so writing it there takes "All files access", which the app asks for the first time.
+
 ### Modes
 
 The app records any RAW16 output the camera has (the Pixel's main camera: 4080 x 3072 up to 30
@@ -123,9 +127,19 @@ shutter 180 degrees or 1/24 to 1/8000, focus held, the frame duration set: 25 fp
 the Pixel). In low light the Pixel's AE lengthens frames past its fixed range (30 fps comes at
 29.73); the file then says the rate the frames come at, as of the start.
 
+### Sound
+
+With "sound" on, the microphone (AAudio, the camcorder preset: 48 kHz 16-bit stereo on the Pixel)
+runs with the camera, a level meter in the status, and every recording has it on the video's
+timeline (doc/MLV-PHONE.md: Sound): each 10 ms of it stamped with its capture time on the
+camera's clock, from the first frame's timestamp to the last frame's end, sound lost in an
+overrun silence in its place. On the Pixel a recording of 479 frames at 24 fps (19.96 s) had its
+sound to the end (20.0 s: to the end of the last 100 ms block) with
+nothing to correct; mlv_dump extracts it whole.
+
 Every choice is kept for the next start.
 
 ## Next
 
 3. (Left of it: opening the phone's files in MLV-App and MLVRaw Lab.)
-4. Sound and its sync; HTJ2K; recording to a USB SSD.
+4. (Left of sound: a clap test of its sync.) HTJ2K; recording to a USB SSD.

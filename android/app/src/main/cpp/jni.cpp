@@ -21,6 +21,7 @@ std::mutex gTextMutex;   // the texts below
 std::string gError, gCameraError, gLastStill;
 std::atomic<int> gRotation{0};
 mlvrec::app::Exposure gExposure;   // (under gMutex)
+bool gSound = false;                // (under gMutex)
 
 std::string Str(JNIEnv* env, jstring s) {
     if (!s) return {};
@@ -52,6 +53,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_open(JNIEnv* env, jclass, 
     cam->setDeviceRotation(gRotation);
     cam->setExposure(gExposure, nullptr);   // (kept: applied as the preview starts)
     if (!cam->startPreview(window, &err)) return Fail(err);
+    if (gSound && !cam->setSound(true, &err)) Fail(err);   // (the camera works without)
     gCamera = std::move(cam);
     return JNI_TRUE;
 }
@@ -113,8 +115,9 @@ JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_stopRecording(JNIEnv*, jcl
     std::string err;
     const bool ok = rec->stop(&err);
     const mlvrec::RecorderStats s = rec->stats();
-    __android_log_print(ANDROID_LOG_INFO, "mlvrec", "recorded %llu frames (%llu dropped), %.1f MB",
-                        (unsigned long long)s.written, (unsigned long long)s.dropped, s.bytes / 1e6);
+    __android_log_print(ANDROID_LOG_INFO, "mlvrec", "recorded %llu frames (%llu dropped), %.1f MB; sound %.3f s (%llu frames fixed, %d corrections)",
+                        (unsigned long long)s.written, (unsigned long long)s.dropped, s.bytes / 1e6, s.soundFrames / 48000.0,
+                        (unsigned long long)(s.soundSilence + s.soundSkipped), s.soundCorrections);
     return ok ? JNI_TRUE : Fail("recording: " + err);
 }
 
@@ -137,6 +140,15 @@ JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_setExposure(JNIEnv*, jclas
     return gCamera->setExposure(gExposure, &err) ? JNI_TRUE : Fail(err);
 }
 
+// The microphone on or off (kept for the next open). False: lastError() (no microphone, no permission)
+JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_setSound(JNIEnv*, jclass, jboolean on) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    gSound = on;
+    if (!gCamera) return JNI_TRUE;
+    std::string err;
+    return gCamera->setSound(on, &err) ? JNI_TRUE : Fail(err);
+}
+
 JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_setDeviceRotation(JNIEnv*, jclass, jint degrees) {
     gRotation = degrees;
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);   // (else set when the camera opens)
@@ -146,7 +158,7 @@ JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_setDeviceRotation(JNIEnv*, jcl
 // The status as numbers (Native.kt names them). Never waits for a call in progress (opening the
 // camera, a recording's last frames being written): then the last numbers again.
 JNIEXPORT jdoubleArray JNICALL Java_org_mlvrec_app_Native_status(JNIEnv* env, jclass) {
-    static std::vector<jdouble> last(21, 0.0);
+    static std::vector<jdouble> last(26, 0.0);
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
     if (lk.owns_lock()) {
         mlvrec::app::Status s;
@@ -155,7 +167,9 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvrec_app_Native_status(JNIEnv* env, jc
                 double(s.fps), s.measuredFps, double(s.iso), double(s.exposureNs),
                 double(s.rec.captured), double(s.rec.dropped), double(s.rec.written), double(s.rec.withoutMeta),
                 double(s.rec.bytes), double(s.rec.ringUsed), double(s.rec.ringSize), double(s.rec.stagingUsed),
-                double(s.rec.stagingSize), s.rec.encodeMs, s.recordSeconds, double(s.stillsPending)};
+                double(s.rec.stagingSize), s.rec.encodeMs, s.recordSeconds, double(s.stillsPending),
+                double(s.sound ? s.soundChannels : 0), s.soundDb, double(s.soundOverruns),
+                double(s.rec.soundSilence + s.rec.soundSkipped), double(s.rec.soundCorrections)};
         const std::string e = gCamera ? gCamera->takeError() : std::string();
         std::lock_guard<std::mutex> tl(gTextMutex);
         gLastStill = s.lastStill;

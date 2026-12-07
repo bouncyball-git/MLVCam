@@ -61,7 +61,8 @@
             <View android:layout_width="48dp" android:layout_height="1dp" />
             <ImageButton android:id="@+id/record" android:layout_width="76dp" android:layout_height="76dp"
                 android:background="@drawable/rec_button" android:contentDescription="record" />
-            <View android:layout_width="104dp" android:layout_height="1dp" />
+            <CheckBox android:id="@+id/sound" android:layout_width="88dp" android:layout_height="wrap_content"
+                android:layout_marginStart="16dp" android:text="sound" android:textColor="#FFFFFF" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

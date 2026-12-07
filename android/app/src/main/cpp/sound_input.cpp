@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "sound_input.h"
+
+#include <android/log.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <vector>
+
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "mlvrec", __VA_ARGS__)
+
+namespace mlvrec::app {
+
+bool SoundInput::start(int rate, int channels, clockid_t clock, Sink sink, std::string* error) {
+    stop();
+    AAudioStreamBuilder* b = nullptr;
+    if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) {
+        if (error) *error = "no AAudio";
+        return false;
+    }
+    AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_INPUT);
+    AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
+    AAudioStreamBuilder_setSampleRate(b, rate);
+    AAudioStreamBuilder_setChannelCount(b, channels);
+    AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
+    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_NONE);   // (large buffers: recording, not live)
+    AAudioStreamBuilder_setInputPreset(b, AAUDIO_INPUT_PRESET_CAMCORDER);
+    AAudioStreamBuilder_setBufferCapacityInFrames(b, rate / 2);
+    const aaudio_result_t r = AAudioStreamBuilder_openStream(b, &stream_);
+    AAudioStreamBuilder_delete(b);
+    if (r != AAUDIO_OK) {
+        stream_ = nullptr;
+        if (error) *error = std::string("can't open the microphone: ") + AAudio_convertResultToText(r);
+        return false;
+    }
+    rate_ = AAudioStream_getSampleRate(stream_);
+    channels_ = AAudioStream_getChannelCount(stream_);
+    if (AAudioStream_getFormat(stream_) != AAUDIO_FORMAT_PCM_I16 || channels_ < 1 || channels_ > 2) {
+        if (error) *error = "the microphone's format isn't 16-bit mono or stereo";
+        AAudioStream_close(stream_);
+        stream_ = nullptr;
+        return false;
+    }
+    if (AAudioStream_requestStart(stream_) != AAUDIO_OK) {
+        if (error) *error = "can't start the microphone";
+        AAudioStream_close(stream_);
+        stream_ = nullptr;
+        return false;
+    }
+    clock_ = clock;
+    sink_ = std::move(sink);
+    quit_ = false;
+    overruns_ = 0;
+    thread_ = std::thread(&SoundInput::Loop, this);
+    LOGI("sound: %d Hz, %d channel(s), buffer %d of %d frames", rate_, channels_, AAudioStream_getBufferSizeInFrames(stream_),
+         AAudioStream_getBufferCapacityInFrames(stream_));
+    return true;
+}
+
+void SoundInput::stop() {
+    if (!stream_) return;
+    quit_ = true;
+    if (thread_.joinable()) thread_.join();
+    AAudioStream_requestStop(stream_);
+    AAudioStream_close(stream_);
+    stream_ = nullptr;
+    peak_ = 0;
+}
+
+double SoundInput::takePeakDb() {
+    const int p = peak_.exchange(0);
+    return p > 0 ? 20 * std::log10(p / 32768.0) : -99;
+}
+
+void SoundInput::Loop() {
+    const int chunk = rate_ / 100;
+    std::vector<int16_t> buf(size_t(chunk) * size_t(channels_));
+    // the capture time of a frame position: from AAudio's latest (position, time) pair
+    bool haveRef = false;
+    int64_t refPos = 0, refTime = 0;
+    int32_t xruns = AAudioStream_getXRunCount(stream_);
+    while (!quit_) {
+        const aaudio_result_t n = AAudioStream_read(stream_, buf.data(), chunk, 100'000'000);
+        if (n < 0) {
+            LOGI("sound: read: %s", AAudio_convertResultToText(n));
+            break;
+        }
+        if (n == 0) continue;
+        int64_t pos, t;
+        if (AAudioStream_getTimestamp(stream_, clock_, &pos, &t) == AAUDIO_OK) {
+            haveRef = true;
+            refPos = pos;
+            refTime = t;
+        }
+        const int32_t x = AAudioStream_getXRunCount(stream_);
+        if (x != xruns) {
+            overruns_ += uint64_t(x - xruns);
+            xruns = x;
+        }
+        int peak = 0;
+        for (int i = 0; i < n * channels_; ++i) peak = std::max(peak, std::abs(int(buf[size_t(i)])));
+        if (peak > peak_) peak_ = peak;
+        // (no time yet, as the stream starts: the chunk is left out)
+        if (!haveRef || !sink_) continue;
+        const int64_t start = AAudioStream_getFramesRead(stream_) - n;   // the chunk's first frame
+        const int64_t timeNs = refTime + (start - refPos) * 1'000'000'000 / rate_;
+        sink_(buf.data(), size_t(n), timeNs);
+    }
+}
+
+}  // namespace mlvrec::app

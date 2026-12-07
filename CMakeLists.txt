@@ -20,6 +20,7 @@ add_library(mlvrec_core STATIC
   core/lj92/lj92_encoder.cpp
   core/rec/recorder.cpp
   core/rec/bayer.cpp
+  core/rec/sound.cpp
   core/dng/dng_writer.cpp
 )
 find_package(Threads REQUIRED)

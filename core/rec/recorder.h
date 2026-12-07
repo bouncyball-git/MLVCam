@@ -10,7 +10,11 @@
 //                  into the byte ring, as small as it came out; the ring's room taken in the
 //                  frames' order (a FIFO: the writer never waits for a frame that can't get room)
 //   writer         the ring's frames in order, a run of them a write (FileSink), each numbered as
-//                  it goes (its VIDF's and PFRM's frame number); then their room free again
+//                  it goes (its VIDF's and PFRM's frame number); then their room free again; after
+//                  each run the sound ready, in AUDF blocks
+//   sound thread   pushSound: the sound (info.audioChannels > 0) with its capture time, put on the
+//                  video's timeline by a SoundAligner (sample 0 at the first frame's timestamp, the
+//                  end at the last frame's end)
 //
 // The ring absorbs storage stalls (the file system's pauses); when it is full the encoders wait,
 // the staging buffers fill and frames are dropped (counted; MLVI's dropped-frames flag). A frame
@@ -24,6 +28,7 @@
 #include "mlv/mlv_file.h"
 #include "mlv/mlv_phone.h"
 #include "mlv/mlv_writer.h"
+#include "rec/sound.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -53,6 +58,10 @@ struct RecorderConfig {
     size_t maxWriteBytes = 32u << 20;  // a write's bytes at most (a run of frames)
     FileSink::Options file;
     int testWriteDelayMs = 0;          // tests: a slow storage (the writer sleeps after each write)
+    int64_t soundToleranceNs = 5'000'000;   // sound this far off its place is moved back to it
+    // an AUDF's sound; every AUDF the same size (mlv_dump puts AUDF n at n times its size in the
+    // .wav, as ML's recorders write them): the last one padded with silence past the video's end
+    int soundBlockMs = 100;
 };
 
 struct RecorderStats {
@@ -64,6 +73,9 @@ struct RecorderStats {
     size_t ringUsed = 0, ringSize = 0;
     int stagingUsed = 0, stagingSize = 0;
     double encodeMs = 0;       // an encoder's time for a frame, on average
+    uint64_t soundFrames = 0;  // sample frames in the files (with the last block's padding)
+    uint64_t soundSilence = 0, soundSkipped = 0;  // put in for sound lost; left out as overlapping
+    int soundCorrections = 0;
     bool failed = false;       // stopped by an error (errorText)
     std::string errorText;
 };
@@ -83,6 +95,9 @@ public:
     // A frame's capture result, matched to its frame by `meta.sensorTimestamp`. Before or after
     // the frame.
     void pushMetadata(const PhoneFrame& meta);
+    // Sound: `frames` sample frames (16-bit, info.audioChannels interleaved, at info.audioRate),
+    // the first captured at `timeNs` on the frames' clock. Copied.
+    void pushSound(const int16_t* pcm, size_t frames, int64_t timeNs);
 
     // Takes no more frames, waits for those taken to be written, closes the files. False if the
     // recording failed (`error`: why).
@@ -109,6 +124,7 @@ private:
 
     void EncoderLoop();
     void WriterLoop();
+    void WriteSound(bool all);   // (writer thread) the sound ready: whole blocks, or all of it
     void Fail(const std::string& what);
 
     RecorderConfig config_;
@@ -140,6 +156,17 @@ private:
     mutable std::mutex ringMutex_;
     std::condition_variable ringCv_;      // room freed, or a turn passed
     std::condition_variable encodedCv_;   // a frame encoded
+
+    // sound
+    SoundAligner sound_;
+    bool soundDone_ = false;              // finished: no more pushed (under soundMutex_)
+    int64_t lastTimestamp_ = -1;          // the last frame taken's (under mutex_)
+    std::unique_ptr<uint8_t, void (*)(void*)> soundSlot_{nullptr, nullptr};
+    size_t soundBlockFrames_ = 0;
+    uint32_t soundNumber_ = 0;
+    std::atomic<uint64_t> soundWritten_{0};
+    mutable std::mutex soundMutex_;
+    std::vector<int16_t> soundScratch_;
 
     std::vector<std::thread> encoders_;
     std::thread writerThread_;

@@ -20,6 +20,8 @@ object Native {
     @JvmStatic external fun takeStill(path: String, lossless: Boolean): Boolean
     // mode 0 auto, 1 locked, 2 manual (iso, exposureNs: 0 half the frame); kept for the next open
     @JvmStatic external fun setExposure(mode: Int, iso: Int, exposureNs: Long): Boolean
+    // the microphone on or off (kept for the next open); false: lastError()
+    @JvmStatic external fun setSound(on: Boolean): Boolean
     @JvmStatic external fun setDeviceRotation(degrees: Int)
     @JvmStatic external fun status(): DoubleArray
     @JvmStatic external fun lastStill(): String
@@ -49,4 +51,9 @@ class Status(v: DoubleArray) {
     val encodeMs = v[18]
     val recordSeconds = v[19]
     val stillsPending = v[20].toInt()
+    val soundChannels = v[21].toInt()   // 0: no microphone on
+    val soundDb = v[22]                 // peak since the last status, dBFS
+    val soundOverruns = v[23].toLong()  // times the microphone lost sound
+    val soundFixed = v[24].toLong()     // sample frames of silence put in or of overlap left out
+    val soundCorrections = v[25].toInt()
 }

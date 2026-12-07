@@ -60,6 +60,26 @@ bool Recorder::start(const std::string& path, const RecorderConfig& config, std:
         return false;
     }
     ring_ = std::unique_ptr<uint8_t, void (*)(void*)>(static_cast<uint8_t*>(mem), std::free);
+    if (info.audioChannels > 0) {
+        soundBlockFrames_ = size_t(std::max(1, info.audioRate * std::max(10, config_.soundBlockMs) / 1000));
+        const size_t bytes = writer_->slotCapacity(writer_->layoutAudio(), soundBlockFrames_ * size_t(info.audioChannels) * 2);
+        void* s = nullptr;
+        if (posix_memalign(&s, align, bytes) != 0) {
+            ring_.reset();
+            staging_.clear();
+            if (error) *error = "out of memory";
+            return false;
+        }
+        soundSlot_ = std::unique_ptr<uint8_t, void (*)(void*)>(static_cast<uint8_t*>(s), std::free);
+        soundScratch_.resize(soundBlockFrames_ * size_t(info.audioChannels));
+    }
+    {
+        std::lock_guard<std::mutex> lk(soundMutex_);
+        sound_.reset(info.audioRate, std::max(1, info.audioChannels), config_.soundToleranceNs);
+        soundDone_ = info.audioChannels <= 0;
+    }
+    soundNumber_ = 0;
+    soundWritten_ = 0;
     if (!sink_.open(path, *writer_, config_.file, error)) {
         ring_.reset();
         staging_.clear();
@@ -72,6 +92,7 @@ bool Recorder::start(const std::string& path, const RecorderConfig& config, std:
     meta_.clear();
     accepted_ = 0;
     firstTimestamp_ = -1;
+    lastTimestamp_ = -1;
     stopping_ = false;
     ringHead_ = ringUsed_ = 0;
     ringBlocks_.clear();
@@ -112,14 +133,62 @@ bool Recorder::pushFrame(const uint16_t* data, size_t stride, int64_t sensorTime
     const uint16_t top = uint16_t((1u << info.bitsPerPixel) - 1);
     if (config_.bin == 2) binBayer2x2(data, stride, info.width, info.height, top, dst);
     else copyClipped(data, stride, info.width, info.height, top, dst);
+    bool first = false;
     {
         std::lock_guard<std::mutex> lk(mutex_);
-        if (firstTimestamp_ < 0) firstTimestamp_ = sensorTimestampNs;
+        if (firstTimestamp_ < 0) {
+            firstTimestamp_ = sensorTimestampNs;
+            first = true;
+        }
+        lastTimestamp_ = std::max(lastTimestamp_, sensorTimestampNs);
         const int64_t rel = sensorTimestampNs - firstTimestamp_;
         ready_.push_back({accepted_++, sensorTimestampNs, SteadyNs(), uint64_t(rel > 0 ? rel / 1000 : 0), buffer});
     }
     readyCv_.notify_all();
+    if (first) {
+        std::lock_guard<std::mutex> lk(soundMutex_);
+        if (!soundDone_) sound_.start(sensorTimestampNs);
+    }
     return true;
+}
+
+void Recorder::pushSound(const int16_t* pcm, size_t frames, int64_t timeNs) {
+    if (!running_) return;
+    std::lock_guard<std::mutex> lk(soundMutex_);
+    if (!soundDone_) sound_.push(pcm, frames, timeNs);
+}
+
+void Recorder::WriteSound(bool all) {
+    if (!soundSlot_ || failed_) return;
+    const int channels = config_.info.audioChannels;
+    const Writer::Slot slot = writer_->layoutAudio();
+    for (;;) {
+        size_t n;
+        uint64_t at;
+        {
+            std::lock_guard<std::mutex> lk(soundMutex_);
+            if (!sound_.started()) return;
+            n = std::min(sound_.ready(), soundBlockFrames_);
+            if (!n || (!all && n < soundBlockFrames_)) return;
+            at = sound_.position() - sound_.ready();
+            sound_.take(soundScratch_.data(), n);
+        }
+        uint8_t* p = soundSlot_.get();
+        // (a last block short of the size: silence after the sound)
+        const size_t bytes = soundBlockFrames_ * size_t(channels) * 2;
+        std::fill(soundScratch_.begin() + std::ptrdiff_t(n * size_t(channels)), soundScratch_.end(), int16_t(0));
+        std::memcpy(p + slot.payloadOffset, soundScratch_.data(), bytes);
+        const uint64_t us = at * 1'000'000 / uint64_t(config_.info.audioRate);
+        const size_t total = writer_->finishAudio(p, slot, soundNumber_, us, bytes);
+        std::string err;
+        if (!sink_.write(p, total, 0, 1, &err)) {
+            Fail(err);
+            return;
+        }
+        ++soundNumber_;
+        soundWritten_ += soundBlockFrames_;
+        bytes_ += total;
+    }
 }
 
 void Recorder::pushMetadata(const PhoneFrame& meta) {
@@ -317,6 +386,7 @@ void Recorder::WriterLoop() {
             }
             if (config_.testWriteDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(config_.testWriteDelayMs));
         }
+        WriteSound(false);
         {
             std::lock_guard<std::mutex> lk(ringMutex_);
             for (const Encoded& e : run)
@@ -325,6 +395,7 @@ void Recorder::WriterLoop() {
         next += run.size();
         ringCv_.notify_all();
     }
+    WriteSound(true);   // (finished by stop(): to the last frame's end)
 }
 
 bool Recorder::stop(std::string* error) {
@@ -333,10 +404,23 @@ bool Recorder::stop(std::string* error) {
         return false;
     }
     uint64_t total;
+    int64_t first, last;
     {
         std::lock_guard<std::mutex> lk(mutex_);
         stopping_ = true;
         total = accepted_;
+        first = firstTimestamp_;
+        last = lastTimestamp_;
+    }
+    {
+        // the sound to the last frame's end (a frame's time after its timestamp)
+        std::lock_guard<std::mutex> lk(soundMutex_);
+        if (!soundDone_ && first >= 0) {
+            const RecordingInfo& i = config_.info;
+            const int64_t frameNs = i.fpsNum ? int64_t(1e9 * i.fpsDen / i.fpsNum) : 0;
+            sound_.finish(last + frameNs);
+        }
+        soundDone_ = true;
     }
     readyCv_.notify_all();
     for (auto& t : encoders_) t.join();
@@ -357,6 +441,7 @@ bool Recorder::stop(std::string* error) {
     running_ = false;
     staging_.clear();
     ring_.reset();
+    soundSlot_.reset();
     if (failed_) {
         std::lock_guard<std::mutex> lk(mutex_);
         if (error) *error = errorText_;
@@ -385,6 +470,13 @@ RecorderStats Recorder::stats() const {
     }
     const uint64_t n = encodedN_;
     s.encodeMs = n ? double(encodeNs_) / n / 1e6 : 0;
+    s.soundFrames = soundWritten_;
+    {
+        std::lock_guard<std::mutex> lk(soundMutex_);
+        s.soundSilence = sound_.silenceFrames();
+        s.soundSkipped = sound_.skippedFrames();
+        s.soundCorrections = sound_.corrections();
+    }
     s.failed = failed_;
     return s;
 }

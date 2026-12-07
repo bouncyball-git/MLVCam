@@ -1,0 +1,46 @@
+// The microphone (AAudio): 16-bit sound in 10 ms chunks on a thread of its own, each with its first
+// sample's capture time on a given clock (the camera's: CLOCK_BOOTTIME for REALTIME timestamps),
+// to a sink; its level (the peak lately) for the meter.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include <aaudio/AAudio.h>
+#include <atomic>
+#include <cstdint>
+#include <ctime>
+#include <functional>
+#include <string>
+#include <thread>
+
+namespace mlvrec::app {
+
+class SoundInput {
+public:
+    using Sink = std::function<void(const int16_t* pcm, size_t frames, int64_t timeNs)>;
+    ~SoundInput() { stop(); }
+
+    // `channels`: 2 asked for (the phone may give 1); false: no microphone (or no permission)
+    bool start(int rate, int channels, clockid_t clock, Sink sink, std::string* error);
+    void stop();
+    bool running() const { return stream_ != nullptr; }
+    int rate() const { return rate_; }
+    int channels() const { return channels_; }
+    // The loudest sample since the last call, dBFS (-99: silence, or not running)
+    double takePeakDb();
+    uint64_t overruns() const { return overruns_; }   // times the input lost sound (AAudio's xruns)
+
+private:
+    void Loop();
+
+    AAudioStream* stream_ = nullptr;
+    int rate_ = 48000, channels_ = 2;
+    clockid_t clock_ = CLOCK_BOOTTIME;
+    Sink sink_;
+    std::thread thread_;
+    std::atomic<bool> quit_{false};
+    std::atomic<int> peak_{0};
+    std::atomic<uint64_t> overruns_{0};
+};
+
+}  // namespace mlvrec::app

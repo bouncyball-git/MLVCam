@@ -13,6 +13,7 @@
 
 #include "mlv/mlv_phone.h"
 #include "rec/recorder.h"
+#include "sound_input.h"
 
 #include <atomic>
 #include <camera/NdkCameraDevice.h>
@@ -57,6 +58,10 @@ struct Status {
     double recordSeconds = 0;
     std::string lastStill, error;  // the last still written; the last error
     int stillsPending = 0;
+    bool sound = false;            // the microphone on
+    int soundChannels = 0;
+    double soundDb = -99;          // its peak since the last status
+    uint64_t soundOverruns = 0;
 };
 
 class Camera {
@@ -85,6 +90,9 @@ public:
     bool setExposure(const Exposure& e, std::string* error);
     // The frame rate frames come at: manual exposure's exact one, else the AE range's
     int frameRate() const { return exposure_.mode == Exposure::kManual ? wantFps_ : fps_; }
+
+    // The microphone, with the camera (its sound in recordings; a level meter meanwhile)
+    bool setSound(bool on, std::string* error);
 
     // The device's rotation, degrees clockwise from its natural orientation (OrientationEventListener's)
     void setDeviceRotation(int degrees) { deviceRotation_ = degrees; }
@@ -151,6 +159,9 @@ private:
     Area area_;                 // the recording's (Stored() moves the PFRMs to it)
     int mapW_ = 0, mapH_ = 0;   // the lens shading map's size (0: none)
     bool frontFacing_ = false;
+    clockid_t timestampClock_ = CLOCK_MONOTONIC;   // the sensor timestamps' (REALTIME: CLOCK_BOOTTIME)
+    SoundInput sound_;
+    bool soundWanted_ = false;
     std::atomic<int> deviceRotation_{0};
 
     // recording

@@ -242,6 +242,87 @@ void Binning(const std::string& dir) {
     }
 }
 
+// Sound on the video's timeline: from 150 ms before the first frame, two 10 ms chunks lost, one
+// sent twice, more after the last frame; each sample the number of its own (from the sound's start)
+void Sound(const std::string& dir) {
+    SynthOptions o;
+    o.width = 64;
+    o.height = 32;
+    o.audio = true;
+    RecorderConfig cfg;
+    cfg.info = synthInfo(o);
+    cfg.encoderThreads = 1;
+    cfg.metaWaitNs = 0;  // (no capture results)
+    cfg.soundBlockMs = 300;  // (one second: 3 1/3 blocks, the last padded)
+    const int rate = cfg.info.audioRate, ch = cfg.info.audioChannels;
+    CHECK(rate == 48000 && ch == 2 && cfg.info.fpsNum == 30000 && cfg.info.fpsDen == 1000);
+    const std::string path = dir + "/R_sound.MLV";
+    Recorder rec;
+    std::string error;
+    CHECK(rec.start(path, cfg, &error));
+    const int64_t t0 = 5'000'000'000, chunkNs = 10'000'000, soundStart = t0 - 150'000'000;
+    const size_t chunk = size_t(rate / 100);
+    const int frames = 30;
+    std::vector<uint16_t> px(size_t(o.width) * o.height, 100);
+    std::vector<int16_t> pcm(chunk * size_t(ch));
+    int next = 0;  // the next chunk
+    auto pushChunk = [&](int k) {
+        for (size_t i = 0; i < chunk; ++i) {
+            const int16_t v = int16_t((size_t(k) * chunk + i) % 30000);
+            pcm[i * 2] = v;
+            pcm[i * 2 + 1] = int16_t(-v);
+        }
+        rec.pushSound(pcm.data(), chunk, soundStart + k * chunkNs);
+    };
+    for (int f = 0; f <= frames; ++f) {
+        const int64_t t = t0 + f * kFrameNs;
+        for (; soundStart + next * chunkNs < t; ++next) {
+            if (next == 40 || next == 41) continue;  // lost
+            pushChunk(next);
+            if (next == 60) pushChunk(next);         // again
+        }
+        if (f < frames) CHECK(rec.pushFrame(px.data(), size_t(o.width), t));
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    for (int k = 0; k < 15; ++k) pushChunk(next++);  // after the last frame
+    if (!rec.stop(&error)) {
+        std::fprintf(stderr, "sound: %s\n", error.c_str());
+        ++failures;
+    }
+    const RecorderStats st = rec.stats();
+    const size_t block = size_t(rate) * 3 / 10;
+    CHECK(st.soundFrames == 4 * block);               // 30 frames at 30 fps: one second, padded to whole blocks
+    CHECK(st.soundSilence == 2 * chunk && st.soundSkipped == chunk && st.soundCorrections == 2);
+
+    Reader r;
+    CHECK(r.open(path, &error, true));
+    CHECK(r.hasWavi() && r.audio().size() == 4);
+    std::vector<int16_t> all;
+    for (const auto& a : r.audio()) {
+        std::vector<uint8_t> b;
+        CHECK(r.readData(a, b, &error));
+        CHECK(b.size() == block * size_t(ch) * 2);   // all the same size
+        const size_t n = b.size() / 2;
+        all.resize(all.size() + n);
+        std::memcpy(all.data() + all.size() - n, b.data(), n * 2);
+    }
+    CHECK(all.size() == 4 * block * 2);
+    bool padded = true;   // silence after the last frame's end
+    for (size_t i = size_t(rate) * 2; i < all.size(); ++i) padded = padded && all[i] == 0;
+    CHECK(padded);
+    all.resize(size_t(rate) * 2);
+    const size_t lead = size_t(rate) * 150 / 1000;     // the sound's samples before the first frame
+    bool ok = true;
+    for (size_t i = 0; i < all.size() / 2 && ok; ++i) {
+        const size_t idx = i + lead;
+        const bool lost = idx >= 40 * chunk && idx < 42 * chunk;
+        const int16_t want = lost ? 0 : int16_t(idx % 30000);
+        ok = all[i * 2] == want && all[i * 2 + 1] == int16_t(-want);
+        if (!ok) std::fprintf(stderr, "sound sample %zu: %d, not %d\n", i, all[i * 2], want);
+    }
+    CHECK(ok);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -284,6 +365,7 @@ int main(int argc, char** argv) {
     Run(dir, slow);
 
     Binning(dir);
+    Sound(dir);
     OverRange(dir, false);
     OverRange(dir, true);
 

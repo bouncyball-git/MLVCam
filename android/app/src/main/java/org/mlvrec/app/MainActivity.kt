@@ -9,6 +9,12 @@ package org.mlvrec.app
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AlertDialog
+import android.content.Intent
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Environment
+import android.provider.Settings
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -55,6 +61,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var recordButton: ImageButton
     private lateinit var lj92Box: CheckBox
     private lateinit var binBox: CheckBox
+    private lateinit var soundBox: CheckBox
     private lateinit var losslessBox: CheckBox
     private lateinit var sizeSpinner: Spinner
     private lateinit var cropSpinner: Spinner
@@ -83,6 +90,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var recording = false
     @Volatile private var saving = false   // a recording's last frames being written
     private var lastStillShown = ""
+    private var recordPath = ""
     private var ticks = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,6 +105,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         recordButton = findViewById(R.id.record)
         lj92Box = findViewById(R.id.lj92)
         binBox = findViewById(R.id.bin)
+        soundBox = findViewById(R.id.sound)
         losslessBox = findViewById(R.id.stillLossless)
         sizeSpinner = findViewById(R.id.size)
         cropSpinner = findViewById(R.id.crop)
@@ -112,6 +121,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         lj92Box.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("lj92", on).apply() }
         losslessBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("dngLossless", on).apply() }
         binBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("bin", on).apply(); updateOverlay() }
+        soundBox.isChecked = prefs.getBoolean("sound", false)
+        soundBox.setOnCheckedChangeListener { _, on ->
+            prefs.edit().putBoolean("sound", on).apply()
+            applySound()
+        }
         cropSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, CROPS.map { it.label })
         cropSpinner.setSelection(crop)
         cropSpinner.onItemSelectedListener = onSelect { pos ->
@@ -227,7 +241,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
         } else {
+            applySound()   // (before the camera opens: it starts the microphone with it)
             openIfReady()
+            storageReady(true)
         }
         ui.post(statusTick)
     }
@@ -246,8 +262,28 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        if (requestCode == 2) {   // the microphone
+            if (results.isNotEmpty() && results[0] == PackageManager.PERMISSION_GRANTED) applySound()
+            else soundBox.isChecked = false
+            return
+        }
         if (results.isNotEmpty() && results[0] == PackageManager.PERMISSION_GRANTED) openIfReady()
         else statusText.text = "mlvrec needs the camera."
+    }
+
+    // The microphone as the box says (asked for the first time it's on)
+    private fun applySound() {
+        val on = soundBox.isChecked
+        if (on && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
+            return
+        }
+        worker.execute {
+            if (!Native.setSound(on)) {
+                val e = Native.lastError()
+                ui.post { toast("Sound: $e") }
+            }
+        }
     }
 
     // --- the preview surface ---
@@ -410,10 +446,50 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     // --- recording and stills ---
 
+    // DCIM/mlvrec (shared: the gallery, a computer over USB)
     private fun outputDir(): File {
-        val dir = File(getExternalFilesDir(null), "mlvrec")
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "mlvrec")
         dir.mkdirs()
         return dir
+    }
+
+    // Whether files can be written there (an MLV too: not a media type Android knows); if not,
+    // asks for "all files access" (Android 11 on)
+    private var askedStorage = false
+    private fun storageReady(ask: Boolean): Boolean {
+        val probe = File(outputDir(), ".probe.MLV")
+        val ok = try {
+            probe.createNewFile() || probe.exists()
+        } catch (e: java.io.IOException) {
+            false
+        }
+        probe.delete()
+        if (ok) return true
+        if (ask && Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager() && !askedStorage) {
+            askedStorage = true
+            AlertDialog.Builder(this)
+                .setTitle("Storage")
+                .setMessage("mlvrec records to DCIM/mlvrec. Android lets an app write MLV files there only with \"All files access\": allow it on the next screen.")
+                .setPositiveButton("Open settings") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("Not now", null)
+                .show()
+        } else if (ask) {
+            toast("Can't write to ${outputDir()}")
+        }
+        return false
+    }
+
+    // Into the media index (the gallery, MTP over USB): a still, or a recording's files
+    private fun scan(path: String) {
+        val f = File(path)
+        val base = f.nameWithoutExtension
+        val files = if (f.extension.equals("MLV", true))
+            f.parentFile?.listFiles { x -> x.nameWithoutExtension == base }?.map { it.absolutePath } ?: listOf(path)
+        else listOf(path)
+        MediaScannerConnection.scanFile(this, files.toTypedArray(), null, null)
     }
 
     private fun stamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -429,8 +505,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (!cameraOpen) return
         if (recording) return stopRecording()
         if (saving) return toast("Still saving the last recording…")
+        if (!storageReady(true)) return
         val a = recordArea() ?: return
         val path = File(outputDir(), "M${stamp()}.MLV").absolutePath
+        recordPath = path
         val lj92 = lj92Box.isChecked
         val b = bin
         val ring = ringMb()
@@ -459,17 +537,22 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 val e = if (ok) "" else Native.lastError()
                 Log.i(TAG, "stop took ${(System.nanoTime() - t0) / 1000000} ms")
                 saving = false
-                ui.post { toast(if (ok) "Saved in ${outputDir()}" else "Recording failed: $e") }
+                val path = recordPath
+                ui.post {
+                    if (path.isNotEmpty()) scan(path)
+                    toast(if (ok) "Saved in ${outputDir()}" else "Recording failed: $e")
+                }
             }.start()
         }
     }
 
     private fun setModeControls(on: Boolean) {
-        for (v in listOf<View>(sizeSpinner, cropSpinner, fpsSpinner, exposureSpinner, binBox, lj92Box, findViewById(R.id.switchCamera))) v.isEnabled = on
+        for (v in listOf<View>(sizeSpinner, cropSpinner, fpsSpinner, exposureSpinner, binBox, lj92Box, soundBox, findViewById(R.id.switchCamera)))
+            v.isEnabled = on
     }
 
     private fun takeStill() {
-        if (!cameraOpen) return
+        if (!cameraOpen || !storageReady(true)) return
         val path = File(outputDir(), "IMG_${stamp()}_${System.currentTimeMillis() % 1000}.dng").absolutePath
         val lossless = losslessBox.isChecked
         worker.execute {
@@ -513,6 +596,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 sb.append(String.format(Locale.US, "MLV %dx%d %d-bit%s %s  ≈%.0f MB/s\n", a[0], a[1], bits,
                     if (bin == 2) " binned" else "", if (lj92Box.isChecked) "LJ92" else "packed", estimateMBs(a[0], a[1], bits)))
             }
+            if (s.soundChannels > 0) {
+                val bars = ((s.soundDb + 60) / 3).toInt().coerceIn(0, 20)
+                sb.append(String.format(Locale.US, "sound %s %s %3.0f dB%s\n", if (s.soundChannels == 2) "stereo" else "mono",
+                    "█".repeat(bars) + "·".repeat(20 - bars), s.soundDb.coerceAtLeast(-60.0),
+                    if (s.soundOverruns > 0) "  lost ${s.soundOverruns}×" else ""))
+            }
             if (s.recording) {
                 val secs = s.recordSeconds.toInt()
                 val mbps = if (s.recordSeconds > 0) s.bytes / s.recordSeconds / 1e6 else 0.0
@@ -528,6 +617,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val still = Native.lastStill()
         if (still.isNotEmpty() && still != lastStillShown) {
             lastStillShown = still
+            scan(still)
             toast("DNG: ${File(still).name}")
         }
         val err = if (s.open) Native.lastError() else ""

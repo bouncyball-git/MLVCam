@@ -81,6 +81,9 @@ void Camera::SetError(const std::string& e) {
 
 bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
     ACameraMetadata_const_entry e;
+    timestampClock_ = Entry(c, ACAMERA_SENSOR_INFO_TIMESTAMP_SOURCE, &e) && e.data.u8[0] == ACAMERA_SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+                          ? CLOCK_BOOTTIME
+                          : CLOCK_MONOTONIC;
     bool raw = false;
     if (Entry(c, ACAMERA_REQUEST_AVAILABLE_CAPABILITIES, &e))
         for (uint32_t i = 0; i < e.count; ++i) raw = raw || e.data.u8[i] == ACAMERA_REQUEST_AVAILABLE_CAPABILITIES_RAW;
@@ -325,6 +328,7 @@ bool Camera::ApplyExposure(std::string* error) {
 
 void Camera::close() {
     if (recording_) stopRecording(nullptr);
+    sound_.stop();
     if (session_) {
         ACameraCaptureSession_stopRepeating(session_);
         ACameraCaptureSession_close(session_);
@@ -567,6 +571,11 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     i.startUnixSeconds = int64_t(std::time(nullptr));
     i.software = camera_.software;
     i.metaForm = o.nativeMeta ? MetaForm::Native : MetaForm::Debg;
+    if (sound_.running()) {
+        i.audioChannels = sound_.channels();
+        i.audioRate = sound_.rate();
+        i.audioBits = 16;
+    }
     cfg.hasCamera = true;
     cfg.camera = camera_;
     cfg.camera.recordedArea[0] = sx;
@@ -589,6 +598,22 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     LOGI("recording %s: %dx%d %d bits %s, from %d,%d of the %dx%d raw frame%s, %d fps", path.c_str(), i.width, i.height,
          i.bitsPerPixel, o.lj92 ? "LJ92" : "packed", area.x, area.y, rawW_, rawH_, area.bin == 2 ? " binned 2x2" : "", frameRate());
     return true;
+}
+
+bool Camera::setSound(bool on, std::string* error) {
+    soundWanted_ = on;
+    if (!on) {
+        if (!recording_) sound_.stop();   // (a recording keeps its sound to its end)
+        return true;
+    }
+    if (sound_.running()) return true;
+    return sound_.start(48000, 2, timestampClock_,
+                        [this](const int16_t* pcm, size_t frames, int64_t timeNs) {
+                            if (!recording_) return;
+                            std::lock_guard<std::mutex> lk(recMutex_);
+                            if (recorder_) recorder_->pushSound(pcm, frames, timeNs);
+                        },
+                        error);
 }
 
 std::unique_ptr<Recorder> Camera::detachRecorder() {
@@ -723,6 +748,10 @@ Status Camera::status() {
         s.error = error_;
         s.stillsPending = int(stills_.size());
     }
+    s.sound = sound_.running();
+    s.soundChannels = sound_.channels();
+    s.soundDb = sound_.takePeakDb();
+    s.soundOverruns = sound_.overruns();
     {
         std::lock_guard<std::mutex> lk(recMutex_);
         if (recorder_) {

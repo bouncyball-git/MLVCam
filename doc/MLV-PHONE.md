@@ -132,3 +132,14 @@ AUDF exactly at its sound: readers take a block's bytes after `frameSpace` as th
 sound (Magic Lantern's mlv_lite pads frames inside the VIDF; padding in an AUDF would be heard). Splitting
 makes `.M00`, `.M01`... after the `.MLV`, each with its own MLVI (the same GUID), as Magic Lantern
 does; `fileCount` is set in every file when the recording ends.
+
+## Sound
+
+16-bit PCM (WAVI), on the video's timeline: the first sample is at the first VIDF's sensor
+timestamp, sample n at n / rate after it (the frames' timestamps and the sound's capture times on
+one clock: Android's CLOCK_BOOTTIME for a camera of REALTIME timestamps). Sound lost on the way (an
+input overrun) is silence in its place; sound off its place by more than 5 ms (the two clocks'
+drift) is moved back in one step. It ends at the last frame's end (its timestamp plus a frame at
+RAWI's rate), the last AUDF padded with silence to the others' size: every AUDF has the same
+number of samples (100 ms by default), as mlv_dump places AUDF n at n times that size in the .wav.
+AUDF timestamps are their first sample's place on the timeline, in microseconds.
