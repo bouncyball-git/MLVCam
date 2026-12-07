@@ -23,5 +23,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".FilesActivity" android:exported="false" android:label="Recordings" />
+        <activity android:name=".PlayerActivity" android:exported="false" android:screenOrientation="fullSensor"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
     </application>
 </manifest>

@@ -16,6 +16,7 @@ add_library(mlvrec_core STATIC
   core/mlv/mlv_phone.cpp
   core/mlv/mlv_file.cpp
   core/mlv/mlv_reader.cpp
+  core/play/render.cpp
   core/mlv/frame_encoder.cpp
   core/lj92/lj92_encoder.cpp
   core/rec/recorder.cpp
@@ -102,6 +103,10 @@ if(MLVREC_TOOLS)
   add_executable(test_recorder tests/test_recorder.cpp)
   target_link_libraries(test_recorder PRIVATE mlvrec_synth)
   add_test(NAME recorder COMMAND test_recorder ${CMAKE_CURRENT_BINARY_DIR}/test-out)
+
+  add_executable(test_play tests/test_play.cpp)
+  target_link_libraries(test_play PRIVATE mlvrec_core)
+  add_test(NAME play COMMAND test_play)
 
   add_executable(lj92bench tools/lj92bench.cpp)
   target_include_directories(lj92bench PRIVATE tools)

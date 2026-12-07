@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "camera.h"
+#include "player.h"
 
 #include <android/log.h>
 #include <android/native_window_jni.h>
@@ -235,6 +236,78 @@ JNIEXPORT jstring JNICALL Java_org_mlvrec_app_Native_lastError(JNIEnv* env, jcla
     std::string e;
     e.swap(gError.empty() ? gCameraError : gError);
     return env->NewStringUTF(e.c_str());
+}
+
+// --- playback (one recording at a time) ---
+
+namespace {
+std::mutex gPlayerMutex;
+std::unique_ptr<mlvrec::app::Player> gPlayer;
+}  // namespace
+
+// Opens a recording. False: lastError()
+JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_playerOpen(JNIEnv* env, jclass, jstring path) {
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    gPlayer.reset();
+    auto p = std::make_unique<mlvrec::app::Player>();
+    std::string err;
+    if (!p->open(Str(env, path), &err)) return Fail(err);
+    gPlayer = std::move(p);
+    return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_playerClose(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    gPlayer.reset();
+}
+
+// {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}; codec and camera: playerText()
+JNIEXPORT jdoubleArray JNICALL Java_org_mlvrec_app_Native_playerInfo(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    mlvrec::app::Player::Info i;
+    if (gPlayer) i = gPlayer->info();
+    const jdouble v[8] = {double(i.width), double(i.height), double(i.bits), double(i.frames), double(i.pictureWidth),
+                          double(i.pictureHeight), i.fps, double(i.sound)};
+    jdoubleArray a = env->NewDoubleArray(8);
+    env->SetDoubleArrayRegion(a, 0, 8, v);
+    return a;
+}
+
+JNIEXPORT jstring JNICALL Java_org_mlvrec_app_Native_playerText(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    const std::string t = gPlayer ? gPlayer->info().codec + "\n" + gPlayer->info().camera : "";
+    return env->NewStringUTF(t.c_str());
+}
+
+JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_playerSurface(JNIEnv* env, jclass, jobject surface) {
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    if (gPlayer) gPlayer->setWindow(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
+}
+
+JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_playerPlay(JNIEnv*, jclass, jboolean on) {
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    if (gPlayer) gPlayer->play(on);
+}
+
+JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_playerSeek(JNIEnv*, jclass, jint frame) {
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    if (gPlayer) gPlayer->seek(frame);
+}
+
+JNIEXPORT void JNICALL Java_org_mlvrec_app_Native_playerStep(JNIEnv*, jclass, jint delta) {
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    if (gPlayer) gPlayer->step(delta);
+}
+
+// {frame shown, playing, frames shown a second, ms a frame's decoding}
+JNIEXPORT jdoubleArray JNICALL Java_org_mlvrec_app_Native_playerStatus(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    mlvrec::app::Player::Status s;
+    if (gPlayer) s = gPlayer->status();
+    const jdouble v[4] = {double(s.frame), double(s.playing), s.shownFps, s.decodeMs};
+    jdoubleArray a = env->NewDoubleArray(4);
+    env->SetDoubleArrayRegion(a, 0, 4, v);
+    return a;
 }
 
 }  // extern "C"

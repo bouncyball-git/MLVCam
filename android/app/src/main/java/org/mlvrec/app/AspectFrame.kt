@@ -6,7 +6,7 @@ import android.content.Context
 import android.util.AttributeSet
 import android.widget.FrameLayout
 
-class AspectFrame(context: Context, attrs: AttributeSet?) : FrameLayout(context, attrs) {
+class AspectFrame(context: Context, attrs: AttributeSet? = null) : FrameLayout(context, attrs) {
     private var ratio = 0.0  // width / height (0: the parent's)
 
     fun setAspect(width: Int, height: Int) {

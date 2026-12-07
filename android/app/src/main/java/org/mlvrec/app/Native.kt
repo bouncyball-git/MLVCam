@@ -25,6 +25,19 @@ object Native {
     // the microphone on or off (kept for the next open); false: lastError()
     @JvmStatic external fun setSound(on: Boolean): Boolean
     @JvmStatic external fun setDeviceRotation(degrees: Int)
+
+    // playback (one recording at a time): open false: lastError()
+    @JvmStatic external fun playerOpen(path: String): Boolean
+    @JvmStatic external fun playerClose()
+    // {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}
+    @JvmStatic external fun playerInfo(): DoubleArray
+    @JvmStatic external fun playerText(): String   // codec, a newline, camera
+    @JvmStatic external fun playerSurface(surface: Surface?)
+    @JvmStatic external fun playerPlay(on: Boolean)
+    @JvmStatic external fun playerSeek(frame: Int)
+    @JvmStatic external fun playerStep(delta: Int)
+    // {frame shown, playing, frames shown a second, ms a frame's decoding}
+    @JvmStatic external fun playerStatus(): DoubleArray
     @JvmStatic external fun status(): DoubleArray
     @JvmStatic external fun lastStill(): String
     @JvmStatic external fun lastError(): String

@@ -195,6 +195,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         preview.holder.addCallback(this)
         recordButton.setOnClickListener { toggleRecording() }
         findViewById<ImageButton>(R.id.still).setOnClickListener { takeStill() }
+        findViewById<View>(R.id.files).setOnClickListener {
+            if (recording || saving) toast("Recording…") else startActivity(Intent(this, FilesActivity::class.java))
+        }
         orientation = object : OrientationEventListener(this) {
             override fun onOrientationChanged(degrees: Int) {
                 if (degrees != ORIENTATION_UNKNOWN) Native.setDeviceRotation(degrees)

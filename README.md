@@ -154,6 +154,20 @@ overrun silence in its place. On the Pixel a recording of 479 frames at 24 fps (
 sound to the end (20.0 s: to the end of the last 100 ms block) with
 nothing to correct; mlv_dump extracts it whole.
 
+### Playback
+
+"files" lists the recordings and stills in DCIM/mlvrec on the phone and on drives mounted as a
+path (not yet: a drive reached only through the document picker), newest first. A recording
+plays half size (each 2x2 cell one pixel: no demosaicing), as the camera saw it: black and white
+levels, each frame's lens shading map and white balance, the camera's forward matrix to sRGB,
+upright as the phone was held (`core/play/render.h`, tested on the desktop: a grey card comes out
+grey at its brightness, clipped highlights white). Decoder threads (six on the Pixel) decode and
+render the frames just ahead of the playhead, a presenter shows each at its time: play, pause, a
+frame back or on, seek. Slower than the recording when decoding can't keep up, never out of
+order. On the Pixel a 4080 x 2286 LJ92 recording plays at its 24 fps, ~90 ms a frame a decoder
+(about 68 fps' worth). Stills open through Android's DNG decoder. Not yet: sound, full size when
+paused.
+
 ### HTJ2K
 
 Besides LJ92 and packed frames, MLV-App's HTJ2K frames (lossy; MLVRaw Lab writes and reads them
