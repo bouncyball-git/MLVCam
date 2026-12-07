@@ -1,5 +1,5 @@
 // mlvrec's one screen: the preview, record (MLV) and still (DNG) buttons, the recording's mode
-// (the sensor's RAW16 output, its frame rate, a crop, 2x2 binning, LJ92) and its figures. The
+// (the camera, the recorded frame, its frame rate, exposure, the codec) and its figures. The
 // camera itself is native (Native.kt); every native call that can take a while (opening the
 // camera) runs on one worker thread, in order; a recording's stop on a thread of its own.
 //
@@ -24,10 +24,8 @@ import android.provider.Settings
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
-import android.hardware.camera2.CameraMetadata
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -43,7 +41,6 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.CheckBox
 import android.widget.ImageButton
 import android.widget.Spinner
@@ -55,6 +52,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.ln
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
     private val worker = Executors.newSingleThreadExecutor()
@@ -66,29 +64,31 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var statusText: TextView
     private lateinit var recordButton: ImageButton
     private lateinit var codecSpinner: Spinner
-    private var codec = 1   // CODECS' index: 0 packed, 1 LJ92, 2.. HTJ2K
-    private lateinit var binBox: CheckBox
+    private var codec = 1   // CODECS' index: 0 uncompressed, 1 LJ92, 2.. HTJ2K
     private lateinit var soundBox: CheckBox
     private lateinit var losslessBox: CheckBox
-    private lateinit var sizeSpinner: Spinner
-    private lateinit var cropSpinner: Spinner
+    private lateinit var lockBox: CheckBox
+    private lateinit var cameraSpinner: Spinner
+    private lateinit var formatSpinner: Spinner
     private lateinit var fpsSpinner: Spinner
-    private lateinit var exposureSpinner: Spinner
     private lateinit var isoSpinner: Spinner
     private lateinit var shutterSpinner: Spinner
     private lateinit var orientation: OrientationEventListener
 
     // the cameras with RAW output, and the chosen one's modes
-    private var rawCameras = listOf<String>()
+    private var cameras = listOf<CameraChoice>()
     private var cameraIndex = 0
-    private var modes = CameraModes(emptyList(), emptyList(), 90, false)
-    private var size = RawSize(0, 0, 30)   // the RAW16 output
+    private var modes = CameraModes(emptyList(), emptyList(), 90, false, false, 100, 100, 0)
+    private var format: Format? = null     // the recorded frame
+    private val size get() = format?.raw ?: RawSize(0, 0, 30)   // its RAW16 output
     private var fps = 30
-    private var crop = 0                   // CROPS' index
-    private var exposureMode = 0           // 0 auto, 1 locked, 2 manual
+    // exposure: auto (AE, AE lock as the box says) unless ISO and shutter are set: manual
     private var isoChoices = listOf(100)
-    private var iso = 100
-    private var shutter = 0                // SHUTTERS' index (0: 180 degrees)
+    private var iso = 0                    // 0: auto
+    private var shutter = -1               // SHUTTERS' index (0: 180 degrees); -1: auto
+    private val manual get() = iso > 0 && shutter >= 0
+    private var lastIso = 0                // the camera's, lately (manual takes them on)
+    private var lastExposureNs = 0L
     private var previewSize: Size? = null
 
     private var surfaceReady = false
@@ -114,20 +114,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         statusText = findViewById(R.id.status)
         recordButton = findViewById(R.id.record)
         codecSpinner = findViewById(R.id.codec)
-        binBox = findViewById(R.id.bin)
         soundBox = findViewById(R.id.sound)
         losslessBox = findViewById(R.id.stillLossless)
-        sizeSpinner = findViewById(R.id.size)
-        cropSpinner = findViewById(R.id.crop)
+        lockBox = findViewById(R.id.lock)
+        cameraSpinner = findViewById(R.id.camera)
+        formatSpinner = findViewById(R.id.format)
         fpsSpinner = findViewById(R.id.fps)
-        exposureSpinner = findViewById(R.id.exposure)
         isoSpinner = findViewById(R.id.iso)
         shutterSpinner = findViewById(R.id.shutter)
 
         codec = prefs.getInt("codec", 1).coerceIn(0, CODECS.size - 1)
-        binBox.isChecked = prefs.getBoolean("bin", false)
         losslessBox.isChecked = prefs.getBoolean("dngLossless", true)
-        crop = prefs.getInt("crop", 0).coerceIn(0, CROPS.size - 1)
         codecSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, CODECS.map { it.label })
         codecSpinner.setSelection(codec)
         codecSpinner.onItemSelectedListener = onSelect { pos ->
@@ -135,29 +132,32 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             prefs.edit().putInt("codec", pos).apply()
         }
         losslessBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("dngLossless", on).apply() }
-        binBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("bin", on).apply(); updateOverlay() }
         soundBox.isChecked = prefs.getBoolean("sound", false)
         soundBox.setOnCheckedChangeListener { _, on ->
             prefs.edit().putBoolean("sound", on).apply()
             applySound()
         }
-        cropSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, CROPS.map { it.label })
-        cropSpinner.setSelection(crop)
-        cropSpinner.onItemSelectedListener = onSelect { pos ->
-            if (pos != crop) {
-                crop = pos
-                prefs.edit().putInt("crop", crop).apply()
-                updateOverlay()
+        cameraSpinner.onItemSelectedListener = onSelect { pos ->
+            if (pos != cameraIndex && pos < cameras.size && !recording) {
+                cameraIndex = pos
+                prefs.edit().putString("camera", cameras[pos].key).apply()
+                loadModes()
+                reopen()
             }
         }
-        sizeSpinner.onItemSelectedListener = onSelect { pos ->
-            val s = modes.sizes.getOrNull(pos)
-            if (s != null && s != size && !recording) {
-                size = s
-                prefs.edit().putString("size", "${s.width}x${s.height}").apply()
-                fillFps()
-                choosePreviewSize()
-                reopen()
+        formatSpinner.onItemSelectedListener = onSelect { pos ->
+            val f = modes.formats.getOrNull(pos)
+            if (f != null && f != format && !recording) {
+                val output = f.raw != format?.raw
+                format = f
+                prefs.edit().putString("format", f.key).apply()
+                if (output) {   // another RAW16 output: the camera opened again
+                    fillFps()
+                    choosePreviewSize()
+                    reopen()
+                } else {
+                    updateOverlay()
+                }
             }
         }
         fpsSpinner.onItemSelectedListener = onSelect { pos ->
@@ -169,51 +169,32 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             }
         }
 
-        exposureMode = prefs.getInt("exposure", 0).coerceIn(0, 2)
-        iso = prefs.getInt("iso", 100)
-        shutter = prefs.getInt("shutter", 0).coerceIn(0, SHUTTERS.size - 1)
-        exposureSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, listOf("auto", "lock AE/AF", "manual"))
-        exposureSpinner.setSelection(exposureMode)
-        exposureSpinner.onItemSelectedListener = onSelect { pos ->
-            if (pos != exposureMode) {
-                exposureMode = pos
-                prefs.edit().putInt("exposure", pos).apply()
-                applyExposure()
-                val before = fps
-                fillFps()   // (manual: rates the AE ranges don't have)
-                if (fps != before) reopen()
-            }
-        }
-        shutterSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, SHUTTERS.map { it.first })
-        shutterSpinner.setSelection(shutter)
+        // ISO and shutter: "auto" first. Either set makes the exposure manual, the other taken on
+        // from the camera's auto exposure as it is (nothing jumps); either back to auto: both
+        iso = prefs.getInt("iso", 0)
+        shutter = prefs.getInt("shutter", -1).coerceIn(-1, SHUTTERS.size - 1)
+        if (!manual) { iso = 0; shutter = -1 }
+        lockBox.isChecked = prefs.getBoolean("lock", false)
+        lockBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("lock", on).apply(); applyExposure() }
+        shutterSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, listOf("auto") + SHUTTERS.map { it.first })
         shutterSpinner.onItemSelectedListener = onSelect { pos ->
-            if (pos != shutter) {
-                shutter = pos
-                prefs.edit().putInt("shutter", pos).apply()
-                applyExposure()
+            val v = pos - 1
+            if (v != shutter) {
+                if (v < 0) setExposure(0, -1)
+                else setExposure(if (iso > 0) iso else isoChoices.minByOrNull { abs(ln(it.toDouble() / lastIso.coerceAtLeast(1))) } ?: 100, v)
             }
         }
         isoSpinner.onItemSelectedListener = onSelect { pos ->
-            val v = isoChoices.getOrNull(pos)
-            if (v != null && v != iso) {
-                iso = v
-                prefs.edit().putInt("iso", v).apply()
-                applyExposure()
+            val v = if (pos == 0) 0 else isoChoices.getOrNull(pos - 1) ?: return@onSelect
+            if (v != iso) {
+                if (v == 0) setExposure(0, -1)
+                else setExposure(v, if (shutter >= 0) shutter else nearestShutter(lastExposureNs))
             }
         }
-        applyExposure()
 
         preview.holder.addCallback(this)
         recordButton.setOnClickListener { toggleRecording() }
         findViewById<ImageButton>(R.id.still).setOnClickListener { takeStill() }
-        findViewById<Button>(R.id.switchCamera).setOnClickListener {
-            if (!recording && rawCameras.size > 1) {
-                cameraIndex = (cameraIndex + 1) % rawCameras.size
-                prefs.edit().putString("camera", rawCameras[cameraIndex]).apply()
-                loadModes()
-                reopen()
-            }
-        }
         orientation = object : OrientationEventListener(this) {
             override fun onOrientationChanged(degrees: Int) {
                 if (degrees != ORIENTATION_UNKNOWN) Native.setDeviceRotation(degrees)
@@ -240,13 +221,19 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             controls.setPadding(controls.paddingLeft, controls.paddingTop, controls.paddingRight, controlsPadding + bottom)
             insets
         }
-        rawCameras = findRawCameras()
-        if (rawCameras.isEmpty()) {
+        cameras = findCameras(getSystemService(Context.CAMERA_SERVICE) as CameraManager)
+        Log.i(TAG, "cameras: " + cameras.joinToString { "${it.label} (${it.key})" })
+        if (cameras.isEmpty()) {
             statusText.text = "No camera with RAW output on this phone."
             return
         }
-        cameraIndex = rawCameras.indexOf(prefs.getString("camera", null)).coerceAtLeast(0)
+        val saved = prefs.getString("camera", null)
+        cameraIndex = cameras.indexOfFirst { it.key == saved }.takeIf { it >= 0 }
+            ?: cameras.indexOfFirst { it.label.startsWith("1×") }.coerceAtLeast(0)
+        cameraSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, cameras.map { it.label })
+        cameraSpinner.setSelection(cameraIndex)
         loadModes()
+        applyExposure()
     }
 
     override fun onResume() {
@@ -326,25 +313,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     // --- the camera and its modes ---
 
-    private fun findRawCameras(): List<String> {
-        val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val ids = cm.cameraIdList.filter { id ->
-            val c = cm.getCameraCharacteristics(id)
-            val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
-            caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW)
-        }
-        // back cameras first
-        return ids.sortedBy { cm.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) != CameraMetadata.LENS_FACING_BACK }
-    }
-
-    // The chosen camera's RAW16 outputs and frame rates; the saved choices where it has them
+    // The chosen camera's formats and frame rates; the saved choices where it has them
     private fun loadModes() {
-        val id = rawCameras.getOrNull(cameraIndex) ?: return
-        modes = CameraModes.of(getSystemService(Context.CAMERA_SERVICE) as CameraManager, id)
-        val saved = prefs.getString("size", "")
-        size = modes.sizes.firstOrNull { "${it.width}x${it.height}" == saved } ?: modes.sizes.firstOrNull() ?: RawSize(0, 0, 30)
-        sizeSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, modes.sizes.map { it.label })
-        sizeSpinner.setSelection(modes.sizes.indexOf(size).coerceAtLeast(0))
+        val cam = cameras.getOrNull(cameraIndex) ?: return
+        modes = CameraModes.of(getSystemService(Context.CAMERA_SERVICE) as CameraManager, cam)
+        val saved = prefs.getString("format", "")
+        format = modes.formats.firstOrNull { it.key == saved } ?: modes.formats.firstOrNull()
+        formatSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, modes.formats.map { it.label })
+        formatSpinner.setSelection(modes.formats.indexOf(format).coerceAtLeast(0))
+        Log.i(TAG, "${cam.label}: " + modes.formats.joinToString { "${it.label} ≤${it.raw.maxFps}" })
         fillFps()
         fillIso()
         choosePreviewSize()
@@ -353,7 +330,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     // The frame rates the camera holds steady (fixed AE ranges) up to the output's fastest
     // (manual exposure sets the frame duration itself: any of the usual rates)
     private fun fpsChoices(): List<Int> {
-        val all = if (exposureMode == 2 && modes.manual) (modes.fixedFps + listOf(24, 25, 30, 48, 50, 60)).distinct().sorted() else modes.fixedFps
+        val all = if (manual && modes.manual) (modes.fixedFps + listOf(24, 25, 30, 48, 50, 60)).distinct().sorted() else modes.fixedFps
         return all.filter { it <= size.maxFps }.ifEmpty { listOf(size.maxFps) }
     }
 
@@ -368,18 +345,44 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     // ISO in third stops within the camera's range
     private fun fillIso() {
         isoChoices = ISOS.filter { it >= modes.isoMin && it <= modes.isoMax }.ifEmpty { listOf(100) }
-        iso = isoChoices.minByOrNull { abs(it - iso) }!!
-        isoSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, isoChoices.map { "ISO $it" })
-        isoSpinner.setSelection(isoChoices.indexOf(iso))
+        if (iso > 0) iso = isoChoices.minByOrNull { abs(it - iso) }!!
+        isoSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, listOf("ISO auto") + isoChoices.map { "ISO $it" })
+        showExposure()
+    }
+
+    private fun nearestShutter(ns: Long): Int {
+        if (ns <= 0) return 0
+        val frame = 1e9 / fps
+        return SHUTTERS.indices.minByOrNull { k ->
+            val t = SHUTTERS[k].second.takeIf { it > 0 }?.toDouble() ?: (frame / 2)
+            abs(ln(t / ns))
+        } ?: 0
+    }
+
+    // Exposure as given (iso 0, shutter -1: auto): kept, shown, the camera's; manual's frame rates
+    private fun setExposure(isoValue: Int, shutterIndex: Int) {
+        iso = isoValue
+        shutter = shutterIndex
+        prefs.edit().putInt("iso", iso).putInt("shutter", shutter).apply()
+        showExposure()
+        applyExposure()
+        val before = fps
+        fillFps()   // (manual: rates the AE ranges don't have)
+        if (fps != before) reopen()
+    }
+
+    private fun showExposure() {
+        isoSpinner.setSelection(if (iso > 0) isoChoices.indexOf(iso) + 1 else 0)
+        shutterSpinner.setSelection(shutter + 1)
+        lockBox.isEnabled = !manual && !recording
     }
 
     private fun applyExposure() {
-        val manual = exposureMode == 2
-        isoSpinner.isEnabled = manual
-        shutterSpinner.isEnabled = manual
-        val ns = SHUTTERS[shutter].second
+        val mode = if (manual) 2 else if (lockBox.isChecked) 1 else 0
+        val ns = if (shutter >= 0) SHUTTERS[shutter].second else 0L
+        val isoValue = iso
         worker.execute {
-            if (!Native.setExposure(exposureMode, iso, ns)) {
+            if (!Native.setExposure(mode, isoValue, ns)) {
                 val e = Native.lastError()
                 ui.post { toast("Exposure: $e") }
             }
@@ -388,9 +391,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     // The preview: the largest size of the raw frame's aspect up to 1920 x 1080
     private fun choosePreviewSize() {
-        val id = rawCameras.getOrNull(cameraIndex) ?: return
+        val cam = cameras.getOrNull(cameraIndex) ?: return
         val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val map = cm.getCameraCharacteristics(id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return
+        // (a lens's own sizes: its preview stream is its own)
+        val map = cm.getCameraCharacteristics(cam.physicalId.ifEmpty { cam.id }).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            ?: cm.getCameraCharacteristics(cam.id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return
         val aspect = if (size.height > 0) size.width.toDouble() / size.height else 4.0 / 3
         val sizes = map.getOutputSizes(SurfaceHolder::class.java) ?: return
         val fit = sizes.filter { it.width <= 1920 && it.height <= 1080 }
@@ -405,9 +410,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun openIfReady() {
-        if (!resumed || !surfaceReady || cameraOpen || rawCameras.isEmpty()) return
+        if (!resumed || !surfaceReady || cameraOpen || cameras.isEmpty()) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
-        val id = rawCameras[cameraIndex]
+        val cam = cameras[cameraIndex]
         val (w, h, f) = Triple(size.width, size.height, fps)
         val surface = preview.holder.surface
         cameraOpen = true
@@ -416,7 +421,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             var e = ""
             for (attempt in 0 until 5) {
                 if (!cameraOpen) return@execute
-                if (Native.open(id, Build.MANUFACTURER, Build.MODEL, f, w, h, surface)) {
+                if (Native.open(cam.id, cam.physicalId, Build.MANUFACTURER, Build.MODEL, f, w, h, surface)) {
                     ui.post { updateOverlay() }
                     return@execute
                 }
@@ -452,19 +457,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     // --- the recording's frame ---
 
-    private val bin get() = if (binBox.isChecked) 2 else 1
-
-    // {width, height, x, y} of the recording in the raw frame, for the crop chosen (null: no camera)
+    // {width, height, x, y} of the recording in the raw frame, for the format chosen (null: no camera)
     private fun recordArea(): IntArray? {
-        val full = Native.recordArea(0, 0, bin)
-        if (full[4] == 0) return null
-        val (w, h) = CROPS[crop].size(full[0], full[1])
-        return Native.recordArea(w, h, bin)
+        val f = format ?: return null
+        val a = Native.recordArea(f.cropWidth, f.cropHeight, 1)
+        return if (a[4] == 0) null else a
     }
 
     private fun updateOverlay() {
         val a = recordArea() ?: return
-        overlay.show(a[2], a[3], a[0] * bin, a[1] * bin, size.width, size.height, modes.sensorOrientation, modes.front)
+        overlay.show(a[2], a[3], a[0], a[1], size.width, size.height, modes.sensorOrientation, modes.front)
     }
 
     // --- recording and stills ---
@@ -657,13 +659,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         // a drive may be FAT32 (no file of 4 GB): split under it there, as ML on a card (.M00, .M01...)
         val split = if (dest.removable) (4L shl 30) - (1L shl 20) else 0L
         val c = codec
-        val b = bin
         val ring = ringMb()
         recording = true
         recordButton.isActivated = true
         setModeControls(false)
         worker.execute {
-            if (!Native.startRecording(path, a[0], a[1], b, c, false, ring, split, recordDest?.drive)) {
+            if (!Native.startRecording(path, a[0], a[1], 1, c, false, ring, split, recordDest?.drive)) {
                 val e = Native.lastError()
                 recording = false
                 ui.post { recordButton.isActivated = false; setModeControls(true); toast("Record: $e") }
@@ -696,8 +697,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun setModeControls(on: Boolean) {
-        for (v in listOf<View>(sizeSpinner, cropSpinner, fpsSpinner, exposureSpinner, binBox, codecSpinner, soundBox, findViewById(R.id.switchCamera)))
-            v.isEnabled = on
+        for (v in listOf<View>(cameraSpinner, formatSpinner, fpsSpinner, codecSpinner, soundBox)) v.isEnabled = on
+        lockBox.isEnabled = on && !manual
     }
 
     private fun takeStill() {
@@ -731,6 +732,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun showStatus() {
         val s = Status(Native.status())
+        if (s.open && !manual && s.iso > 0) { lastIso = s.iso; lastExposureNs = s.exposureNs }
         if (ticks % 4 == 0) updateFree()
         if (!s.recording && ticks % 8 == 0) checkDrive()
         if (!s.recording) ++ticks   // (recording: counted below)
@@ -742,16 +744,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 s.recordSeconds, s.written, s.dropped, s.bytes / 1e6, s.ringUsed / 1048576.0, s.stagingUsed, s.encodeMs))
         val sb = StringBuilder()
         if (!s.open) {
-            if (rawCameras.isNotEmpty()) sb.append("camera ${rawCameras.getOrNull(cameraIndex)} closed")
+            cameras.getOrNull(cameraIndex)?.let { sb.append("${it.label} closed") }
         } else {
             val shutter = if (s.exposureNs > 0) "1/${(1e9 / s.exposureNs).toInt()}" else "-"
-            sb.append(String.format(Locale.US, "cam %s  RAW %dx%d %d-bit  %.1f/%d fps  ISO %d  %s\n",
-                rawCameras.getOrNull(cameraIndex), s.rawWidth, s.rawHeight, s.bits, s.measuredFps, s.fps, s.iso, shutter))
+            sb.append(String.format(Locale.US, "%s  RAW %dx%d %d-bit  %.1f/%d fps  %s ISO %d %s\n",
+                cameras.getOrNull(cameraIndex)?.label, s.rawWidth, s.rawHeight, s.bits, s.measuredFps, s.fps,
+                if (manual) "manual" else if (lockBox.isChecked) "locked" else "auto", s.iso, shutter))
             recordArea()?.let { a ->
-                val bits = s.bits + if (bin == 2) 2 else 0
-                val mbs = estimateMBs(a[0], a[1], bits)
-                sb.append(String.format(Locale.US, "MLV %dx%d %d-bit%s %s  ≈%.0f MB/s\n", a[0], a[1], bits,
-                    if (bin == 2) " binned" else "", CODECS[codec].label, mbs))
+                val mbs = estimateMBs(a[0], a[1], s.bits)
+                sb.append(String.format(Locale.US, "MLV %dx%d %d-bit %s  ≈%.0f MB/s\n", a[0], a[1], s.bits, CODECS[codec].label, mbs))
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)
                 val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes
@@ -801,65 +802,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 }
 
-// A crop of the recording's frame (after binning): its size from the largest one there is
 // Where recordings go: the phone's shared storage, or a removable drive's root
 // (drive: a USB drive's folder through documents, root then only names the files)
 data class Destination(val label: String, val root: File, val removable: Boolean, val drive: Drive? = null) {
     fun same(o: Destination) = label == o.label && root == o.root && drive?.tree == o.drive?.tree
-}
-
-class Crop(val label: String, val size: (Int, Int) -> Pair<Int, Int>)
-
-private fun aspect(label: String, a: Double) = Crop(label) { w, h ->
-    if (w / a <= h) Pair(w, (w / a).toInt()) else Pair((h * a).toInt(), h)
-}
-
-private fun fixed(label: String, cw: Int, ch: Int) = Crop(label) { w, h -> Pair(minOf(cw, w), minOf(ch, h)) }
-
-val CROPS = listOf(
-    Crop("full") { w, h -> Pair(w, h) },
-    aspect("16:9", 16.0 / 9),
-    aspect("2.39:1", 2.39),
-    fixed("3840×2160", 3840, 2160),
-    fixed("2560×1440", 2560, 1440),
-    fixed("1920×1080", 1920, 1080),
-)
-
-// The frames' codecs (native: RecordOptions.codec), with their bits a pixel at 10 bits, about (null: packed)
-class Codec(val label: String, val bitsPerPixel: Double?)
-val CODECS = listOf(Codec("packed", null), Codec("LJ92", 4.5), Codec("HTJ2K low", 1.0), Codec("HTJ2K med", 1.7),
-    Codec("HTJ2K high", 2.4), Codec("HTJ2K v.high", 3.1))
-
-val ISOS = listOf(25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500,
-    3200, 4000, 5000, 6400, 8000, 10000)
-
-// Shutter choices: (label, ns; 0: half the frame, 180 degrees)
-val SHUTTERS = listOf("180°" to 0L) + listOf(24, 25, 30, 40, 48, 50, 60, 80, 100, 120, 125, 160, 200, 250, 320, 400, 500, 640, 800,
-    1000, 1250, 1600, 2000, 4000, 8000).map { "1/$it" to 1_000_000_000L / it }
-
-data class RawSize(val width: Int, val height: Int, val maxFps: Int) {
-    val label get() = "${width}×$height"
-}
-
-// A camera's RAW16 outputs (largest first) with their fastest frame rate, its fixed AE frame rates
-class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorOrientation: Int, val front: Boolean,
-                  val manual: Boolean = false, val isoMin: Int = 100, val isoMax: Int = 100) {
-    companion object {
-        fun of(cm: CameraManager, id: String): CameraModes {
-            val c = cm.getCameraCharacteristics(id)
-            val map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            val sizes = (map?.getOutputSizes(ImageFormat.RAW_SENSOR) ?: arrayOf()).map {
-                val d = map!!.getOutputMinFrameDuration(ImageFormat.RAW_SENSOR, it)
-                RawSize(it.width, it.height, if (d > 0) (1e9 / d + 0.01).toInt() else 30)
-            }.sortedByDescending { it.width.toLong() * it.height }
-            val fixed = (c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: arrayOf())
-                .filter { it.lower == it.upper }.map { it.upper }.distinct().sorted()
-            val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
-            val isoRange = c.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
-            return CameraModes(sizes, fixed, c.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90,
-                c.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_FRONT,
-                caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR),
-                isoRange?.lower ?: 100, isoRange?.upper ?: 100)
-        }
-    }
 }

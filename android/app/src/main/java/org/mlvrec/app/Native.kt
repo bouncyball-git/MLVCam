@@ -9,7 +9,8 @@ object Native {
         System.loadLibrary("mlvrec_jni")
     }
 
-    @JvmStatic external fun open(id: String, make: String, model: String, fps: Int, rawWidth: Int, rawHeight: Int, preview: Surface?): Boolean
+    // physicalId: one of the camera's lenses (its streams from it alone), "": the camera as listed
+    @JvmStatic external fun open(id: String, physicalId: String, make: String, model: String, fps: Int, rawWidth: Int, rawHeight: Int, preview: Surface?): Boolean
     @JvmStatic external fun close()
     @JvmStatic external fun rawSize(): IntArray
     @JvmStatic external fun startRecording(path: String, cropWidth: Int, cropHeight: Int, bin: Int, codec: Int, nativeMeta: Boolean,

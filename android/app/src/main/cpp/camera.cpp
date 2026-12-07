@@ -162,7 +162,7 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
     if (Entry(c, ACAMERA_LENS_INFO_SHADING_MAP_SIZE, &e) && e.count >= 2) mapW_ = e.data.i32[0], mapH_ = e.data.i32[1];
     p.manufacturer = make_;
     p.model = model_;
-    p.cameraId = id_;
+    p.cameraId = physicalId_.empty() ? id_ : id_ + "/" + physicalId_;
     p.software = "mlvrec 0.1.0";
 
     // the frame rate: the one asked for, if RAW16 at full size is that fast; an AE range ending there
@@ -176,9 +176,11 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
     int want = std::min(fps_, std::max(1, maxFps));
     wantFps_ = want;
     int best[2] = {0, 0};
+    fpsRanges_.clear();
     if (Entry(c, ACAMERA_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES, &e))
         for (uint32_t i = 0; i + 1 < e.count; i += 2) {
             const int lo = e.data.i32[i], hi = e.data.i32[i + 1];
+            fpsRanges_.emplace_back(lo, hi);
             if (hi > want) continue;
             // the highest top; then the highest bottom (a steady rate)
             if (hi > best[1] || (hi == best[1] && lo > best[0])) best[0] = lo, best[1] = hi;
@@ -191,22 +193,24 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
         fpsRange_[0] = fpsRange_[1] = fps_ = want;
     }
     LOGI("camera %s: RAW16 %dx%d, %d bits, CFA %08x (recorded from %d,%d), %d fps (range %d-%d, sensor max %d), map %dx%d",
-         id_.c_str(), rawW_, rawH_, bits_, p.sensorCfa, offX_, offY_, fps_, fpsRange_[0], fpsRange_[1], maxFps, mapW_, mapH_);
+         p.cameraId.c_str(), rawW_, rawH_, bits_, p.sensorCfa, offX_, offY_, fps_, fpsRange_[0], fpsRange_[1], maxFps, mapW_, mapH_);
     return true;
 }
 
-bool Camera::open(const std::string& id, const std::string& make, const std::string& model, int fps, int rawWidth, int rawHeight,
-                  std::string* error) {
+bool Camera::open(const std::string& id, const std::string& physicalId, const std::string& make, const std::string& model, int fps,
+                  int rawWidth, int rawHeight, std::string* error) {
     close();
     wantW_ = rawWidth;
     wantH_ = rawHeight;
     id_ = id;
+    physicalId_ = physicalId;
     make_ = make;
     model_ = model;
     fps_ = fps > 0 ? fps : 30;
     ACameraMetadata* chars = nullptr;
-    if (ACameraManager_getCameraCharacteristics(manager_, id.c_str(), &chars) != ACAMERA_OK) {
-        if (error) *error = "no camera " + id;
+    const std::string& charsId = physicalId.empty() ? id : physicalId;
+    if (ACameraManager_getCameraCharacteristics(manager_, charsId.c_str(), &chars) != ACAMERA_OK) {
+        if (error) *error = "no camera " + charsId;
         return false;
     }
     const bool ok = ReadCharacteristics(chars, error);
@@ -251,10 +255,14 @@ bool Camera::startPreview(ANativeWindow* preview, std::string* error) {
 
     camera_status_t st;
     ACaptureSessionOutputContainer_create(&outputs_);
-    ACaptureSessionOutput_create(rawWindow_, &rawOutput_);
+    // (a physical camera's: both streams from it)
+    auto output = [&](ANativeWindow* w, ACaptureSessionOutput** out) {
+        return physicalId_.empty() ? ACaptureSessionOutput_create(w, out) : ACaptureSessionPhysicalOutput_create(w, physicalId_.c_str(), out);
+    };
+    if ((st = output(rawWindow_, &rawOutput_)) != ACAMERA_OK) return fail("the RAW output", st);
     ACaptureSessionOutputContainer_add(outputs_, rawOutput_);
     if (preview_) {
-        ACaptureSessionOutput_create(preview_, &previewOutput_);
+        if ((st = output(preview_, &previewOutput_)) != ACAMERA_OK) return fail("the preview output", st);
         ACaptureSessionOutputContainer_add(outputs_, previewOutput_);
     }
     if ((st = ACameraDevice_createCaptureRequest(device_, TEMPLATE_RECORD, &request_)) != ACAMERA_OK)
@@ -282,6 +290,10 @@ bool Camera::startPreview(ANativeWindow* preview, std::string* error) {
     captureCallbacks_.context = this;
     captureCallbacks_.onCaptureCompleted = OnResult;
     captureCallbacks_.onCaptureFailed = OnFailed;
+    logicalCallbacks_ = {};
+    logicalCallbacks_.context = this;
+    logicalCallbacks_.onLogicalCameraCaptureCompleted = OnLogicalResult;
+    logicalCallbacks_.onLogicalCameraCaptureFailed = OnLogicalFailed;
     return ApplyExposure(error);
 }
 
@@ -312,14 +324,23 @@ bool Camera::ApplyExposure(std::string* error) {
         ACaptureRequest_setEntry_i32(request_, ACAMERA_SENSOR_SENSITIVITY, 1, &iso);
         ACaptureRequest_setEntry_i64(request_, ACAMERA_SENSOR_EXPOSURE_TIME, 1, &exposure);
         ACaptureRequest_setEntry_i64(request_, ACAMERA_SENSOR_FRAME_DURATION, 1, &frame);
-        // (a HAL may still hold the AE range's rate with AE off: none given)
-        ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 0, nullptr);
+        // An AE range holding the rate, the lowest top, the widest: the HAL picks its sensor mode
+        // by it even with AE off (the Pixel: none given, 30 fps at most), and a fixed one it would
+        // hold the rate to (the Pixel: 25 fps came at 24 in 24-24). None such: none given.
+        int32_t range[2] = {0, 0};
+        for (const auto& r : fpsRanges_)
+            if (r.first <= wantFps_ && wantFps_ <= r.second &&
+                (!range[1] || r.second < range[1] || (r.second == range[1] && r.first < range[0])))
+                range[0] = r.first, range[1] = r.second;
+        ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, range[1] ? 2 : 0, range[1] ? range : nullptr);
     } else {
         ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AE_MODE, 1, &aeOn);
         ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AE_LOCK, 1, &lock);
         ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, fpsRange_);
     }
-    const camera_status_t st = ACameraCaptureSession_setRepeatingRequest(session_, &captureCallbacks_, 1, &request_, nullptr);
+    const camera_status_t st = physicalId_.empty()
+                                   ? ACameraCaptureSession_setRepeatingRequest(session_, &captureCallbacks_, 1, &request_, nullptr)
+                                   : ACameraCaptureSession_logicalCamera_setRepeatingRequest(session_, &logicalCallbacks_, 1, &request_, nullptr);
     if (st != ACAMERA_OK) {
         if (error) *error = "setRepeatingRequest failed (" + std::to_string(int(st)) + ")";
         return false;
@@ -401,9 +422,12 @@ void Camera::OnImage(void* self, AImageReader* reader) {
     }
 }
 
-PhoneFrame Camera::FrameOf(const ACameraMetadata* r) const {
+PhoneFrame Camera::FrameOf(const ACameraMetadata* r, const ACameraMetadata* fallback) const {
     PhoneFrame f;
     ACameraMetadata_const_entry e;
+    auto Entry = [&](const ACameraMetadata* m, uint32_t tag, ACameraMetadata_const_entry* out) {
+        return ::mlvrec::app::Entry(m, tag, out) || ::mlvrec::app::Entry(fallback, tag, out);
+    };
     if (Entry(r, ACAMERA_SENSOR_TIMESTAMP, &e)) f.sensorTimestamp = e.data.i64[0];
     if (Entry(r, ACAMERA_SENSOR_EXPOSURE_TIME, &e)) f.exposureTime = e.data.i64[0];
     if (Entry(r, ACAMERA_SENSOR_FRAME_DURATION, &e)) f.frameDuration = e.data.i64[0];
@@ -465,17 +489,34 @@ PhoneFrame Camera::Stored(const PhoneFrame& in) const {
 
 void Camera::OnResult(void* self, ACameraCaptureSession*, ACaptureRequest*, const ACameraMetadata* result) {
     auto* c = static_cast<Camera*>(self);
-    PhoneFrame f = c->FrameOf(result);
-    if (c->recording_) {
-        std::lock_guard<std::mutex> lk(c->recMutex_);
-        if (c->recorder_) c->recorder_->pushMetadata(c->Stored(f));
+    c->Result(c->FrameOf(result));
+}
+
+void Camera::OnLogicalResult(void* self, ACameraCaptureSession*, ACaptureRequest*, const ACameraMetadata* result, size_t count,
+                             const char** physicalIds, const ACameraMetadata** physicalResults) {
+    auto* c = static_cast<Camera*>(self);
+    const ACameraMetadata* mine = nullptr;
+    for (size_t i = 0; i < count; ++i)
+        if (physicalIds[i] && c->physicalId_ == physicalIds[i]) mine = physicalResults[i];
+    c->Result(mine ? c->FrameOf(mine, result) : c->FrameOf(result));
+}
+
+void Camera::OnLogicalFailed(void*, ACameraCaptureSession*, ACaptureRequest*, ALogicalCameraCaptureFailure* failure) {
+    LOGE("capture failed: frame %lld, reason %d, camera %s", (long long)failure->captureFailure.frameNumber,
+         failure->captureFailure.reason, failure->physicalCameraId ? failure->physicalCameraId : "-");
+}
+
+void Camera::Result(PhoneFrame f) {
+    if (recording_) {
+        std::lock_guard<std::mutex> lk(recMutex_);
+        if (recorder_) recorder_->pushMetadata(Stored(f));
     }
     {
-        std::lock_guard<std::mutex> lk(c->mutex_);
-        c->results_.push_back(std::move(f));
-        while (c->results_.size() > kResultsKept) c->results_.pop_front();
+        std::lock_guard<std::mutex> lk(mutex_);
+        results_.push_back(std::move(f));
+        while (results_.size() > kResultsKept) results_.pop_front();
     }
-    c->stillCv_.notify_all();
+    stillCv_.notify_all();
 }
 
 void Camera::OnFailed(void* self, ACameraCaptureSession*, ACaptureRequest*, ACameraCaptureFailure* failure) {

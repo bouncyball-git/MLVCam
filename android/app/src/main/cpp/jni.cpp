@@ -83,13 +83,13 @@ jboolean Fail(const std::string& e) {
 extern "C" {
 
 // Opens camera `id` and starts its RAW16 stream and preview (on `surface`). False: lastError().
-JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_open(JNIEnv* env, jclass, jstring id, jstring make, jstring model, jint fps,
+JNIEXPORT jboolean JNICALL Java_org_mlvrec_app_Native_open(JNIEnv* env, jclass, jstring id, jstring physicalId, jstring make, jstring model, jint fps,
                                                            jint rawWidth, jint rawHeight, jobject surface) {
     std::lock_guard<std::mutex> lk(gMutex);
     gCamera.reset();
     auto cam = std::make_unique<Camera>();
     std::string err;
-    if (!cam->open(Str(env, id), Str(env, make), Str(env, model), fps, rawWidth, rawHeight, &err)) return Fail(err);
+    if (!cam->open(Str(env, id), Str(env, physicalId), Str(env, make), Str(env, model), fps, rawWidth, rawHeight, &err)) return Fail(err);
     ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
     cam->setDeviceRotation(gRotation);
     cam->setExposure(gExposure, nullptr);   // (kept: applied as the preview starts)

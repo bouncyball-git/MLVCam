@@ -76,11 +76,12 @@ public:
     Camera();
     ~Camera();
 
-    // Opens a camera by ID; `make`, `model`: the phone's (Build.MANUFACTURER, MODEL); its RAW16
-    // output of `rawWidth` x `rawHeight` (0, or not one of its sizes: the largest). False: no RAW16
-    // output, or it can't be opened.
-    bool open(const std::string& id, const std::string& make, const std::string& model, int fps, int rawWidth, int rawHeight,
-              std::string* error);
+    // Opens a camera by ID; `physicalId`: one of a logical camera's own (its ultrawide, telephoto:
+    // the streams from it alone, its characteristics and results), empty: the camera as Android lists
+    // it. `make`, `model`: the phone's (Build.MANUFACTURER, MODEL); its RAW16 output of `rawWidth` x
+    // `rawHeight` (0, or not one of its sizes: the largest). False: no RAW16 output, or it can't be opened.
+    bool open(const std::string& id, const std::string& physicalId, const std::string& make, const std::string& model, int fps,
+              int rawWidth, int rawHeight, std::string* error);
     // The RAW16 stream and the preview (its window: a Surface's, sized by the app), repeating
     bool startPreview(ANativeWindow* preview, std::string* error);
     void close();
@@ -121,6 +122,11 @@ private:
     static void OnImage(void* self, AImageReader* reader);
     static void OnResult(void* self, ACameraCaptureSession*, ACaptureRequest*, const ACameraMetadata* result);
     static void OnFailed(void* self, ACameraCaptureSession*, ACaptureRequest*, ACameraCaptureFailure* failure);
+    // (a physical camera's: its result among the logical camera's)
+    static void OnLogicalResult(void* self, ACameraCaptureSession*, ACaptureRequest*, const ACameraMetadata* result, size_t count,
+                                const char** physicalIds, const ACameraMetadata** physicalResults);
+    static void OnLogicalFailed(void* self, ACameraCaptureSession*, ACaptureRequest*, ALogicalCameraCaptureFailure* failure);
+    void Result(PhoneFrame f);
     static void OnDisconnected(void* self, ACameraDevice*);
     static void OnError(void* self, ACameraDevice*, int error);
     static void OnSessionClosed(void*, ACameraCaptureSession*) {}
@@ -128,7 +134,8 @@ private:
     static void OnSessionActive(void*, ACameraCaptureSession*) {}
 
     bool ReadCharacteristics(const ACameraMetadata* c, std::string* error);
-    PhoneFrame FrameOf(const ACameraMetadata* result) const;  // the sensor's CFA positions
+    // the sensor's CFA positions; what `result` lacks from `fallback` (a physical camera's: the logical's)
+    PhoneFrame FrameOf(const ACameraMetadata* result, const ACameraMetadata* fallback = nullptr) const;
     PhoneFrame Stored(const PhoneFrame& f) const;             // moved to the recorded frame's
     void StillLoop();
     void SetError(const std::string& e);
@@ -149,13 +156,15 @@ private:
     ACameraDevice_StateCallbacks deviceCallbacks_{};
     ACameraCaptureSession_stateCallbacks sessionCallbacks_{};
     ACameraCaptureSession_captureCallbacks captureCallbacks_{};
+    ACameraCaptureSession_logicalCamera_captureCallbacks logicalCallbacks_{};
     AImageReader_ImageListener imageListener_{};
 
     // the camera (from its characteristics)
-    std::string id_, make_, model_;
+    std::string id_, physicalId_, make_, model_;
     PhoneCamera camera_;
     int rawW_ = 0, rawH_ = 0, bits_ = 10, fps_ = 30;
     int32_t fpsRange_[2] = {30, 30};
+    std::vector<std::pair<int32_t, int32_t>> fpsRanges_;   // the AE ranges there are
     int wantFps_ = 30;           // the rate asked for (within the output's fastest): manual exposure's
     Exposure exposure_;
     bool ApplyExposure(std::string* error);   // to request_, the repeating request again

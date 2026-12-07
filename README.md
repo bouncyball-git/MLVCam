@@ -112,20 +112,37 @@ knows, so writing it there takes "All files access", which the app asks for the 
 
 ### Modes
 
-The app records any RAW16 output the camera has (the Pixel's main camera: 4080 x 3072 up to 30
-fps; 4080 x 2288, 2032 x 1536 and 2016 x 1136 up to 60), at the frame rates of its fixed AE ranges
-(manual exposure: any of 24, 25, 30, 48, 50, 60 up to the output's fastest), cropped (full, 16:9,
-2.39:1, UHD, 1440p, 1080p; a centred window drawn over the preview) and optionally binned 2x2 by
-mlvrec (the four same-colour values summed: two bits more, nothing rounded off; black, white and
-the noise profile scaled to match). The status shows each mode's MB/s, about, before recording.
-On the Pixel, all of these held with no drops over 6 s: 4080 x 2286 at 60 fps (~265 MB/s, the
-flash's fast part), 2032 x 1534 (the sensor's own binning) at 60 fps (~85 MB/s), 4080 x 3070
-binned to 2040 x 1146 12-bit at 30 fps (~42 MB/s), 2.39:1 from 4080 x 2288 at 30 fps (~100 MB/s).
+**Camera**: every lens with RAW output, as zoom and 35 mm equivalent (the Pixel: 0.5x 12mm, 1x
+24mm, 4.5x 110mm, front 20mm). Android lists a phone's back cameras as one logical camera; its
+lenses (ultrawide, telephoto) are recorded from as physical cameras (both streams from that
+lens, its own characteristics and each frame's own metadata: the files say camera "0/3").
 
-Exposure is auto, locked (AE, AWB and focus held as they are) or manual (ISO in third stops,
-shutter 180 degrees or 1/24 to 1/8000, focus held, the frame duration set: 25 fps is exact on
-the Pixel). In low light the Pixel's AE lengthens frames past its fixed range (30 fps comes at
-29.73); the file then says the rate the frames come at, as of the start.
+**Format**: the frame recorded, from the lens's RAW16 outputs: each whole (4080 x 3072 4:3),
+at 16:9 and 2.39:1, the sensor's own binned outputs (2032 x 1536 and its crops: 60 fps, less
+rolling shutter), and centred windows pixel for pixel (3840 x 2160, 2560 x 1440, 1920 x 1080
+"crop": a narrower view). The same frame from two outputs (16:9 from 4:3, a 16:9 output) is
+listed once, from the faster one. A window is drawn over the preview; the status shows the
+recording's MB/s and the minutes the destination holds.
+
+**fps**: the format's rates (auto exposure: its fixed AE ranges; manual: 24, 25, 30, 48, 50, 60
+up to the format's fastest, all exact on the Pixel).
+
+**ISO, shutter**: auto, or either set: the exposure manual, the other taken on from auto's (no
+jump); either back to auto: both. Shutter 180 degrees or 1/24 to 1/8000; focus held in manual.
+"AE lock" holds auto exposure, white balance and focus. In low light the Pixel's AE lengthens
+frames past its fixed range (30 fps comes at 29.73); the file then says the rate the frames come
+at, as of the start.
+
+**Codec**: uncompressed (bit-packed: the values at their bit depth, no CPU), LJ92 (lossless, 4 to
+5 bits a pixel on the Pixel) or HTJ2K (lossy, four qualities). (mlvrec's own 2x2 binning, sums
+of four: two bits more, is still in the recorder and its tests, no longer in the app: the
+sensor's binned outputs do it faster.)
+
+On the Pixel, all of these held with no drops over 6 s: 4080 x 2286 at 60 fps (~265 MB/s, the
+flash's fast part), 2032 x 1534 (the sensor's binning) at 60 fps (~85 MB/s), 2.39:1 from 4080 x
+2288 at 30 fps (~100 MB/s). The ultrawide recorded 4032 x 3024 at 30 fps (118 frames, none
+dropped) and a DNG; it and the telephoto run at their formats' rates (the ultrawide's 4032 x 2272
+at 60 fps).
 
 ### Sound
 

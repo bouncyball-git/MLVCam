@@ -21,37 +21,35 @@
         android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom"
         android:orientation="vertical" android:background="#80000000" android:padding="10dp">
 
+        <!-- the camera and the recorded frame -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
             android:gravity="center_vertical">
-            <Spinner android:id="@+id/size" android:layout_width="0dp" android:layout_weight="1.4" android:layout_height="wrap_content"
+            <Spinner android:id="@+id/camera" android:layout_width="0dp" android:layout_weight="1.25" android:layout_height="wrap_content"
                 android:backgroundTint="#FFFFFF" />
-            <Spinner android:id="@+id/crop" android:layout_width="0dp" android:layout_weight="1.1" android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF" />
-            <Spinner android:id="@+id/fps" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            <Spinner android:id="@+id/format" android:layout_width="0dp" android:layout_weight="1.75" android:layout_height="wrap_content"
                 android:backgroundTint="#FFFFFF" />
         </LinearLayout>
 
+        <!-- frame rate and exposure (ISO or shutter set: manual) -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
             android:gravity="center_vertical">
-            <Spinner android:id="@+id/exposure" android:layout_width="0dp" android:layout_weight="1.2" android:layout_height="wrap_content"
+            <Spinner android:id="@+id/fps" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
                 android:backgroundTint="#FFFFFF" />
-            <Spinner android:id="@+id/iso" android:layout_width="0dp" android:layout_weight="1.2" android:layout_height="wrap_content"
+            <Spinner android:id="@+id/iso" android:layout_width="0dp" android:layout_weight="1.3" android:layout_height="wrap_content"
                 android:backgroundTint="#FFFFFF" />
             <Spinner android:id="@+id/shutter" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
                 android:backgroundTint="#FFFFFF" />
         </LinearLayout>
 
+        <!-- the codec; AE/AF lock; stills' compression -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
             android:gravity="center_vertical">
-            <CheckBox android:id="@+id/bin" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="bin 2×2" android:textColor="#FFFFFF" />
             <Spinner android:id="@+id/codec" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
                 android:backgroundTint="#FFFFFF" />
+            <CheckBox android:id="@+id/lock" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="AE lock" android:textColor="#FFFFFF" />
             <CheckBox android:id="@+id/stillLossless" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="DNG LJ" android:textColor="#FFFFFF" android:checked="true" />
-            <Button android:id="@+id/switchCamera" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:text="cam" />
+                android:layout_marginStart="6dp" android:text="DNG LJ" android:textColor="#FFFFFF" android:checked="true" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
