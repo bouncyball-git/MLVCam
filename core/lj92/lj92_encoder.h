@@ -36,7 +36,14 @@ public:
         // One pass: the Huffman table from the previous frame's statistics (every size category
         // kept), instead of a first pass over this frame. The first frame is two-pass.
         bool reuseTable = false;
+        // The entropy coder: Auto, the chunked one in NEON on arm64, else the scalar one; or one of
+        // them: Chunked (NEON where built), ChunkedPlain (its plain C++ form, for tests). All write
+        // the same streams.
+        enum class Coder { Auto, Scalar, Chunked, ChunkedPlain };
+        Coder coder = Coder::Auto;
     };
+    // Auto's coder here: NEON (arm64) or not
+    static bool neon();
 
     Encoder() : Encoder(Options{}) {}
     explicit Encoder(const Options& options);
@@ -66,6 +73,9 @@ private:
 
     Options options_;
     std::vector<int16_t> diffs_;
+    std::vector<uint64_t> chunkBits_;   // the chunked coder's: four samples' bits merged
+    std::vector<uint32_t> chunkLens_;   // and their length (over 64: not merged)
+    std::vector<uint8_t> rowBytes_;     // a row's bytes before stuffing
     std::vector<uint64_t> lookup_;  // per difference: (code, value bits) << 16 | category << 8 | count
     uint32_t hist_[17] = {};
     bool haveHist_ = false;

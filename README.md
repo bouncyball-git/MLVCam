@@ -74,11 +74,13 @@ dump (`--raw`). 12.5 MP (4080 x 3072) 10-bit photo-like frames, Canon's layout, 
 
 | | one thread | four threads | |
 |---|---|---|---|
-| Pixel 9 Pro XL (Tensor G4) | 20.8 ms (600 MP/s) | 126 fps | liblj92's encoder 51 ms; packing 3.2 ms |
+| Pixel 9 Pro XL (Tensor G4) | 14.7 ms (855 MP/s) | 170 fps | liblj92's encoder 54 ms; packing 5.2 ms |
 | i7-1165G7 laptop | 27 ms (450 MP/s) | 146 fps | liblj92's encoder 56 ms; packing 6 ms |
 
 Canon's layout is the smaller of the two (5.94 against 6.03 bits a pixel), one pass costs nothing
-in size; it is the recorder's.
+in size; it is the recorder's. On arm64 the entropy coder is NEON (eight samples at once; the
+Pixel's figures above; the scalar coder did 20.8 ms and 126 fps there), elsewhere scalar; both
+write the same bytes (`Encoder::Options::coder` picks one, for tests).
 
 Where a frame's time goes, stage by stage, on each kind of core, in the app while recording (the
 recorder times its stages: the `stages:` line in `adb logcat -s MLVCam`), inside each stage

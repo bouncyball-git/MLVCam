@@ -134,6 +134,67 @@ int main() {
         }
     }
 
+    // The coders write the same streams: scalar, chunked (NEON on arm64), chunked in plain C++;
+    // every depth, both layouts, one and two passes, rows not a multiple of 8, the extremes (fours
+    // over 64 bits, category 16), crops, photo-like frames
+    {
+        using Coder = mlvcam::lj92::Encoder::Options::Coder;
+        std::printf("coders compared: scalar, chunked (%s), chunked plain\n", mlvcam::lj92::Encoder::neon() ? "NEON" : "plain");
+        int compared = 0;
+        for (mlvcam::lj92::Layout layout : layouts)
+            for (bool reuse : {false, true}) {
+                auto make = [&](Coder c) { return mlvcam::lj92::Encoder(mlvcam::lj92::Encoder::Options{layout, reuse, c}); };
+                mlvcam::lj92::Encoder es = make(Coder::Scalar), ec = make(Coder::Chunked), ep = make(Coder::ChunkedPlain);
+                auto same = [&](const mlvcam::lj92::Image& im, const std::string& what) {
+                    const size_t cap = mlvcam::lj92::Encoder::worstCase(size_t(im.width) * im.height);
+                    std::vector<uint8_t> a(cap), b(cap), c(cap);
+                    const size_t na = es.encode(im, a.data(), cap), nb = ec.encode(im, b.data(), cap), nc = ep.encode(im, c.data(), cap);
+                    const bool ok = na > 0 && na == nb && na == nc && std::memcmp(a.data(), b.data(), na) == 0 &&
+                                    std::memcmp(a.data(), c.data(), na) == 0;
+                    if (!ok) std::fprintf(stderr, "coders differ: %s %s: %zu %zu %zu bytes\n", Name(layout), what.c_str(), na, nb, nc);
+                    CHECK(ok);
+                    ++compared;
+                };
+                for (int bits : {2, 8, 10, 12, 14, 15, 16})
+                    for (int w : {2, 6, 8, 66, 130}) {
+                        std::vector<uint16_t> v(size_t(w) * 12);
+                        for (int f = 0; f < 3; ++f) {   // (the tables of one frame used by the next: one pass)
+                            for (auto& x : v) x = uint16_t(rng() & ((1u << bits) - 1));
+                            same({v.data(), w, 12, size_t(w), bits}, "noise " + std::to_string(bits) + " w" + std::to_string(w));
+                        }
+                    }
+                {
+                    std::vector<uint16_t> v(64 * 16);
+                    for (size_t i = 0; i < v.size(); ++i) v[i] = (i / 3) & 1 ? 65535 : 0;
+                    v[5] = 32768;
+                    v[77] = 32767;
+                    same({v.data(), 64, 16, 64, 16}, "extremes");
+                    for (size_t i = 0; i < v.size(); ++i) v[i] = uint16_t(i % 7 == 0 ? 16383 : (i * 2654435761u) >> 18 & 0x3FFF);
+                    same({v.data(), 64, 16, 64, 14}, "spikes 14");
+                    std::fill(v.begin(), v.end(), 512);
+                    same({v.data(), 64, 16, 64, 10}, "flat");
+                }
+                {
+                    const int bw = 100, bh = 50;
+                    std::vector<uint16_t> big(size_t(bw) * bh);
+                    for (auto& x : big) x = uint16_t(rng() & 1023);
+                    same({big.data() + bw + 1, 96, 46, size_t(bw), 10}, "crop");
+                }
+                for (int bits : {10, 12, 14}) {
+                    BayerSynth p;
+                    p.width = 648;   // (not a multiple of 16: a tail)
+                    p.height = 96;
+                    p.bits = bits;
+                    p.black = 64 << (bits - 10);
+                    for (int f = 0; f < 3; ++f) {
+                        auto v = makeBayer(p, f);
+                        same({v.data(), p.width, p.height, size_t(p.width), bits}, "photo " + std::to_string(bits));
+                    }
+                }
+            }
+        std::printf("coders compared: %d frames, the same\n", compared);
+    }
+
     // A buffer too small: 0, and nothing past it
     {
         mlvcam::lj92::Encoder enc;

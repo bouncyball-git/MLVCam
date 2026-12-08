@@ -4,6 +4,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #include <ctime>
 #include <random>
 
@@ -335,6 +339,26 @@ inline void Put16(uint8_t* o, uint32_t w) {
 size_t PackGroups(const uint16_t* v, size_t count, int bpp, uint8_t* o) {
     size_t i = 0;
     if (bpp == 10) {
+#if defined(__aarch64__)
+        // NEON, two groups at a time, a group a register: pairs (a << 10 | b) in 32-bit lanes,
+        // fours in 64-bit ones (40 bits: whole bytes), the 20 bytes put in the words' order by
+        // table lookups (16, then 4)
+        static const uint8_t order[32] = {3, 4, 1, 2, 12, 0, 10, 11, 8, 9, 19, 20, 17, 18, 28, 16,
+                                          26, 27, 24, 25, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255};
+        const uint8x16_t first = vld1q_u8(order);
+        const uint8x8_t last = vld1_u8(order + 16);
+        const uint16x8_t mask = vdupq_n_u16(0x3FF);
+        auto group = [&](const uint16_t* g) {
+            const uint32x4_t x = vreinterpretq_u32_u16(vandq_u16(vld1q_u16(g), mask));
+            const uint64x2_t y = vreinterpretq_u64_u32(vsraq_n_u32(vshrq_n_u32(vshlq_n_u32(x, 16), 6), x, 16));
+            return vreinterpretq_u8_u64(vsraq_n_u64(vshrq_n_u64(vshlq_n_u64(y, 32), 12), y, 32));
+        };
+        for (; i + 16 <= count; i += 16, o += 20) {
+            const uint8x16x2_t two = {{group(v + i), group(v + i + 8)}};
+            vst1q_u8(o, vqtbl2q_u8(two, first));
+            vst1_lane_u32(reinterpret_cast<uint32_t*>(o + 16), vreinterpret_u32_u8(vqtbl2_u8(two, last)), 0);
+        }
+#endif
         for (; i + 8 <= count; i += 8, o += 10) {
             const uint32_t a = v[i] & 0x3FF, b = v[i + 1] & 0x3FF, c = v[i + 2] & 0x3FF, d = v[i + 3] & 0x3FF;
             const uint32_t e = v[i + 4] & 0x3FF, f = v[i + 5] & 0x3FF, g = v[i + 6] & 0x3FF, h = v[i + 7] & 0x3FF;

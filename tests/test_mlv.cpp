@@ -38,6 +38,29 @@ static void TestPacking() {
             CHECK(v == back);
         }
     }
+    // The same bytes as a plain bit-by-bit packer (16-bit little-endian words, filled from the top),
+    // values with bits above the depth (cut off), every count around the groups (the NEON one at
+    // 10 bits on arm64), nothing written past the end
+    for (int bpp : {10, 12, 14}) {
+        for (size_t n = 1; n <= 80; n += (n < 40 ? 1 : 7)) {
+            std::vector<uint16_t> v(n);
+            for (auto& x : v) x = uint16_t(rng());
+            const size_t bytes = packedBytes(n, bpp);
+            std::vector<uint8_t> ref(bytes, 0), got(bytes + 32, 0xA5);
+            for (size_t i = 0; i < n; ++i)
+                for (int b = bpp - 1; b >= 0; --b)
+                    if (v[i] >> b & 1) {
+                        const size_t bit = i * size_t(bpp) + size_t(bpp - 1 - b);   // from the stream's start
+                        const size_t word = bit / 16, inWord = 15 - bit % 16;
+                        ref[2 * word + inWord / 8] |= uint8_t(1u << (inWord % 8));
+                    }
+            packBits(v.data(), n, bpp, got.data());
+            bool same = std::memcmp(ref.data(), got.data(), bytes) == 0, clean = true;
+            for (size_t k = bytes; k < got.size(); ++k) clean &= got[k] == 0xA5;
+            if (!same || !clean) std::fprintf(stderr, "packing %d bits, %zu values: %s\n", bpp, n, same ? "past the end" : "differs");
+            CHECK(same && clean);
+        }
+    }
     // ML's 14-bit layout (raw_pixblock_14, as MLVRaw Lab's unpacker reads it): the first word holds
     // the first value's top 14 bits, then the second value's top 2
     const uint16_t v[8] = {0x3FFF, 0x0000, 0x1234, 0x2BCD, 0x0001, 0x3000, 0x0F0F, 0x2222};

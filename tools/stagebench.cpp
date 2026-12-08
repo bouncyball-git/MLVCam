@@ -205,6 +205,8 @@ int main(int argc, char** argv) {
         int pw = 0, ph = 0;
         play::pictureSize(look, w, h, &pw, &ph);
         mlvcam::lj92::Encoder enc(mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true});
+        mlvcam::lj92::Encoder encScalar(
+            mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true, mlvcam::lj92::Encoder::Options::Coder::Scalar});
         htj2k::Encoder henc;
         const double fb = n * 2 / 1e6;   // a frame's values, MB
         std::vector<Stage> list = {
@@ -212,7 +214,8 @@ int main(int argc, char** argv) {
             {"rec: staging copy", 2 * fb, [&] { copyClipped(camera.data(), stride, w, h, top, out.data()); }},
             {"rec: bin 2x2", fb * 1.25, [&] { binBayer2x2(camera.data(), stride, w / 2, h / 2, top, small.data()); }},
             {"rec: pack bits", fb * (1 + bits / 16.0), [&] { packBits(frame.data(), n, bits, bytes.data()); }},
-            {"rec: LJ92", fb, [&] { enc.encode(im, bytes.data(), bytes.size()); }},
+            {"rec: LJ92 (the app's coder)", fb, [&] { enc.encode(im, bytes.data(), bytes.size()); }},
+            {"rec: LJ92 scalar coder", fb, [&] { encScalar.encode(im, bytes.data(), bytes.size()); }},
             {"rec: HTJ2K curve", fb * 3, [&] {   // (as htj2k.cpp gives OpenJPH its lines)
                  for (int c = 0; c < 4; ++c)
                      for (int y = 0; y < h / 2; ++y) {
@@ -281,20 +284,25 @@ int main(int argc, char** argv) {
             all.insert(all.end(), k.second.begin(), k.second.end());
         }
         if (kinds.size() > 1) groups.push_back({"all " + std::to_string(all.size()), all});
-        auto ljWork = [&] {
-            return std::function<void()>([&, e = std::make_shared<mlvcam::lj92::Encoder>(mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true}),
-                                          o = std::make_shared<std::vector<uint8_t>>(mlvcam::lj92::Encoder::worstCase(n))] {
-                e->encode(im, o->data(), o->size());
-            });
+        using Coder = mlvcam::lj92::Encoder::Options::Coder;
+        auto ljWorkWith = [&](Coder c) {
+            return [&, c] {
+                return std::function<void()>([&, e = std::make_shared<mlvcam::lj92::Encoder>(mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true, c}),
+                                              o = std::make_shared<std::vector<uint8_t>>(mlvcam::lj92::Encoder::worstCase(n))] {
+                    e->encode(im, o->data(), o->size());
+                });
+            };
         };
+        const auto ljWork = ljWorkWith(Coder::Auto), ljScalar = ljWorkWith(Coder::Scalar);
         auto hjWork = [&] {
             return std::function<void()>([&, e = std::make_shared<htj2k::Encoder>(), o = std::make_shared<std::vector<uint8_t>>(n * 4)] {
                 e->encode(frame.data(), size_t(w), w, h, curve, htj2k::step(htj2k::Quality::Medium), o->data(), o->size());
             });
         };
-        std::printf("%-26s %10s %14s\n", "frames a second", "LJ92", "HTJ2K medium");
+        std::printf("%-26s %10s %10s %14s\n", "frames a second", "LJ92", "(scalar)", "HTJ2K medium");
         auto row = [&](const std::string& name, int t, const std::vector<int>& c) {
             std::printf("%-26s %10.1f", name.c_str(), Throughput(t, c, seconds * 2, ljWork));
+            std::printf(" %10.1f", Throughput(t, c, seconds * 2, ljScalar));
             if (htj2k::available()) std::printf(" %14.1f", Throughput(t, c, seconds * 2, hjWork));
             std::printf("\n");
             std::fflush(stdout);

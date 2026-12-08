@@ -20,7 +20,7 @@ GHz).
 | **rec**: staging copy (clipped) | 9.5 (1.4) | 3.1 (1.3) | 4.9 (1.2) |
 | rec: 2x2 binning | 10.4 (1.4) | 4.2 (1.3) | 4.7 (1.2) |
 | rec: bit packing, 10 bits | 21.2 (1.4) | 10.3 (1.3) | 7.7 (1.2) |
-| rec: LJ92 (the app's: two components, one pass) | 143.6 (1.5) | 29.6 (2.6) | 20.9 (3.0) |
+| rec: LJ92 (the app's: two components, one pass; the scalar coder) | 143.6 (1.5) | 29.6 (2.6) | 20.9 (3.0) |
 | rec: HTJ2K, our curve into OpenJPH's lines | 81.1 (1.7) | 12.3 (2.4) | 8.7 (2.9) |
 | rec: HTJ2K medium, whole | 654 (1.7) | 191 (2.6) | 142 (2.9) |
 | rec: the encoded frame into the write ring | 1.1 | 0.7 | 0.7 |
@@ -69,12 +69,63 @@ At 60 fps the four fast cores keep up with ~105 frames a second of these frames 
 pixel). A lit scene's frames have more bits and take longer: not measured yet (a lit recording),
 nor what minutes of 60 fps do to the clocks (heat).
 
+## LJ92's coder in NEON
+
+Since these figures, LJ92's entropy coder has a NEON form, the app's on arm64
+(`core/lj92/lj92_encoder.cpp`):
+- **Building the samples:** eight samples at a time, each in its 16-bit lane: the category from
+  the leading zeros, then a table lookup (`tbl`) for the code already shifted past the value bits
+  and another for the length.
+- **Merging:** pairs merged in 32-bit lanes, then fours in 64-bit lanes.
+- **Writing:** a branch-free writer puts the fours (two at once when they fit 56 bits) in a row
+  buffer, and the row is copied out with a 0x00 after each 0xFF.
+- **Long samples:** a sample over 16 bits is rare (0.1% at 10 bits, 0.4% at 12 and 14). The
+  length table marks it, so its four is put sample by sample, with no branch in the vector loop.
+
+Its streams are byte for byte the scalar coder's (`test_lj92` compares them on every depth,
+both layouts, on the phone and the desktop). Same frames, same moment (2026-12-08, cool: thermal
+status 0, on USB):
+
+| ms a frame (GHz) | little (cpu 0) | middle (cpu 4) | big (cpu 7) |
+|---|---|---|---|
+| 10 bits (5.9 bits/px): NEON | 110 (1.7) | 21.4 (2.6) | 13.6 (3.0) |
+| 10 bits: scalar | 150 (1.7) | 31.0 (2.6) | 20.7 (3.0) |
+| 12 bits (8.0 bits/px): NEON / scalar | 119 / 206 | 24.3 / 44.3 | 15.1 / 32.5 |
+| 14 bits (10.1 bits/px): NEON / scalar | 122 / 209 | 24.7 / 41.0 | 16.0 / 29.1 |
+
+| frames a second, 10 bits | NEON | scalar |
+|---|---|---|
+| 4 little | 38 | 28 |
+| 3 middle | 155 | 99 |
+| 1 big | 69 | 44 |
+| all 8 | 248 | 149 |
+| 6 threads, unpinned (as the recorder) | 227 | 138 |
+
+The scalar coder goes to pairs at 12 and 14 bits; NEON keeps fours, so it gains more there (about
+twice as fast). A sample a lane is what NEON pays for: building them is ~45% of the time now
+(about 26 instructions for 8 samples), the writer ~15%, the predictors ~12%.
+
+In the app (the same dark scene as above, the NEON coder):
+
+| | 4080 x 3070, 30 fps, 10 s | 4080 x 2286, 60 fps, 10 s |
+|---|---|---|
+| frames, dropped | 292, 0 | 592, 0 |
+| encoding a frame | 35.9 ms (49.4 before) | 27.8 ms (37.5 before) |
+| frames encoded on cpu 4 / 5 / 6 / 7 | 71 / 67 / 68 / 86 | 149 / 157 / 143 / 137 |
+| on the little cores | none | 6 |
+| a write | 7.3 ms, 876 MB/s | 20.3 ms, 336 MB/s |
+
+At 60 fps the phone's storage wrote at 336 MB/s that time (767 the day before), just above the
+recording's 315 MB/s: the buffer reached 140 MB and the stop took 7.9 s to write it out. The
+storage, not the encoders, is then the limit.
+
 ## Where the time goes inside (simpleperf)
 
 `simpleperf record -e cpu-clock:u ./stagebench --cpus 4 --only "<stage>"` on the phone:
 
-- **LJ92 encoding**: 79% the entropy coder (the categories, the codes, the bit writer: one loop
-  in `Encoder::encode`), 5% the predictors (`Diffs`, already NEON).
+- **LJ92 encoding** (the scalar coder): 79% the entropy coder (the categories, the codes, the bit
+  writer: one loop in `Encoder::encode`), 5% the predictors (`Diffs`, already NEON). The NEON
+  coder: above.
 - **HTJ2K encoding**: 66% OpenJPH's block coder (`ojph_encode_codeblock32`), ~10% its wavelet
   transform (`gen_irv_*`, mostly vectorized by the compiler), 6% our curve into its lines.
 - **LJ92 decoding**: 86% liblj92's Huffman decoder (`parseFast`).
@@ -90,8 +141,8 @@ nor what minutes of 60 fps do to the clocks (heat).
 |---|---|
 | staging copy, 2x2 binning (`rec/bayer.cpp`) | yes (8 lanes) |
 | LJ92's predictors | yes (8 lanes) |
-| LJ92's histogram, codes, bit writer | no (serial) |
-| bit packing: 10 bits / 12 / 14 | no (not worth it, it judges) / yes / no |
+| LJ92's histogram, codes, bit writer | no (serial); the coder now NEON by hand |
+| bit packing: 10 bits / 12 / 14 | no (not worth it, it judges; now NEON by hand) / yes / no |
 | unpacking | no |
 | HTJ2K: our curve into OpenJPH's lines | no (a table per value) |
 | OpenJPH's wavelet transform | mostly yes |
@@ -103,10 +154,13 @@ nor what minutes of 60 fps do to the clocks (heat).
 
 Recording:
 
-1. **LJ92's entropy coder** (79% of LJ92): the categories and codes of 8 differences at once
-   (`clz`, table lookups with `tbl`), then put in order. The one that matters for 60 fps in lit
-   scenes and over long recordings (heat). Bit-identical streams.
-2. **Bit packing** at 10 bits (not vectorized: 8-10 ms a frame): only for uncompressed recordings.
+1. **LJ92's entropy coder** (79% of LJ92): done, above: 1.5 times as fast at 10 bits, twice at
+   12 and 14, the same streams.
+2. **Bit packing** at 10 bits (only for uncompressed recordings): done, NEON by hand (two groups
+   of 8 values a step: pairs and fours merged in lanes, the 20 bytes in order by `tbl`). Against
+   the scalar loop, back to back: 3.5-3.7 ms against 5.6 (middle), 3.0 against 3.25 (big: memory
+   bound, ~13 GB/s), 17-18 against 18.8 (little). The same bytes (`test_mlv` against a bit-by-bit
+   packer).
 3. Not the staging copy: NEON already, ~3-5 ms, bound by memory.
 4. **HTJ2K**: OpenJPH's block coder is two thirds of it; a NEON version from its AVX2 one (todo
    6). Our curve part is 6%.
