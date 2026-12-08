@@ -85,11 +85,19 @@ private fun TextView.pillText() {
 // A choice: "LABEL [value]" on a pill; a tap opens its choices in the layer
 class Pill(context: Context, private val label: String) : TextView(context) {
     var items: List<String> = emptyList()
-        set(v) { field = v; refresh() }
+        set(v) {
+            field = v
+            widest = (v.ifEmpty { listOf("–") }).maxOf { paint.measureText("$label [$it]") }.let { kotlin.math.ceil(it).toInt() } +
+                paddingLeft + paddingRight
+            refresh()
+        }
     var selection = -1
         private set
     var onSelect: ((Int) -> Unit)? = null
     var opener: ((Pill) -> Unit)? = null
+    // its width with its longest choice (what the layer keeps room for, as it changes)
+    var widest = 0
+        private set
 
     init {
         pillText()
@@ -690,8 +698,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             below += gap + details.measuredHeight
         }
         val rects = mutableListOf<RectF>()
+        // (each at its widest, from the side it's aligned to: the scale's span the same whatever
+        // they show; the status apart: its line comes and goes)
         fun keep(views: List<View>) = views.filter { it.visibility != GONE }.forEach {
-            rects.add(RectF(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()))
+            val wide = max(it.width, (it as? Pill)?.widest ?: 0).toFloat()
+            val l0 = if (it.left + it.width / 2 > w / 2) it.right - wide else it.left.toFloat()
+            rects.add(RectF(l0, it.top.toFloat(), l0 + wide, it.bottom.toFloat()))
         }
         // the dial: a half disk, its centre (ox, oy) on the screen's edge; its span: as free
         val ox: Int
@@ -728,7 +740,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             fun stack(views: List<View>, alignRight: Boolean) {
                 var y = bottom
                 for (v in views.filter { it.visibility != GONE }.reversed()) {
-                    val inner = if (alignRight) right - v.measuredWidth else left + v.measuredWidth
+                    val wide = max(v.measuredWidth, (v as? Pill)?.widest ?: 0)   // (its place the same whatever it shows)
+                    val inner = if (alignRight) right - wide else left + wide
                     val dx = kotlin.math.abs(inner - ox).toFloat()
                     val clear = rad + gap
                     // (its lower corner, nearest the centre, out of the disk)
@@ -744,7 +757,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             place(still, ox + (rad * 0.42f).toInt() - still.measuredWidth / 2, oy - (rad * 0.42f).toInt() - still.measuredHeight / 2)
             fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), ox + rad + dpi(3f), oy)
         }
-        keep(listOf(status, details, lenses, meter) + leftStack + topStack + bottomStack)
+        keep(listOf(lenses, meter) + leftStack + topStack + bottomStack)
         // the scale's span: from the middle of the arc each way as far as no pill covers its ticks
         // and labels (at most 80 degrees)
         val pad = dp(3f)
