@@ -56,6 +56,16 @@ screen, the camera's automatic exposure).
 ## Building and testing
 
 ```sh
+./build.sh                  # the desktop tools and tests (build/) and the app's debug APK
+./build.sh --pkg --test     # ... the release APK as build/MLVCam-<version>.apk, and the tests
+./build.sh --help           # also --install (adb), --no-tools, --no-app
+```
+
+On Windows `.\build.ps1` builds the app (`--pkg`: the release APK, `--install`); the desktop tools
+need a POSIX system (WSL). The version is set once, `mlvcamVersion` in
+`android/app/build.gradle.kts`: the app's and the software named in its files. By hand:
+
+```sh
 cmake -S . -B build -G Ninja
 cmake --build build
 ctest --test-dir build --output-on-failure
