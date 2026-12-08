@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mlv/mlv_reader.h"
 
-#include "htj2k/htj2k.h"
 #include "lj92.h"
 #include "lj92/lj92_decoder.h"
 #include "mlv/mlv_file.h"
@@ -19,7 +18,7 @@ namespace {
 // The blocks MLV-App's parser knows (src/mlv/video_mlv.c); anything else sends it searching
 const char* const kMlvAppKnown[] = {"MLVI", "VIDF", "AUDF", "RAWI", "RAWC", "WAVI", "EXPO", "LENS", "ELNS", "RTCI",
                                     "IDNT", "INFO", "DISO", "MARK", "STYL", "ELVL", "WBAL", "DEBG", "VERS", "DARK",
-                                    "NULL", "BKUP", "CURV" /* (its HTJ2K MLVs': linearise_lut) */};
+                                    "NULL", "BKUP", "CURV" /* (linearise_lut: lossy LJ92's, MLV-App's HTJ2K's) */};
 
 bool Known(const char* t) {
     for (const char* k : kMlvAppKnown) {
@@ -81,11 +80,11 @@ bool Reader::open(const std::string& mlvPath, std::string* error, bool mlvAppStr
             return false;
         }
     }
-    const bool lj92 = mlvi_.videoClass & (MLV_VIDEO_CLASS_FLAG_LJ92 | MLV_VIDEO_CLASS_FLAG_JPEG2000);
-    if ((mlvi_.videoClass & MLV_VIDEO_CLASS_FLAG_JPEG2000) && curveEntries_ < 4096) {
-        if (error) *error = "HTJ2K frames without a CURV block of 4096 codes";
+    if (mlvi_.videoClass & MLV_VIDEO_CLASS_FLAG_JPEG2000) {
+        if (error) *error = "HTJ2K frames (MLV-App's): not read by MLVCam";
         return false;
     }
+    const bool lj92 = mlvi_.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92;
     const size_t pixels = size_t(rawi_.xRes) * rawi_.yRes;
     const size_t need = packedBytes(pixels, rawi_.raw_info.bits_per_pixel);
     // MLV-App reads an LJ92 frame into width x height x bits_per_pixel / 8 + 4 bytes
@@ -244,8 +243,7 @@ bool Reader::readData(const Data& d, std::vector<uint8_t>& out, std::string* err
 
 bool Reader::readFrame(size_t index, std::vector<uint16_t>& out, std::string* error) const {
     const bool lj92 = mlvi_.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92;
-    const bool jp2k = mlvi_.videoClass & MLV_VIDEO_CLASS_FLAG_JPEG2000;
-    if (mlvi_.videoClass & ~(MLV_VIDEO_CLASS_RAW | MLV_VIDEO_CLASS_FLAG_LJ92 | MLV_VIDEO_CLASS_FLAG_JPEG2000)) {
+    if (mlvi_.videoClass & ~(MLV_VIDEO_CLASS_RAW | MLV_VIDEO_CLASS_FLAG_LJ92)) {
         if (error) *error = "frames compressed in a way not read here";
         return false;
     }
@@ -253,13 +251,7 @@ bool Reader::readFrame(size_t index, std::vector<uint16_t>& out, std::string* er
     if (!readData(frames_.at(index), data, error)) return false;
     const size_t n = size_t(rawi_.xRes) * rawi_.yRes;
     out.resize(n);
-    if (jp2k) {
-        // the codes, through the CURV block to the values
-        if (!htj2k::decode(data.data(), data.size(), rawi_.xRes, rawi_.yRes, out, error)) return false;
-        for (auto& v : out) v = curve_[v & 4095];
-        return true;
-    }
-    // any other frame through the CURV block, if there is one (as MLV-App and MLVRaw Lab: lossy LJ92)
+    // through the CURV block, if there is one (as MLV-App and MLVRaw Lab: lossy LJ92)
     auto linearise = [&] {
         if (!curve_.empty())
             for (auto& v : out) v = curve_[v];

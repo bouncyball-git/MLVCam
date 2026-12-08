@@ -17,7 +17,6 @@
 #pragma once
 
 #include "mlv/mlv_blocks.h"
-#include "htj2k/htj2k.h"
 #include "lj92/lj92_curve.h"
 #include "mlv/mlv_phone.h"
 
@@ -39,10 +38,6 @@ struct RecordingInfo {
     // Lossy LJ92 (lj92/lj92_curve.h): the values through this curve, a CURV block taking the codes
     // back (empty: lossless)
     lj92::Curve lj92Curve;
-    // MLV-App's HTJ2K frames (lossy: core/htj2k), at this quantisation step; RAWI and the levels as
-    // LJ92's, a CURV block taking the codes back to the values. (Not with lj92.)
-    bool htj2k = false;
-    float htj2kStep = 0.0045f;
     uint32_t fpsNum = 30000, fpsDen = 1000;
 
     // Where they come from on the sensor (RAWC; VIDF's crop and pan positions)
@@ -87,14 +82,12 @@ public:
     uint16_t videoClass() const;
     // An uncompressed frame's bytes
     size_t packedFrameBytes() const;
-    // RAWI's bits_per_pixel: the values' for uncompressed frames; for LJ92 and HTJ2K 14 (16 past
+    // RAWI's bits_per_pixel: the values' for uncompressed frames; for LJ92 14 (16 past
     // 14 bits), as Magic Lantern's mlv_lite writes it, the levels telling readers the values' range
     int rawiBits() const;
     // The most a frame's data may take: uncompressed its packed size; compressed MLV-App's buffer
     // for it (width x height x rawiBits / 8: it reads the frame into that much)
     size_t maxFrameBytes() const;
-    // HTJ2K: the log curve (values to codes; the CURV block's codes to values)
-    const htj2k::Curve& curve() const { return curve_; }
 
     // File `fileNum`'s headers (0 the .MLV, 1 the .M00, ...), a multiple of blockAlign.
     void fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const;
@@ -132,7 +125,6 @@ private:
     size_t Finish(uint8_t* slotStart, const Slot& slot, size_t headerBytes, size_t blockEnd) const;
 
     RecordingInfo info_;
-    htj2k::Curve curve_;
     bool hasCamera_ = false;
     PhoneCamera camera_;
     uint64_t guid_ = 0;

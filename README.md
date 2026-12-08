@@ -148,7 +148,7 @@ frames past its fixed range (30 fps comes at 29.73); the file then says the rate
 at, as of the start.
 
 **Codec**: uncompressed (bit-packed: the values at their bit depth, no CPU), LJ92 (lossless, 4 to
-5 bits a pixel on the Pixel), LJ92 fine or small (lossy, below) or HTJ2K (lossy, four qualities).
+5 bits a pixel on the Pixel) or LJ92 fine or small (lossy, below).
 
 **Lossy LJ92** (`core/lj92/lj92_curve.h`): the values through a curve onto fewer codes, coded
 losslessly; a CURV block takes the codes back, which current MLV-App and MLVRaw Lab apply to any
@@ -216,18 +216,13 @@ the big core (liblj92: ~40), unpacked at 10 bits in ~1.4 ms (was ~13), its pictu
 `doc/SPEED.md`). A 4080 x 1706 recording at 60 fps plays at its rate, ~36 ms a frame a decoder. Stills open through Android's DNG decoder. Not yet:
 sound, full size when paused.
 
-### HTJ2K
+### No HTJ2K
 
-Besides LJ92 and packed frames, MLV-App's HTJ2K frames (lossy; MLVRaw Lab writes and reads them
-too): the values through MLV-App's log curve onto 12 bits (a CURV block takes them back), each
-2x2 cell's four planes an HTJ2K codestream (OpenJPH, BSD-2, built in), at MLVRaw Lab's four
-qualities. MLVRaw Lab decodes MLVCam's HTJ2K files as MLVCam's reader does (a smooth test picture:
-0.5 units off on average, clipped pixels at white exactly). OpenJPH has SIMD for x86 only: on the
-Pixel's cores its portable code, `lj92bench --htj2k` on photo-like 12.5 MP frames six threads
-17 (very high) to 29 (low) fps at 1 to 3 bits a pixel. On the phone's real frames in the dark (ISO
-1410, the frame mostly noise) it is far slower and hardly smaller than LJ92 (4 to 5 bits a pixel,
-a 9.3 MP frame 230 ms an encoder): there it keeps up with small frames only (the status shows the
-encoders' frames a second while recording). Still to measure: a lit scene.
+MLVCam wrote MLV-App's HTJ2K frames until 2026-12-08 (OpenJPH). Recording speed is what MLVCam is
+for, and HTJ2K was ~10 times as slow as LJ92 on the phone (a 12.5 MP frame 142 ms on the big core
+against LJ92's 14; OpenJPH's ARM code is its portable one, and its WASM SIMD code run through NEON
+was slower still); on the phone's noisy frames it was hardly smaller. Lossy LJ92 (above) takes its
+place. MLVCam's reader turns HTJ2K files away; MLV-App and MLVRaw Lab read them.
 
 ### USB drives
 
@@ -252,5 +247,5 @@ Every choice is kept for the next start.
 ## Next
 
 3. (Left of it: opening the phone's files in MLV-App and MLVRaw Lab.)
-4. Left: a clap test of the sound's sync; HTJ2K in a lit scene, and its speed on ARM; why the
+4. Left: a clap test of the sound's sync; lossy LJ92 in a lit scene; why the
    phone writes a USB SSD at a quarter of its speed.

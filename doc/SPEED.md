@@ -7,6 +7,9 @@ status 1, the big core capped at 2.5-2.9 GHz, the middle ones at 2.45. Clocks ar
 (no root to fix them): short memory-bound work runs at 1.2-1.4 GHz, long work goes up; so every
 stage below says the clock it ran at, and runs differ by up to a third.
 
+(HTJ2K, measured below, is no longer in MLVCam since 2026-12-08: ~10 times as slow as LJ92 here,
+and lossy LJ92 does its job; the figures are kept for the record, with why below.)
+
 ## Each stage, one core
 
 `tools/android-bench.sh --stagebench --stages-only --seconds 2`: the app's code on a 4080 x 3072
@@ -216,15 +219,18 @@ Recording:
    bound, ~13 GB/s), 17-18 against 18.8 (little). The same bytes (`test_mlv` against a bit-by-bit
    packer).
 3. Not the staging copy: NEON already, ~3-5 ms, bound by memory.
-4. **HTJ2K**: OpenJPH's block coder is two thirds of it; a NEON version from its AVX2 one (todo
-   6). Our curve part is 6%.
+4. **HTJ2K**: removed instead. Two tries first: OpenJPH's WASM SIMD code (its block decoder,
+   wavelet and conversions) built for arm64 through a NEON `wasm_simd128.h` came out slower than
+   its portable code (decoding: little cores +50%, middle +9%, big the same); decoding the four
+   planes together gained ~2%. Only skipping the finest wavelet level (a quarter of the picture)
+   was fast (3.6-3.9 times). Lossy LJ92 instead: ~15% over lossless LJ92's time (the curve's lookup
+   a value), at 3.0 bits a pixel against 5.9 on these frames.
 
 Playback (todo 5):
 
 5. **The picture**: done, above: 12-17 ms a frame on the fast cores (was 31-60).
 6. **LJ92 decoding**: done, above: ~1.5 to 2.3 times as fast as liblj92's.
-7. **Unpacking**: done (NEON, ~9 times as fast). HTJ2K decoding: OpenJPH's block decoder (it has
-   SSSE3, AVX2 and WASM versions to port from).
+7. **Unpacking**: done (NEON, ~9 times as fast).
 
 Also: little cores at 5-7 times slower; the system keeps the encoders off them now, but if it ever
 doesn't, frames will wait (the recorder could keep its threads to the fast cores).

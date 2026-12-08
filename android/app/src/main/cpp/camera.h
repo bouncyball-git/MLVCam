@@ -38,8 +38,7 @@ using FileOpener = std::function<int(const std::string& name, std::string* error
 struct RecordOptions {
     int cropWidth = 0, cropHeight = 0;   // the recorded frame (after binning), centred; 0: as large as it goes
     int bin = 1;                         // 2: binned 2x2 (sums: two bits more)
-    // 0 bit-packed, 1 LJ92, 2 LJ92 fine, 3 LJ92 small (lossy: lj92/lj92_curve.h), 4..7 HTJ2K
-    // (MLV-App's, lossy) low, medium, high, very high
+    // 0 bit-packed, 1 LJ92, 2 LJ92 fine, 3 LJ92 small (lossy: lj92/lj92_curve.h)
     int codec = 1;
     bool nativeMeta = false;  // PCAM/PFRM as blocks of their own (else DEBG)
     size_t ringBytes = 256u << 20;

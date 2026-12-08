@@ -141,17 +141,6 @@ little-endian u16) takes them back. MLV-App (its master, `video_mlv.c`) and MLVR
 first CURV block and apply it to every frame after decoding, whatever the codec. RAWI as for LJ92:
 14 bits, the real levels.
 
-## HTJ2K frames
-
-MLV-App's (video class flag 0x10, as MLVRaw Lab writes them): the frame data u32 version 1, each
-of the four planes' u32 offset and u32 size from the frame data's start (the first at 36), then
-the planes' HTJ2K codestreams; plane c is the 2x2 cell's (x = c & 1, y = c >> 1), half the frame
-each way, 12-bit unsigned: the values through MLV-App's log curve (black to 1 << the bit depth,
-onto 0..4095; values from white on 96 codes over white's own, so the codec's error leaves them
-clipped), irreversible at a quantisation step (low 0.010, medium 0.0065, high 0.0045, very high
-0.0032). A CURV block (16-byte header, 4096 little-endian u16) takes the codes back to the
-values, capped at the bit depth's top. RAWI as for LJ92: 14 bits, the real levels.
-
 ## Sound
 
 16-bit PCM (WAVI), on the video's timeline: the first sample is at the first VIDF's sensor

@@ -56,8 +56,8 @@ public:
 
     const std::vector<BlockCount>& blockCounts() const { return counts_; }
 
-    // A frame's values (width x height): uncompressed, LJ92 or HTJ2K, through the CURV block if
-    // there is one (HTJ2K's codes; lossy LJ92's); others: false
+    // A frame's values (width x height): uncompressed or LJ92, through the CURV block if there is
+    // one (lossy LJ92's codes); others (MLV-App's HTJ2K): false
     bool readFrame(size_t index, std::vector<uint16_t>& out, std::string* error) const;
     // The CURV block's entries (none: empty)
     std::vector<uint16_t> curve() const { return {curve_.begin(), curve_.begin() + ptrdiff_t(curveEntries_)}; }

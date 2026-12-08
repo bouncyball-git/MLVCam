@@ -4,18 +4,17 @@
 // photo-like frames (tools/bayer_synth.h):
 //
 //   recording  the staging copy (clipped), 2x2 binning, bit packing, LJ92 (the app's layout: two
-//              components, one pass), HTJ2K (our part alone: the curve into OpenJPH's lines; and
-//              whole), the encoded frame's copy into the write ring
-//   playback   LJ92 and HTJ2K decoding, unpacking, the half-size picture (play/render)
+//              components, one pass; lossless with its NEON and its scalar coder, and lossy
+//              "small"), the encoded frame's copy into the write ring
+//   playback   LJ92 decoding (ours, liblj92's), unpacking, the half-size picture (play/render)
 //
-// then the frames a second LJ92 and HTJ2K keep up with on each group of cores (one thread a core)
+// then the frames a second LJ92 keeps up with on each group of cores (one thread a core)
 // and as the recorder runs them (6 threads, where the system puts them). Built for the desktop and
 // for Android (tools/android-bench.sh --stagebench).
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bayer_synth.h"
 #include "lj92.h"
-#include "htj2k/htj2k.h"
 #include "lj92/lj92_curve.h"
 #include "lj92/lj92_decoder.h"
 #include "lj92/lj92_encoder.h"
@@ -187,12 +186,18 @@ int main(int argc, char** argv) {
     lj.resize(lje.encode(im, lj.data(), lj.size()));
     std::vector<uint8_t> packed(packedBytes(n, bits));
     packBits(frame.data(), n, bits, packed.data());
-    const htj2k::Curve curve = htj2k::makeCurve(64, top, bits);
-    std::vector<uint8_t> hj(n * 4);
-    htj2k::Encoder hje;
-    std::string err;
-    if (htj2k::available()) hj.resize(hje.encode(frame.data(), size_t(w), w, h, curve, htj2k::step(htj2k::Quality::Medium), hj.data(), hj.size(), &err));
-    std::printf("encoded: LJ92 %.2f bits/px, HTJ2K medium %.2f bits/px\n\n", lj.size() * 8.0 / n, hj.size() * 8.0 / n);
+    // lossy LJ92 ("small": steps of the noise; the synthetic frames' noise)
+    const double noise[8] = {p.noiseS, p.noiseO, p.noiseS, p.noiseO, p.noiseS, p.noiseO, p.noiseS, p.noiseO};
+    const mlvcam::lj92::Curve lossyCurve = mlvcam::lj92::noiseCurve(p.black, (1 << bits) - 1, bits, noise, 1.0);
+    mlvcam::lj92::Image imSmall = im;
+    imSmall.curve = lossyCurve.encode.data();
+    imSmall.curveBits = lossyCurve.bits;
+    std::vector<uint8_t> ljSmall(mlvcam::lj92::Encoder::worstCase(n));
+    {
+        mlvcam::lj92::Encoder e(mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true});
+        ljSmall.resize(e.encode(imSmall, ljSmall.data(), ljSmall.size()));
+    }
+    std::printf("encoded: LJ92 %.2f bits/px, LJ92 small %.2f bits/px\n\n", lj.size() * 8.0 / n, ljSmall.size() * 8.0 / n);
 
     if (stages) {
         struct Stage {
@@ -202,7 +207,6 @@ int main(int argc, char** argv) {
         };
         std::vector<uint16_t> out(n), small(n / 4);
         std::vector<uint8_t> bytes(n * 4), ring(lj.size());
-        std::vector<int32_t> line(size_t(w) / 2);
         std::vector<uint32_t> picture(n / 4);
         const play::Look look = PlainLook(w, h, bits);
         int pw = 0, ph = 0;
@@ -210,13 +214,6 @@ int main(int argc, char** argv) {
         mlvcam::lj92::Encoder enc(mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true});
         mlvcam::lj92::Encoder encScalar(
             mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true, mlvcam::lj92::Encoder::Options::Coder::Scalar});
-        htj2k::Encoder henc;
-        // lossy LJ92 ("small": steps of the noise; the synthetic frames' noise)
-        const double noise[8] = {p.noiseS, p.noiseO, p.noiseS, p.noiseO, p.noiseS, p.noiseO, p.noiseS, p.noiseO};
-        const mlvcam::lj92::Curve lossyCurve = mlvcam::lj92::noiseCurve(p.black, (1 << bits) - 1, bits, noise, 1.0);
-        mlvcam::lj92::Image imSmall = im;
-        imSmall.curve = lossyCurve.encode.data();
-        imSmall.curveBits = lossyCurve.bits;
         mlvcam::lj92::Encoder encSmall(mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true});
         const double fb = n * 2 / 1e6;   // a frame's values, MB
         std::vector<Stage> list = {
@@ -227,15 +224,6 @@ int main(int argc, char** argv) {
             {"rec: LJ92 (the app's coder)", fb, [&] { enc.encode(im, bytes.data(), bytes.size()); }},
             {"rec: LJ92 scalar coder", fb, [&] { encScalar.encode(im, bytes.data(), bytes.size()); }},
             {"rec: LJ92 small (lossy)", fb, [&] { encSmall.encode(imSmall, bytes.data(), bytes.size()); }},
-            {"rec: HTJ2K curve", fb * 3, [&] {   // (as htj2k.cpp gives OpenJPH its lines)
-                 for (int c = 0; c < 4; ++c)
-                     for (int y = 0; y < h / 2; ++y) {
-                         const uint16_t* src = frame.data() + size_t(y * 2 + c / 2) * w + c % 2;
-                         for (int x = 0; x < w / 2; ++x) line[size_t(x)] = curve.encode[src[x * 2]];
-                         if (line[0] == 12345) std::abort();   // (kept)
-                     }
-             }},
-            {"rec: HTJ2K medium", fb, [&] { henc.encode(frame.data(), size_t(w), w, h, curve, htj2k::step(htj2k::Quality::Medium), bytes.data(), bytes.size()); }},
             {"rec: ring copy (LJ92)", 2 * lj.size() / 1e6, [&] { std::memcpy(ring.data(), lj.data(), lj.size()); }},
             {"play: LJ92 decode (ours)", fb, [&] {
                  if (!mlvcam::lj92::decode(lj.data(), lj.size(), out.data(), n)) std::abort();
@@ -247,13 +235,11 @@ int main(int argc, char** argv) {
                  lj92_decode(d, out.data(), int(n), 0, nullptr, 0);
                  lj92_close(d);
              }},
-            {"play: HTJ2K decode", fb, [&] { htj2k::decode(hj.data(), hj.size(), w, h, out, nullptr); }},
             {"play: unpack bits", fb * (1 + bits / 16.0), [&] { unpackBits(packed.data(), n, bits, out.data()); }},
             {"play: picture (half)", fb * 1.5, [&] { play::renderHalf(frame.data(), w, h, look, picture.data(), pw); }},
         };
         if (!onlyStage.empty())
             list.erase(std::remove_if(list.begin(), list.end(), [&](const Stage& s) { return !std::strstr(s.name, onlyStage.c_str()); }), list.end());
-        if (!htj2k::available()) list.erase(std::remove_if(list.begin(), list.end(), [](const Stage& s) { return std::strstr(s.name, "HTJ2K"); }), list.end());
         std::printf("%-24s", "ms a frame (GHz), cpu:");
         for (int c : cpus) std::printf(" %13d", c);
         std::printf("   (GB/s moved on the fastest)\n");
@@ -299,25 +285,20 @@ int main(int argc, char** argv) {
         }
         if (kinds.size() > 1) groups.push_back({"all " + std::to_string(all.size()), all});
         using Coder = mlvcam::lj92::Encoder::Options::Coder;
-        auto ljWorkWith = [&](Coder c) {
+        auto ljWorkWith = [&](Coder c, const mlvcam::lj92::Image& image) {
             return [&, c] {
                 return std::function<void()>([&, e = std::make_shared<mlvcam::lj92::Encoder>(mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true, c}),
                                               o = std::make_shared<std::vector<uint8_t>>(mlvcam::lj92::Encoder::worstCase(n))] {
-                    e->encode(im, o->data(), o->size());
+                    e->encode(image, o->data(), o->size());
                 });
             };
         };
-        const auto ljWork = ljWorkWith(Coder::Auto), ljScalar = ljWorkWith(Coder::Scalar);
-        auto hjWork = [&] {
-            return std::function<void()>([&, e = std::make_shared<htj2k::Encoder>(), o = std::make_shared<std::vector<uint8_t>>(n * 4)] {
-                e->encode(frame.data(), size_t(w), w, h, curve, htj2k::step(htj2k::Quality::Medium), o->data(), o->size());
-            });
-        };
-        std::printf("%-26s %10s %10s %14s\n", "frames a second", "LJ92", "(scalar)", "HTJ2K medium");
+        const auto ljWork = ljWorkWith(Coder::Auto, im), ljScalar = ljWorkWith(Coder::Scalar, im), ljLossy = ljWorkWith(Coder::Auto, imSmall);
+        std::printf("%-26s %10s %10s %10s\n", "frames a second", "LJ92", "(scalar)", "LJ92 small");
         auto row = [&](const std::string& name, int t, const std::vector<int>& c) {
             std::printf("%-26s %10.1f", name.c_str(), Throughput(t, c, seconds * 2, ljWork));
             std::printf(" %10.1f", Throughput(t, c, seconds * 2, ljScalar));
-            if (htj2k::available()) std::printf(" %14.1f", Throughput(t, c, seconds * 2, hjWork));
+            std::printf(" %10.1f", Throughput(t, c, seconds * 2, ljLossy));
             std::printf("\n");
             std::fflush(stdout);
         };

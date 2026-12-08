@@ -5,7 +5,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mlv/mlv_reader.h"
-#include "htj2k/htj2k.h"
+#include "lj92/lj92_curve.h"
 #include "rec/bayer.h"
 #include "rec/recorder.h"
 #include "synth.h"
@@ -347,75 +347,67 @@ void Sound(const std::string& dir) {
     CHECK(ok);
 }
 
-// HTJ2K frames (MLV-App's): a smooth picture with a clipped patch, through the recorder; read back
-// through the file's CURV block: close in the curve's codes, the clipped pixels at white exactly
-void Htj2k(const std::string& dir) {
-    if (!htj2k::available()) {
-        std::printf("htj2k         not in this build\n");
-        return;
-    }
+// Lossy LJ92 ("small": steps of the noise), through the recorder: a smooth picture with a clipped
+// patch, read back through the file's CURV block: each value as its code's, the clipped pixels at
+// white exactly, the frames smaller than lossless
+void LossyLj92(const std::string& dir) {
     SynthOptions o;
     o.width = 640;
     o.height = 360;
     o.audio = false;
-    RecorderConfig cfg;
-    cfg.info = synthInfo(o);
-    cfg.info.htj2k = true;
-    cfg.info.htj2kStep = htj2k::step(htj2k::Quality::High);
-    cfg.metaWaitNs = 0;
-    const int black = cfg.info.blackLevel, white = cfg.info.whiteLevel;
-    const std::string path = dir + "/R_htj2k.MLV";
-    Recorder rec;
-    std::string error;
-    CHECK(rec.start(path, cfg, &error));
-    auto value = [&](int f, int x, int y) -> uint16_t {
-        if (x >= 100 && x < 160 && y >= 50 && y < 90) return uint16_t(white + (x & 3));   // clipped (some over white)
-        return uint16_t(black + (x * 2 + y * 3 + f * 5) * (white - black) / (2 * o.width + 3 * o.height + 50));
-    };
-    const int frames = 6;
-    std::vector<std::vector<uint16_t>> sent;
-    for (int f = 0; f < frames; ++f) {
-        std::vector<uint16_t> px(size_t(o.width) * o.height);
-        for (int y = 0; y < o.height; ++y)
-            for (int x = 0; x < o.width; ++x) px[size_t(y) * o.width + x] = value(f, x, y);
-        CHECK(rec.pushFrame(px.data(), size_t(o.width), 1000 + f * kFrameNs));
-        sent.push_back(std::move(px));
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    CHECK(rec.stop(&error));
-    Reader r;
-    CHECK(r.open(path, &error, true));
-    CHECK(r.mlvi().videoClass == (MLV_VIDEO_CLASS_RAW | MLV_VIDEO_CLASS_FLAG_JPEG2000));
-    CHECK(r.rawi().raw_info.bits_per_pixel == 14 && r.rawi().raw_info.white_level == white && r.rawi().raw_info.black_level == black);
-    const htj2k::Curve curve = htj2k::makeCurve(black, white, cfg.info.bitsPerPixel);
-    CHECK(r.curve() == curve.decode);
-    CHECK(r.frames().size() == size_t(frames));
-    std::vector<uint16_t> px;
-    // raw units, relative to the signal over black (the curve's steps grow with it: a log curve)
-    double maxRel = 0, maxEdge = 0, sumAbs = 0, bytes = 0;   // (edge: within 8 pixels of the clipped patch: its ringing)
-    int clippedWrong = 0;
-    for (size_t i = 0; i < r.frames().size(); ++i) {
-        CHECK(r.readFrame(i, px, &error));
-        bytes += double(r.frames()[i].size);
-        for (size_t k = 0; k < px.size(); ++k) {
-            const uint16_t want = std::min<uint16_t>(sent[i][k], uint16_t(white));
-            if (want >= white) {
-                clippedWrong += px[k] != white;
-                continue;
-            }
-            const double d = std::abs(int(px[k]) - int(want));
-            const double rel = d / std::max(33.0, double(want - black));   // (under 1 unit near black)
-            const int x = int(k % size_t(o.width)), y = int(k / size_t(o.width));
-            if (x >= 92 && x < 168 && y >= 42 && y < 98) maxEdge = std::max(maxEdge, rel);
-            else maxRel = std::max(maxRel, rel);
-            sumAbs += d;
+    size_t bytes[2] = {};
+    for (int lossy = 0; lossy < 2; ++lossy) {
+        RecorderConfig cfg;
+        cfg.info = synthInfo(o);
+        cfg.info.lj92 = true;
+        const int black = cfg.info.blackLevel, white = cfg.info.whiteLevel;
+        const double noise[8] = {6e-4, 4e-6, 6e-4, 4e-6, 6e-4, 4e-6, 6e-4, 4e-6};
+        if (lossy) cfg.info.lj92Curve = lj92::noiseCurve(black, white, cfg.info.bitsPerPixel, noise, 1.0);
+        const lj92::Curve curve = cfg.info.lj92Curve;
+        cfg.metaWaitNs = 0;
+        const std::string path = dir + (lossy ? "/R_lossy.MLV" : "/R_lossless.MLV");
+        Recorder rec;
+        std::string error;
+        CHECK(rec.start(path, cfg, &error));
+        std::mt19937 rng(9);
+        auto value = [&](int f, int x, int y) -> uint16_t {
+            if (x >= 100 && x < 160 && y >= 50 && y < 90) return uint16_t(white);   // clipped
+            const int v = black + (x * 2 + y * 3 + f * 5) * (white - black) / (2 * o.width + 3 * o.height + 50) + int(rng() % 9) - 4;
+            return uint16_t(std::clamp(v, 0, white));
+        };
+        const int frames = 6;
+        std::vector<std::vector<uint16_t>> sent;
+        for (int f = 0; f < frames; ++f) {
+            std::vector<uint16_t> px(size_t(o.width) * o.height);
+            for (int y = 0; y < o.height; ++y)
+                for (int x = 0; x < o.width; ++x) px[size_t(y) * o.width + x] = value(f, x, y);
+            CHECK(rec.pushFrame(px.data(), size_t(o.width), 1000 + f * kFrameNs));
+            sent.push_back(std::move(px));
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
+        CHECK(rec.stop(&error));
+        Reader r;
+        CHECK(r.open(path, &error, true));
+        CHECK(r.mlvi().videoClass == (MLV_VIDEO_CLASS_RAW | MLV_VIDEO_CLASS_FLAG_LJ92));
+        CHECK(r.rawi().raw_info.bits_per_pixel == 14 && r.rawi().raw_info.white_level == white && r.rawi().raw_info.black_level == black);
+        CHECK(r.curve() == curve.decode);
+        CHECK(r.frames().size() == size_t(frames));
+        std::vector<uint16_t> px;
+        int wrong = 0, clippedWrong = 0;
+        for (size_t i = 0; i < r.frames().size(); ++i) {
+            CHECK(r.readFrame(i, px, &error));
+            bytes[lossy] += r.frames()[i].size;
+            for (size_t k = 0; k < px.size(); ++k) {
+                const uint16_t v = sent[i][k];
+                wrong += px[k] != (curve.empty() ? v : curve.decode[curve.encode[v]]);
+                if (v == white) clippedWrong += px[k] != white;
+            }
+        }
+        CHECK(wrong == 0 && clippedWrong == 0);
     }
-    const double mean = sumAbs / double(frames * o.width * o.height);
-    std::printf("htj2k         %d frames, %.2f bits/px, error: mean %.2f, max %.1f %% of the signal (%.1f %% by the clip); "
-                "clipped wrong %d\n", frames, 8 * bytes / frames / (o.width * o.height), mean, 100 * maxRel, 100 * maxEdge, clippedWrong);
-    CHECK(clippedWrong == 0);
-    CHECK(mean < 1 && maxRel < 0.04 && maxEdge < 0.15);
+    std::printf("lossy LJ92    small: %zu bytes against %zu lossless (%.0f%%), each value its code's, clipped kept\n", bytes[1], bytes[0],
+                100.0 * (double(bytes[1]) - double(bytes[0])) / double(bytes[0]));
+    CHECK(bytes[1] < bytes[0]);
 }
 
 }  // namespace
@@ -468,7 +460,7 @@ int main(int argc, char** argv) {
 
     Binning(dir);
     Sound(dir);
-    Htj2k(dir);
+    LossyLj92(dir);
     OverRange(dir, false);
     OverRange(dir, true);
 

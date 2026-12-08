@@ -14,7 +14,7 @@ NDK=${ANDROID_NDK_HOME:-$(ls -d "$HOME"/Android/Sdk/ndk/* 2>/dev/null | sort -V 
 cmake -S . -B build-android -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 >/dev/null
-[ $# -gt 0 ] || set -- core/rec/bayer.cpp core/mlv/mlv_writer.cpp core/lj92/lj92_encoder.cpp core/htj2k/htj2k.cpp \
+[ $# -gt 0 ] || set -- core/rec/bayer.cpp core/mlv/mlv_writer.cpp core/lj92/lj92_encoder.cpp core/lj92/lj92_decoder.cpp \
     core/play/render.cpp third_party/liblj92/lj92.c
 python3 - "$@" <<'EOF'
 import json, os, re, shlex, subprocess, sys

@@ -2,7 +2,6 @@
 #include "camera.h"
 
 #include "dng/dng_writer.h"
-#include "htj2k/htj2k.h"
 #include "mlv/mlv_blocks.h"
 
 #include <algorithm>
@@ -718,11 +717,6 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
         LOGI("lossy LJ92 (%s): %zu codes in %d bits, noise S %.3g O %.3g", o.codec == 2 ? "fine" : "small",
              size_t(i.lj92Curve.encode.empty() ? 0 : i.lj92Curve.encode.back() + 1), i.lj92Curve.bits, stored.noise[2], stored.noise[3]);
     }
-    if (o.codec >= 4 && o.codec <= 7) {
-        const htj2k::Quality q = htj2k::Quality(o.codec - 4);
-        i.htj2k = true;
-        i.htj2kStep = htj2k::step(q);
-    }
     // the rate asked for, unless the frames come at another (a HAL that keeps a frame duration of its own)
     i.fpsNum = uint32_t(frameRate()) * 1000;
     i.fpsDen = 1000;
@@ -782,7 +776,7 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     }
     recording_ = true;
     LOGI("recording %s: %dx%d %d bits %s, from %d,%d of the %dx%d raw frame%s, %d fps", path.c_str(), i.width, i.height,
-         i.bitsPerPixel, i.htj2k ? (std::string("HTJ2K ") + htj2k::name(htj2k::Quality(o.codec - 4))).c_str() : !i.lj92 ? "packed" : o.codec == 2 ? "LJ92 fine" : o.codec == 3 ? "LJ92 small" : "LJ92", area.x, area.y, rawW_, rawH_, area.bin == 2 ? " binned 2x2" : "", frameRate());
+         i.bitsPerPixel, !i.lj92 ? "packed" : o.codec == 2 ? "LJ92 fine" : o.codec == 3 ? "LJ92 small" : "LJ92", area.x, area.y, rawW_, rawH_, area.bin == 2 ? " binned 2x2" : "", frameRate());
     return true;
 }
 

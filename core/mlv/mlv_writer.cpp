@@ -53,14 +53,9 @@ Writer::Writer(const RecordingInfo& info, const PhoneCamera* camera) : info_(inf
         hasCamera_ = true;
         camera_ = *camera;
     }
-    if (info_.htj2k) {
-        info_.lj92 = false;
-        curve_ = htj2k::makeCurve(info_.blackLevel, info_.whiteLevel, info_.bitsPerPixel);
-    }
 }
 
 uint16_t Writer::videoClass() const {
-    if (info_.htj2k) return uint16_t(MLV_VIDEO_CLASS_RAW | MLV_VIDEO_CLASS_FLAG_JPEG2000);
     return uint16_t(MLV_VIDEO_CLASS_RAW | (info_.lj92 ? MLV_VIDEO_CLASS_FLAG_LJ92 : 0));
 }
 
@@ -69,12 +64,12 @@ size_t Writer::packedFrameBytes() const {
 }
 
 int Writer::rawiBits() const {
-    if (!info_.lj92 && !info_.htj2k) return info_.bitsPerPixel;
+    if (!info_.lj92) return info_.bitsPerPixel;
     return info_.bitsPerPixel <= 14 ? 14 : 16;
 }
 
 size_t Writer::maxFrameBytes() const {
-    if (!info_.lj92 && !info_.htj2k) return packedFrameBytes();
+    if (!info_.lj92) return packedFrameBytes();
     return size_t(info_.width) * info_.height * size_t(rawiBits()) / 8;
 }
 
@@ -101,7 +96,7 @@ void Writer::fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const {
         ri.width = r.width;
         ri.height = r.height;
         ri.pitch = int32_t(size_t(r.width) * rawiBits() / 8);
-        ri.frame_size = int32_t(r.lj92 || r.htj2k ? maxFrameBytes() : packedFrameBytes());
+        ri.frame_size = int32_t(r.lj92 ? maxFrameBytes() : packedFrameBytes());
         ri.bits_per_pixel = rawiBits();
         ri.black_level = r.blackLevel;
         ri.white_level = r.whiteLevel;
@@ -186,7 +181,7 @@ void Writer::fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const {
             Append(out, wavi);
         }
 
-        // CURV (MLV-App's, after an HTJ2K export; applied to any frame): each code's value
+        // CURV (MLV-App's; it applies it to any frame): lossy LJ92's codes' values
         if (r.lj92 && !r.lj92Curve.empty()) {
             const size_t n = r.lj92Curve.decode.size();
             mlv_hdr_t curv{};
@@ -196,14 +191,6 @@ void Writer::fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const {
             out.resize(at + curv.blockSize);
             std::memcpy(out.data() + at, &curv, sizeof curv);
             std::memcpy(out.data() + at + sizeof curv, r.lj92Curve.decode.data(), n * 2);
-        } else if (r.htj2k) {
-            mlv_hdr_t curv{};
-            std::memcpy(curv.blockType, "CURV", 4);
-            curv.blockSize = uint32_t(sizeof curv + 4096 * 2);
-            const size_t at = out.size();
-            out.resize(at + curv.blockSize);
-            std::memcpy(out.data() + at, &curv, sizeof curv);
-            std::memcpy(out.data() + at + sizeof curv, curve_.decode.data(), 4096 * 2);
         }
 
         // VERS: "<module> <version>", padded to 4 bytes (as ML's mlv_build_vers)

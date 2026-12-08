@@ -69,7 +69,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var statusText: TextView
     private lateinit var recordButton: ImageButton
     private lateinit var codecSpinner: Spinner
-    private var codec = 1   // CODECS' index: 0 uncompressed, 1 LJ92, 2 LJ92 fine, 3 LJ92 small, 4.. HTJ2K
+    private var codec = 1   // CODECS' index: 0 uncompressed, 1 LJ92, 2 LJ92 fine, 3 LJ92 small
     private lateinit var soundBox: CheckBox
     private lateinit var losslessBox: CheckBox
     private lateinit var lockBox: CheckBox
@@ -909,7 +909,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     // MB/s a mode takes, about: the codec's bits a pixel at 10 bits (LJ92: real phone frames 3.9 to
-    // 4.8; HTJ2K: photo-like frames), a bit more a bit of depth past 10; packed at its bits
+    // 4.8; lossy LJ92 saves more the brighter the scene), a bit more a bit of depth past 10; packed
+    // at its bits
     private fun estimateMBs(w: Int, h: Int, bits: Int): Double {
         val bpp = CODECS[codec].bitsPerPixel?.let { it + 0.7 * (bits - 10) } ?: bits.toDouble()
         return w.toDouble() * h * fps * bpp / 8 / 1e6
