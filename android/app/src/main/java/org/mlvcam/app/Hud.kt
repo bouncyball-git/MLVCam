@@ -589,6 +589,26 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         requestLayout()
     }
 
+    // the privacy indicator's place (the screen's), where the system shows that the camera and
+    // microphone are on: no control under it
+    private var privacy: android.graphics.Rect? = null
+    fun setPrivacy(r: android.graphics.Rect?) {
+        if (r == privacy || (r != null && r.isEmpty && privacy == null)) return
+        privacy = r?.takeIf { !it.isEmpty }?.let { android.graphics.Rect(it) }
+        requestLayout()
+    }
+
+    // a rectangle of the screen's in the layer's own coordinates (as turned)
+    private fun turned(r: android.graphics.Rect): RectF {
+        val sw = (parent as? View)?.width?.toFloat() ?: 0f
+        val sh = (parent as? View)?.height?.toFloat() ?: 0f
+        return when (turn) {
+            90 -> RectF(r.top.toFloat(), sw - r.right, r.bottom.toFloat(), sw - r.left)    // (x: the screen's y; y: from its right)
+            -90 -> RectF(sh - r.bottom, r.left.toFloat(), sh - r.top, r.right.toFloat())   // (x: up from its bottom; y: its x)
+            else -> RectF(r)
+        }
+    }
+
     // the cutout's insets (or the hole's), in the layer's own coordinates (as turned)
     private fun cutout(of: IntArray = insetPortrait): IntArray {
         val (l, t, r, b) = of.toList()
@@ -756,6 +776,21 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             place(record, ox - record.measuredWidth / 2, oy - (rad * 0.42f).toInt() - record.measuredHeight / 2)
             place(still, ox + (rad * 0.42f).toInt() - still.measuredWidth / 2, oy - (rad * 0.42f).toInt() - still.measuredHeight / 2)
             fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), ox + rad + dpi(3f), oy)
+        }
+        // (the privacy indicator: the lenses and the meter below it; a pill under it aside)
+        privacy?.let { pr ->
+            val a = turned(pr)
+            a.inset(-gap.toFloat(), -gap.toFloat())
+            fun hit(v: View) = v.visibility != GONE && RectF.intersects(a, RectF(v.left.toFloat(), v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat()))
+            if (hit(lenses) || hit(meter)) {
+                val dy = (a.bottom - min(lenses.top, meter.top)).toInt()
+                lenses.offsetTopAndBottom(dy)
+                meter.offsetTopAndBottom(dy)
+            }
+            for (v in leftStack + topStack + bottomStack) {
+                if (!hit(v)) continue
+                v.offsetLeftAndRight(if (v.left + v.width / 2 < w / 2) (a.right - v.left).toInt() else (a.left - v.right).toInt())
+            }
         }
         keep(listOf(lenses, meter) + leftStack + topStack + bottomStack)
         // the scale's span: from the middle of the arc each way as far as no pill covers its ticks

@@ -257,6 +257,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 if (forcedTurn == null) hud.turnFor(degrees)   // (the controls upright as the phone is held)
             }
         }
+        hideSystemBars()   // (before the first frame: not shown at the start)
         // the whole screen: the system bars hidden (a swipe from an edge shows them a while), the
         // window over the cutout; the controls clear of the cutout alone (the layer takes it, as turned)
         window.attributes = window.attributes.apply {
@@ -283,6 +284,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 hole[edge] = maxOf(hole[edge], depth.toInt())
             }
             hud.setHole(hole)
+            // where the system shows that the camera and microphone are on (green; it can't be
+            // hidden): the controls clear of it
+            if (Build.VERSION.SDK_INT >= 31) hud.setPrivacy(insets.privacyIndicatorBounds)
             insets
         }
         // (debug: the layer turned as given, for screenshots: am start ... --ei turn 90)
