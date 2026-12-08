@@ -130,7 +130,9 @@ A cinema camera's: the picture first, the controls small at its edges on thin gl
 (`android/.../Hud.kt`), upright as the phone is held, portrait or landscape. The activity itself
 stays portrait, so the preview and the camera session never restart (a recording goes on through
 a turn): only the layer of controls turns, laid out for each. It takes the whole screen: the
-system bars hidden (a swipe from an edge shows them a while), only the camera's hole kept clear.
+system bars hidden (a swipe from an edge shows them a while); in landscape the side with the
+camera's hole keeps its controls in by the hole's depth, clear of it and of the system's green
+camera/microphone indicator.
 
 - A one-line status across the top (two in portrait), its parts apart: "● REC" and the timecode
   in red while recording (else STBY), the frame rate, shutter, ISO and exposure (A auto, L locked,
@@ -140,10 +142,11 @@ system bars hidden (a swipe from an edge shows them a while), only the camera's 
 - Top left: the lenses; beside them the sound's meter, a bar a channel, a peak meter read each
   screen frame (up at once, down 24 dB a second, the highest held 1.5 s).
 - Bottom left: FPS, SHUTTER, ISO, AE·WB LOCK.
-- Right (portrait: bottom): the dial, a half disk against the screen's edge, the lens's distance
-  along its arc (dragged in MF; the distance itself at the marker), the record button in it (a
-  glowing ring), the still button beside it; FORMAT and CODEC above it, FOCUS, SOUND, DNG LJ92 and
-  FILES below (portrait: in two columns at its sides). The scale spans the arc where no pill is.
+- Right (portrait: bottom): the dial, two circles, its centre half its radius in from the
+  screen's edge: the lens's distance on the ring between them (dragged in MF; the distance itself
+  at the marker), the record button at its centre (a glowing ring), the still button by it in the
+  inner circle; FORMAT and CODEC above it, FOCUS, SOUND, DNG LJ92 and FILES below (portrait: in
+  two columns at its sides). The scale spans the ring where no pill is.
 - Pills read "LABEL [value]" and open their choices in the layer; toggles show a green light when
   on. The recorded frame: corner marks and a centre cross.
 

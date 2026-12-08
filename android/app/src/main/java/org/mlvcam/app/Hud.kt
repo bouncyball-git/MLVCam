@@ -230,21 +230,22 @@ class FocusScale(context: Context) : View(context) {
     var cx = 0f
     var cy = 0f
     var radius = 0f
+    var inner = 0f   // the inner circle (the record button in it; the scale between it and the rim)
     var from = 120.0
     var to = 240.0
-    fun shape(cx: Float, cy: Float, radius: Float, from: Double, to: Double) {
-        this.cx = cx; this.cy = cy; this.radius = radius; this.from = from; this.to = to
+    fun shape(cx: Float, cy: Float, radius: Float, inner: Float, from: Double, to: Double) {
+        this.cx = cx; this.cy = cy; this.radius = radius; this.inner = inner; this.from = from; this.to = to
         invalidate()
     }
 
     private val disk = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIAL }
+    private val core = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.EDGE; style = Paint.Style.STROKE; strokeWidth = dp(1f) }
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; strokeWidth = dp(1f) }
     private val minor = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.FAINT; strokeWidth = dp(0.75f) }
     private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.REC; strokeWidth = dp(2.5f); strokeCap = Paint.Cap.ROUND }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; textSize = dp(9.5f); typeface = Look.SANS; textAlign = Paint.Align.CENTER }
     private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(11.5f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER }
-    private val oval = RectF()
 
     private fun angleOf(p: Int) = from + (to - from) * p / max
     private fun at(deg: Double, r: Float): Pair<Float, Float> {
@@ -267,18 +268,33 @@ class FocusScale(context: Context) : View(context) {
         c.save()
         c.clipRect(0, 0, width, height)   // (the half the screen shows)
         c.drawCircle(cx, cy, r, disk)
-        oval.set(cx - r, cy - r, cx + r, cy + r)
-        c.drawArc(oval, 0f, 360f, false, rim)
+        c.drawCircle(cx, cy, r, rim)
+        if (inner > 0) {
+            c.drawCircle(cx, cy, inner, core)
+            c.drawCircle(cx, cy, inner, rim)
+        }
         // fine ticks along the scale, the marked ones longer and labelled inside the rim (but by
         // the marker: the distance there)
         val now = angleOf(progress)
         val step = (to - from) / 24
         for (k in 0..24) line(c, from + step * k, r - dp(5f), r - dp(1f), minor)
-        val near = Math.toDegrees((dp(20f) / (r - dp(20f))).toDouble())
+        // (a label where another one is, or the distance, left out)
+        val taken = mutableListOf<RectF>()
+        fun box(t: String, deg: Double, rr: Float, p: Paint): RectF {
+            val (x, y) = at(deg, rr)
+            val hw = p.measureText(t) / 2 + dp(2f)
+            val hh = p.textSize / 2 + dp(1f)
+            return RectF(x - hw, y - hh, x + hw, y + hh)
+        }
+        taken.add(box(valueText, now, r - dp(24f), value))
         for ((p, t) in ticks) {
             val a = angleOf(p)
             line(c, a, r - dp(10f), r - dp(1f), tick)
-            if (kotlin.math.abs(a - now) > near) text(c, t, a, r - dp(20f), label)
+            val b = box(t, a, r - dp(20f), label)
+            if (taken.none { RectF.intersects(it, b) }) {
+                taken.add(b)
+                text(c, t, a, r - dp(20f), label)
+            }
         }
         line(c, now, r - dp(12f), r + dp(2f), mark)
         value.color = if (isEnabled) valueColor else Look.DIM
@@ -294,7 +310,7 @@ class FocusScale(context: Context) : View(context) {
         // (as the span goes: 90 .. 270 in landscape, 180 .. 360 in portrait)
         while (deg < from - 60) deg += 360.0
         while (deg > to + 60) deg -= 360.0
-        if (e.actionMasked == MotionEvent.ACTION_DOWN && (hypot(dx, dy) < radius * 0.6f || deg < from - 15 || deg > to + 15)) return false
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && (hypot(dx, dy) < max(inner, radius * 0.5f) || deg < from - 15 || deg > to + 15)) return false
         val p = ((deg.coerceIn(from, to) - from) / (to - from) * max).roundToInt()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
@@ -567,11 +583,22 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         if (t == turn) return
         turn = t
         closePicker()
-        animate().alpha(0f).setDuration(90).withEndAction {
+        fun apply() {
             rotation = t.toFloat()
             landscape = t != 0
             lenses.orientation = if (landscape) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             requestLayout()
+        }
+        // (not shown yet: at once; an animation there may never end, the turn lost)
+        if (!isAttachedToWindow || !isLaidOut) {
+            animate().cancel()
+            alpha = 1f
+            apply()
+            return
+        }
+        animate().cancel()
+        animate().alpha(0f).setDuration(90).withEndAction {
+            apply()
             animate().alpha(1f).setDuration(140).start()
         }.start()
     }
@@ -598,10 +625,20 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         requestLayout()
     }
 
+    // the camera's hole itself (the screen's): no control on it
+    private var holeBoxes: List<android.graphics.Rect> = emptyList()
+    fun setHoleBox(boxes: List<android.graphics.Rect>) {
+        if (boxes == holeBoxes) return
+        holeBoxes = boxes
+        requestLayout()
+    }
+
     // a rectangle of the screen's in the layer's own coordinates (as turned)
+    private var screenW = 0
+    private var screenH = 0
     private fun turned(r: android.graphics.Rect): RectF {
-        val sw = (parent as? View)?.width?.toFloat() ?: 0f
-        val sh = (parent as? View)?.height?.toFloat() ?: 0f
+        val sw = screenW.toFloat()
+        val sh = screenH.toFloat()
         return when (turn) {
             90 -> RectF(r.top.toFloat(), sw - r.right, r.bottom.toFloat(), sw - r.left)    // (x: the screen's y; y: from its right)
             -90 -> RectF(sh - r.bottom, r.left.toFloat(), sh - r.top, r.right.toFloat())   // (x: up from its bottom; y: its x)
@@ -620,9 +657,21 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     }
 
     // what the controls keep clear of: the cutout's edge in portrait (the status under it); in
-    // landscape none (the camera's hole is at a side's middle: the dial's disk there, or nothing;
-    // the record button kept clear of it by itself)
-    private fun insets(): IntArray = if (landscape) IntArray(4) else cutout()
+    // landscape the side the system's overlays are on (the camera's hole, the privacy indicator),
+    // all of that side's controls in by as far as they reach
+    private fun insets(): IntArray {
+        if (!landscape) return cutout()
+        val w = if (landscape) screenH else screenW
+        var l = 0
+        var r = 0
+        for (b in holeBoxes) {
+            val a = turned(b)
+            if (a.centerX() < w / 2) l = max(l, kotlin.math.ceil(a.right).toInt()) else r = max(r, (w - a.left).toInt())
+        }
+        // (the margin there smaller: the hole's outline is close)
+        val less = dpi(6f)
+        return intArrayOf(max(0, l - less), 0, max(0, r - less), 0)
+    }
 
     fun message(text: String) {
         removeCallbacks(hideNote)
@@ -666,6 +715,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         // lays it over the screen)
         val sw = MeasureSpec.getSize(widthMeasureSpec)
         val sh = MeasureSpec.getSize(heightMeasureSpec)
+        screenW = sw
+        screenH = sh
         val w = if (landscape) sh else sw
         val h = if (landscape) sw else sh
         setMeasuredDimension(w, h)
@@ -677,8 +728,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         status.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
         details.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
         for (v in listOf<View>(lenses, note) + leftStack + topStack + bottomStack) v.measure(any, any)
-        at(record, dpi(78f), dpi(78f))
-        at(still, dpi(40f), dpi(40f))
+        at(record, dpi(72f), dpi(72f))
+        at(still, dpi(28f), dpi(28f))
         at(meter, dpi(26f), dpi(110f))
         at(scrim, w, h)
         picker.measure(MeasureSpec.makeMeasureSpec(dpi(220f), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.6f).toInt(), MeasureSpec.AT_MOST))
@@ -735,27 +786,28 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             place(lenses, left, below + dpi(10f))
             place(meter, left + lenses.measuredWidth + gap, below + dpi(10f))
             column(leftStack, left, bottom - height(leftStack), false)
-            // right: the dial against the edge, the pills above and below it at the edge (over its
-            // flat side, as the scale's along the arc)
-            rad = min(dpi(150f), (bottom - below) / 2)
-            ox = w - ins[2]
-            oy = (below + bottom) / 2 + dpi(4f)
+            // right: the dial, its centre half its radius in from the edge, between the pills above
+            // and below it at the edge (over its rim, as the scale's on its far side); the record
+            // button at its centre, the still button by it in the inner circle
+            rad = min(dpi(100f), (bottom - below) / 2)
+            ox = w - ins[2] - rad / 2
+            val topEnd = column(topStack, right, below + dpi(10f), true)
+            val bottomStart = bottom - height(bottomStack)
+            column(bottomStack, right, bottomStart, true)
+            oy = (topEnd + bottomStart) / 2
             mid = 180.0
-            column(topStack, right, below + dpi(10f), true)
-            column(bottomStack, right, bottom - height(bottomStack), true)
-            val off = max((rad * 0.42f).toInt(), cutout(holePortrait)[2] + dpi(33f))   // (clear of the camera's hole)
-            place(record, ox - off - record.measuredWidth / 2, oy - record.measuredHeight / 2)
-            place(still, ox - off - still.measuredWidth / 2, oy - (rad * 0.42f).toInt() - still.measuredHeight / 2)
-            fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), ox, oy + rad + dpi(3f))
+            place(record, ox - record.measuredWidth / 2, oy - record.measuredHeight / 2)
+            place(still, ox - still.measuredWidth / 2, oy - (rad * 0.44f).toInt() - still.measuredHeight / 2)
+            fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), w, oy + rad + dpi(3f))
         } else {
             // top: the lenses under the status, the meter beside them
             place(lenses, left, below + dpi(10f))
             place(meter, right - meter.measuredWidth, below + dpi(10f))
             // bottom: the dial against it, the pills in two columns at the sides, each just clear of
             // its rim (from the bottom up)
-            rad = min(dpi(150f), (right - left) / 2 - dpi(8f))
+            rad = min(dpi(100f), (right - left) / 2 - dpi(8f))
             ox = w / 2
-            oy = h - ins[3]
+            oy = h - ins[3] - rad / 2
             mid = 270.0
             fun stack(views: List<View>, alignRight: Boolean) {
                 var y = bottom
@@ -773,32 +825,17 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             }
             stack(leftStack, false)
             stack(topStack + bottomStack, true)
-            place(record, ox - record.measuredWidth / 2, oy - (rad * 0.42f).toInt() - record.measuredHeight / 2)
-            place(still, ox + (rad * 0.42f).toInt() - still.measuredWidth / 2, oy - (rad * 0.42f).toInt() - still.measuredHeight / 2)
-            fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), ox + rad + dpi(3f), oy)
-        }
-        // (the privacy indicator: the lenses and the meter below it; a pill under it aside)
-        privacy?.let { pr ->
-            val a = turned(pr)
-            a.inset(-gap.toFloat(), -gap.toFloat())
-            fun hit(v: View) = v.visibility != GONE && RectF.intersects(a, RectF(v.left.toFloat(), v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat()))
-            if (hit(lenses) || hit(meter)) {
-                val dy = (a.bottom - min(lenses.top, meter.top)).toInt()
-                lenses.offsetTopAndBottom(dy)
-                meter.offsetTopAndBottom(dy)
-            }
-            for (v in leftStack + topStack + bottomStack) {
-                if (!hit(v)) continue
-                v.offsetLeftAndRight(if (v.left + v.width / 2 < w / 2) (a.right - v.left).toInt() else (a.left - v.right).toInt())
-            }
+            place(record, ox - record.measuredWidth / 2, oy - record.measuredHeight / 2)
+            place(still, ox + (rad * 0.44f).toInt() - still.measuredWidth / 2, oy - still.measuredHeight / 2)
+            fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), ox + rad + dpi(3f), h)
         }
         keep(listOf(lenses, meter) + leftStack + topStack + bottomStack)
         // the scale's span: from the middle of the arc each way as far as no pill covers its ticks
-        // and labels (at most 80 degrees)
+        // and labels (at most 110 degrees)
         val pad = dp(3f)
         fun free(deg: Double): Boolean {
             val a = Math.toRadians(deg)
-            for (rr in listOf(rad + dp(2f), rad - dp(12f), rad - dp(30f))) {
+            for (rr in listOf(rad + dp(2f), rad - dp(12f), rad - dp(28f))) {
                 val x = ox + cos(a).toFloat() * rr
                 val y = oy + sin(a).toFloat() * rr
                 if (x < 0 || y < 0 || x > w || y > h) return false
@@ -807,12 +844,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             return true
         }
         var lo = mid
-        while (lo > mid - 80 && free(lo - 1)) lo -= 1
+        while (lo > mid - 110 && free(lo - 1)) lo -= 1
         var hi = mid
-        while (hi < mid + 80 && free(hi + 1)) hi += 1
+        while (hi < mid + 110 && free(hi + 1)) hi += 1
         if (hi - lo < 40) { lo = mid - 30; hi = mid + 30 }
         // (landscape: closest at the bottom, ∞ at the top; portrait: closest at the left)
-        focus.shape((ox - focus.left).toFloat(), (oy - focus.top).toFloat(), rad.toFloat(), lo + 3, hi - 3)
+        focus.shape((ox - focus.left).toFloat(), (oy - focus.top).toFloat(), rad.toFloat(), rad * 0.62f, lo + 3, hi - 3)
         scrim.layout(0, 0, w, h)
         pickerFor?.let { p ->
             // beside its pill: above it if there's room, else below; within the layer

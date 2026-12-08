@@ -274,6 +274,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             val path = if (Build.VERSION.SDK_INT >= 31) c?.cutoutPath else null
             val boxes = if (path != null) listOf(android.graphics.RectF().also { path.computeBounds(it, true) })
                 else c?.boundingRects?.map { android.graphics.RectF(it) } ?: emptyList()
+            hud.setHoleBox(boxes.filter { !it.isEmpty }.map { android.graphics.Rect(it.left.toInt(), it.top.toInt(), kotlin.math.ceil(it.right).toInt(), kotlin.math.ceil(it.bottom).toInt()) })
             for (b in boxes) {
                 if (b.isEmpty) continue
                 val w = root.width.toFloat().takeIf { it > 0 } ?: resources.displayMetrics.widthPixels.toFloat()
