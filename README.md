@@ -139,9 +139,10 @@ a turn): only the layer of controls turns, laid out for each.
 - Top left: the lenses; beside them the sound's meter, a bar a channel, a peak meter read each
   screen frame (up at once, down 24 dB a second, the highest held 1.5 s).
 - Bottom left: FPS, SHUTTER, ISO, AE·WB LOCK.
-- Right (portrait: bottom): the dial, the lens's distance on its rim (dragged in MF), the record
-  button at its centre (a glowing ring), the still button beside it; FORMAT and CODEC above it,
-  FOCUS, SOUND, DNG LJ92 and FILES below.
+- Right (portrait: bottom): the dial, a half disk against the screen's edge, the lens's distance
+  along its arc (dragged in MF; the distance itself at the marker), the record button in it (a
+  glowing ring), the still button beside it; FORMAT and CODEC above it, FOCUS, SOUND, DNG LJ92 and
+  FILES below (portrait: in two columns at its sides). The scale spans the arc where no pill is.
 - Pills read "LABEL [value]" and open their choices in the layer; toggles show a green light when
   on. The recorded frame: corner marks and a centre cross.
 

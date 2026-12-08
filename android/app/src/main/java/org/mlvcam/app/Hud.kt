@@ -200,9 +200,11 @@ class Chips(context: Context) : LinearLayout(context) {
     }
 }
 
-// The dial: a disk, the lens's distance on its left rim (∞ at the top, closest at the bottom: the
-// activity's MF scale, 0 .. max), the record button at its centre. Dragged around the rim in MF
-// (enabled); else it shows where AF has the lens.
+// The dial: a half disk against the screen's edge (its centre on the edge: the right one in
+// landscape, the bottom one in portrait), the lens's distance along its arc (the activity's MF
+// scale, 0 .. max: closest at `from`, ∞ at `to`, screen degrees clockwise from the right), the
+// distance itself at the marker. Dragged along the arc in MF (enabled); else it shows where AF has
+// the lens. The layer places it and gives it its centre and the scale's span (where no pill is).
 class FocusScale(context: Context) : View(context) {
     val max = 1000
     var progress = 0
@@ -216,56 +218,76 @@ class FocusScale(context: Context) : View(context) {
     var onChange: ((Int) -> Unit)? = null   // (dragged)
     var onRelease: (() -> Unit)? = null
 
+    // (the layer's: the centre in this view, the radius, the scale's span in degrees)
+    var cx = 0f
+    var cy = 0f
+    var radius = 0f
+    var from = 120.0
+    var to = 240.0
+    fun shape(cx: Float, cy: Float, radius: Float, from: Double, to: Double) {
+        this.cx = cx; this.cy = cy; this.radius = radius; this.from = from; this.to = to
+        invalidate()
+    }
+
     private val disk = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIAL }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.EDGE; style = Paint.Style.STROKE; strokeWidth = dp(1f) }
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; strokeWidth = dp(1f) }
     private val minor = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.FAINT; strokeWidth = dp(0.75f) }
     private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.REC; strokeWidth = dp(2.5f); strokeCap = Paint.Cap.ROUND }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; textSize = dp(9.5f); typeface = Look.SANS }
-    private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(11f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; textSize = dp(9.5f); typeface = Look.SANS; textAlign = Paint.Align.CENTER }
+    private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(11.5f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER }
+    private val oval = RectF()
 
-    // the scale: 120 degrees (closest: below left) to 240 (∞: above left), clockwise on screen
-    private fun angleOf(p: Int) = Math.toRadians(120.0 + 120.0 * p / max)
-    private val radius get() = min(width, height) / 2f - dp(1f)
+    private fun angleOf(p: Int) = from + (to - from) * p / max
+    private fun at(deg: Double, r: Float): Pair<Float, Float> {
+        val a = Math.toRadians(deg)
+        return Pair(cx + cos(a).toFloat() * r, cy + sin(a).toFloat() * r)
+    }
+    private fun line(c: Canvas, deg: Double, r0: Float, r1: Float, p: Paint) {
+        val (x0, y0) = at(deg, r0)
+        val (x1, y1) = at(deg, r1)
+        c.drawLine(x0, y0, x1, y1, p)
+    }
+    private fun text(c: Canvas, t: String, deg: Double, r: Float, p: Paint) {
+        val (x, y) = at(deg, r)
+        c.drawText(t, x, y + p.textSize / 3, p)
+    }
 
     override fun onDraw(c: Canvas) {
-        val cx = width / 2f
-        val cy = height / 2f
+        if (radius <= 0) return
         val r = radius
+        c.save()
+        c.clipRect(0, 0, width, height)   // (the half the screen shows)
         c.drawCircle(cx, cy, r, disk)
-        c.drawCircle(cx, cy, r, rim)
-        // fine ticks along the scale, the marked ones longer and labelled inside the rim
-        for (k in 0..24) {
-            val a = Math.toRadians(120.0 + 5.0 * k)
-            val ca = cos(a).toFloat()
-            val sa = sin(a).toFloat()
-            c.drawLine(cx + ca * (r - dp(5f)), cy + sa * (r - dp(5f)), cx + ca * (r - dp(1f)), cy + sa * (r - dp(1f)), minor)
-        }
+        oval.set(cx - r, cy - r, cx + r, cy + r)
+        c.drawArc(oval, 0f, 360f, false, rim)
+        // fine ticks along the scale, the marked ones longer and labelled inside the rim (but by
+        // the marker: the distance there)
+        val now = angleOf(progress)
+        val step = (to - from) / 24
+        for (k in 0..24) line(c, from + step * k, r - dp(5f), r - dp(1f), minor)
+        val near = Math.toDegrees((dp(20f) / (r - dp(20f))).toDouble())
         for ((p, t) in ticks) {
             val a = angleOf(p)
-            val ca = cos(a).toFloat()
-            val sa = sin(a).toFloat()
-            c.drawLine(cx + ca * (r - dp(10f)), cy + sa * (r - dp(10f)), cx + ca * (r - dp(1f)), cy + sa * (r - dp(1f)), tick)
-            val w = label.measureText(t)
-            c.drawText(t, cx + ca * (r - dp(18f)) - w / 2, cy + sa * (r - dp(18f)) + label.textSize / 3, label)
+            line(c, a, r - dp(10f), r - dp(1f), tick)
+            if (kotlin.math.abs(a - now) > near) text(c, t, a, r - dp(20f), label)
         }
-        val a = angleOf(progress)
-        val ca = cos(a).toFloat()
-        val sa = sin(a).toFloat()
-        c.drawLine(cx + ca * (r - dp(14f)), cy + sa * (r - dp(14f)), cx + ca * (r + dp(2f)), cy + sa * (r + dp(2f)), mark)
-        // the distance: above the record button
+        line(c, now, r - dp(12f), r + dp(2f), mark)
         value.color = if (isEnabled) valueColor else Look.DIM
-        c.drawText(valueText, cx, cy - r * 0.46f, value)
+        text(c, valueText, now, r - dp(24f), value)
+        c.restore()
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (!isEnabled) return false
-        val dx = e.x - width / 2f
-        val dy = e.y - height / 2f
-        if (e.actionMasked == MotionEvent.ACTION_DOWN && (hypot(dx, dy) < radius * 0.55f || dx > 0)) return false   // (the rim's left)
+        if (!isEnabled || radius <= 0) return false
+        val dx = e.x - cx
+        val dy = e.y - cy
         var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
-        if (deg < 0) deg += 360.0
-        val p = ((deg.coerceIn(120.0, 240.0) - 120.0) / 120.0 * max).roundToInt()
+        // (as the span goes: 90 .. 270 in landscape, 180 .. 360 in portrait)
+        while (deg < from - 60) deg += 360.0
+        while (deg > to + 60) deg -= 360.0
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && (hypot(dx, dy) < radius * 0.6f || deg < from - 15 || deg > to + 15)) return false
+        val p = ((deg.coerceIn(from, to) - from) / (to - from) * max).roundToInt()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -598,8 +620,6 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     // --- measuring and placing ---
 
-    private fun dial(w: Int, h: Int) = if (landscape) min(dpi(230f), h - dpi(96f)) else min(dpi(230f), w - dpi(110f))
-
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // the screen's size; turned, the layer's sides swap (the parent centres it, the rotation
         // lays it over the screen)
@@ -616,8 +636,6 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         status.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
         details.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
         for (v in listOf<View>(lenses, note) + leftStack + topStack + bottomStack) v.measure(any, any)
-        val d = dial(w, h)
-        at(focus, d, d)
         at(record, dpi(78f), dpi(78f))
         at(still, dpi(40f), dpi(40f))
         at(meter, dpi(26f), dpi(110f))
@@ -636,6 +654,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         val top = ins[1] + m
         val bottom = h - ins[3] - m
         fun place(v: View, x: Int, y: Int) = v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight)
+        fun fit(v: View, l0: Int, t0: Int, r0: Int, b0: Int) {
+            v.measure(MeasureSpec.makeMeasureSpec(r0 - l0, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(b0 - t0, MeasureSpec.EXACTLY))
+            v.layout(l0, t0, r0, b0)
+        }
         // a column of views from (x, y) down; alignRight: x is its right edge
         fun column(views: List<View>, x: Int, y0: Int, alignRight: Boolean): Int {
             var y = y0
@@ -654,35 +676,81 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             place(details, (w - details.measuredWidth) / 2, below + gap)
             below += gap + details.measuredHeight
         }
-        val d = focus.measuredWidth
+        val rects = mutableListOf<RectF>()
+        fun keep(views: List<View>) = views.filter { it.visibility != GONE }.forEach {
+            rects.add(RectF(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()))
+        }
+        // the dial: a half disk, its centre (ox, oy) on the screen's edge; its span: as free
+        val ox: Int
+        val oy: Int
+        val rad: Int
+        val mid: Double
         if (landscape) {
             // left: the lenses (top), the sound's meter, the exposure (bottom)
             place(lenses, left, below + dpi(10f))
             place(meter, left + lenses.measuredWidth + gap, below + dpi(10f))
             column(leftStack, left, bottom - height(leftStack), false)
-            // right: the dial (its centre a thumb from the edge), the pills above and below it
-            val cx = right - d / 2
-            val cy = (below + bottom) / 2 + dpi(6f)
-            place(focus, cx - d / 2, cy - d / 2)
+            // right: the dial against the edge, the pills above and below it at the edge (over its
+            // flat side, as the scale's along the arc)
+            rad = min(dpi(150f), (bottom - below) / 2)
+            ox = w - ins[2]
+            oy = (below + bottom) / 2 + dpi(4f)
+            mid = 180.0
             column(topStack, right, below + dpi(10f), true)
             column(bottomStack, right, bottom - height(bottomStack), true)
-            place(record, cx - record.measuredWidth / 2, cy - record.measuredHeight / 2)
-            place(still, cx + dpi(56f) - still.measuredWidth / 2, cy - still.measuredHeight / 2)
+            place(record, ox - (rad * 0.42f).toInt() - record.measuredWidth / 2, oy - record.measuredHeight / 2)
+            place(still, ox - (rad * 0.42f).toInt() - still.measuredWidth / 2, oy - (rad * 0.42f).toInt() - still.measuredHeight / 2)
+            fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), ox, oy + rad + dpi(3f))
         } else {
             // top: the lenses under the status, the meter beside them
             place(lenses, left, below + dpi(10f))
             place(meter, right - meter.measuredWidth, below + dpi(10f))
-            // bottom: the dial in the middle, the pills in two columns above it
-            val cx = w / 2
-            val cy = bottom - d / 2
-            place(focus, cx - d / 2, cy - d / 2)
-            place(record, cx - record.measuredWidth / 2, cy - record.measuredHeight / 2)
-            place(still, cx + dpi(56f) - still.measuredWidth / 2, cy - still.measuredHeight / 2)
-            val stacksBottom = cy - d / 2 - dpi(10f)
-            column(leftStack, left, stacksBottom - height(leftStack), false)
-            val rightStack = topStack + bottomStack
-            column(rightStack, right, stacksBottom - height(rightStack), true)
+            // bottom: the dial against it, the pills in two columns at the sides, each just clear of
+            // its rim (from the bottom up)
+            rad = min(dpi(150f), (right - left) / 2 - dpi(8f))
+            ox = w / 2
+            oy = h - ins[3]
+            mid = 270.0
+            fun stack(views: List<View>, alignRight: Boolean) {
+                var y = bottom
+                for (v in views.filter { it.visibility != GONE }.reversed()) {
+                    val inner = if (alignRight) right - v.measuredWidth else left + v.measuredWidth
+                    val dx = kotlin.math.abs(inner - ox).toFloat()
+                    val clear = rad + gap
+                    // (its lower corner, nearest the centre, out of the disk)
+                    var bottomY = y
+                    if (dx < clear) bottomY = min(bottomY, oy - kotlin.math.sqrt(clear.toFloat() * clear - dx * dx).toInt())
+                    place(v, if (alignRight) right - v.measuredWidth else left, bottomY - v.measuredHeight)
+                    y = bottomY - v.measuredHeight - gap
+                }
+            }
+            stack(leftStack, false)
+            stack(topStack + bottomStack, true)
+            place(record, ox - record.measuredWidth / 2, oy - (rad * 0.42f).toInt() - record.measuredHeight / 2)
+            place(still, ox + (rad * 0.42f).toInt() - still.measuredWidth / 2, oy - (rad * 0.42f).toInt() - still.measuredHeight / 2)
+            fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), ox + rad + dpi(3f), oy)
         }
+        keep(listOf(status, details, lenses, meter) + leftStack + topStack + bottomStack)
+        // the scale's span: from the middle of the arc each way as far as no pill covers its ticks
+        // and labels (at most 80 degrees)
+        val pad = dp(3f)
+        fun free(deg: Double): Boolean {
+            val a = Math.toRadians(deg)
+            for (rr in listOf(rad + dp(2f), rad - dp(12f), rad - dp(30f))) {
+                val x = ox + cos(a).toFloat() * rr
+                val y = oy + sin(a).toFloat() * rr
+                if (x < 0 || y < 0 || x > w || y > h) return false
+                if (rects.any { x >= it.left - pad && x <= it.right + pad && y >= it.top - pad && y <= it.bottom + pad }) return false
+            }
+            return true
+        }
+        var lo = mid
+        while (lo > mid - 80 && free(lo - 1)) lo -= 1
+        var hi = mid
+        while (hi < mid + 80 && free(hi + 1)) hi += 1
+        if (hi - lo < 40) { lo = mid - 30; hi = mid + 30 }
+        // (landscape: closest at the bottom, ∞ at the top; portrait: closest at the left)
+        focus.shape((ox - focus.left).toFloat(), (oy - focus.top).toFloat(), rad.toFloat(), lo + 3, hi - 3)
         scrim.layout(0, 0, w, h)
         pickerFor?.let { p ->
             // beside its pill: above it if there's room, else below; within the layer
