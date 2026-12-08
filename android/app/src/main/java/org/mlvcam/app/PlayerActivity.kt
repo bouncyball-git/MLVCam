@@ -215,6 +215,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         zoom.setScale(scale, scale)
         zoom.postTranslate(tx, ty)
         view.setTransform(zoom)
+        view.invalidate()   // (else the new transform shows only with the next frame)
     }
 
     private val tick = object : Runnable {
