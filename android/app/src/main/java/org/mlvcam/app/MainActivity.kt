@@ -155,7 +155,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 cameraIndex = pos
                 prefs.edit().putString("camera", cameras[pos].key).apply()
                 loadModes()
-                reopen()
+                reconfigure()
             }
         }
         formatPill.onSelect = onSelect@{ pos ->
@@ -167,7 +167,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 if (output) {   // another RAW16 output: the camera opened again
                     fillFps()
                     choosePreviewSize()
-                    reopen()
+                    reconfigure()
                 } else {
                     updateOverlay()
                 }
@@ -178,7 +178,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             if (f != null && f != fps && !recording) {
                 fps = f
                 prefs.edit().putInt("fps", f).apply()
-                reopen()
+                reconfigure()
             }
         }
 
@@ -455,7 +455,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         applyExposure()
         val before = fps
         fillFps()   // (manual: rates the AE ranges don't have)
-        if (fps != before) reopen()
+        if (fps != before) reconfigure()
     }
 
     private fun showExposure() {
@@ -541,6 +541,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun reopen() {
         closeCamera()
         openIfReady()
+    }
+
+    // Another lens, size or rate: the camera opened again without closing it (the native side keeps
+    // the device and the microphone when it's the same camera: no status bar from Android)
+    private fun reconfigure() {
+        if (recording) return
+        cameraOpen = false
+        openIfReady()   // (now, or when the preview's new size has taken)
     }
 
     // --- focus ---
@@ -993,17 +1001,20 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             } else {
                 info.add(Seg("● STBY", "rec", Look.GOOD, samples = REC_W))
             }
-            info.add(Seg(String.format(Locale.US, "%.1f fps", s.measuredFps), "rec", samples = listOf("888.8 fps")))
+            // (the rate measured and the data rate: one balloon)
+            val rate = String.format(Locale.US, "%.1f fps", s.measuredFps)
+            val area = recordArea()
+            if (area == null) info.add(Seg(rate, "rec", samples = listOf("888.8 fps")))
             line.add(Seg("${s.fps} fps", "fps", samples = listOf("888 fps")))
             line.add(Seg(shutter, "shutter", samples = listOf("1/8888")))
             line.add(Seg("ISO ${s.iso}", "iso", samples = listOf("ISO 88888")))
             line.add(Seg(if (manual) "M" else if (lockBox.isChecked) "AE·L" else "AE", "lock", samples = listOf("AE·L")))
             cameras.getOrNull(cameraIndex)?.let { line.add(Seg(it.label.substringBefore(' '), "lens", samples = cameras.map { c -> c.label.substringBefore(' ') })) }
-            recordArea()?.let { a ->
+            area?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)
                 line.add(Seg("${a[0]}×${a[1]}", "format", samples = listOf("8888×8888")))
                 line.add(Seg(CODECS[codec].label, "codec", samples = CODECS.map { it.label }))
-                info.add(Seg(String.format(Locale.US, "≈%.0f MB/s", mbs), "rec", samples = listOf("≈888 MB/s")))
+                info.add(Seg(String.format(Locale.US, "%s · ≈%.0f MB/s", rate, mbs), "rec", samples = listOf("888.8 fps · ≈888 MB/s")))
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)
                 val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes
@@ -1037,10 +1048,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     s.stagingSize, s.encodeMs, capacity, s.withoutMeta))
             }
         }
-        // (the camera reopening for a new choice: the balloons kept as they were, not "closed" a
-        // moment; closed for longer than 3 s, said)
-        if (s.open) { closedTicks = 0; shownOpen = true }
-        if (s.open || !shownOpen || ++closedTicks > 12) hud.setStatus(line, info, more)
+        // (the camera opening again for a new choice: the balloons kept as they were until its
+        // frames come, not "closed", "ISO 0" or without their sizes a moment; longer than 3 s, said)
+        val streaming = s.open && s.measuredFps > 0 && recordArea() != null
+        if (streaming) { closedTicks = 0; shownOpen = true }
+        if (streaming || !shownOpen || ++closedTicks > 12) hud.setStatus(line, info, more)
         hud.setSound(s.soundChannels, s.soundOverruns > 0)
         val still = Native.lastStill()
         if (still.isNotEmpty() && still != lastStillShown) {

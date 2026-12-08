@@ -205,7 +205,11 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
 
 bool Camera::open(const std::string& id, const std::string& physicalId, const std::string& make, const std::string& model, int fps,
                   int rawWidth, int rawHeight, std::string* error) {
-    close();
+    // the same camera device (another of its lenses, size or rate): kept open, its session made
+    // again; so is the microphone (opening either again, Android shows its status bar a while)
+    const bool keep = device_ && id == id_ && !recording_;
+    if (keep) CloseSession();
+    else close();
     wantW_ = rawWidth;
     wantH_ = rawHeight;
     id_ = id;
@@ -232,14 +236,16 @@ bool Camera::open(const std::string& id, const std::string& physicalId, const st
         maxZoom_ = Entry(chars, ACAMERA_SCALER_AVAILABLE_MAX_DIGITAL_ZOOM, &e) ? std::max(1.0f, e.data.f[0]) : 1.0f;
         ACameraMetadata_free(chars);
     }
-    deviceCallbacks_.context = this;
-    deviceCallbacks_.onDisconnected = OnDisconnected;
-    deviceCallbacks_.onError = OnError;
-    const camera_status_t st = ACameraManager_openCamera(manager_, id.c_str(), &deviceCallbacks_, &device_);
-    if (st != ACAMERA_OK) {
-        device_ = nullptr;
-        if (error) *error = "can't open camera " + id + " (" + std::to_string(int(st)) + ")";
-        return false;
+    if (!keep) {
+        deviceCallbacks_.context = this;
+        deviceCallbacks_.onDisconnected = OnDisconnected;
+        deviceCallbacks_.onError = OnError;
+        const camera_status_t st = ACameraManager_openCamera(manager_, id.c_str(), &deviceCallbacks_, &device_);
+        if (st != ACAMERA_OK) {
+            device_ = nullptr;
+            if (error) *error = "can't open camera " + id + " (" + std::to_string(int(st)) + ")";
+            return false;
+        }
     }
     std::lock_guard<std::mutex> lk(mutex_);
     error_.clear();
@@ -472,6 +478,12 @@ bool Camera::ApplyExposure(std::string* error) {
 void Camera::close() {
     if (recording_) stopRecording(nullptr);
     sound_.stop();
+    CloseSession();
+    if (device_) ACameraDevice_close(device_), device_ = nullptr;
+}
+
+// the session, its request, outputs and RAW reader; the device and the microphone kept
+void Camera::CloseSession() {
     if (session_) {
         ACameraCaptureSession_stopRepeating(session_);
         ACameraCaptureSession_close(session_);
@@ -493,7 +505,6 @@ void Camera::close() {
     }
     if (rawOutput_) ACaptureSessionOutput_free(rawOutput_), rawOutput_ = nullptr;
     if (previewOutput_) ACaptureSessionOutput_free(previewOutput_), previewOutput_ = nullptr;
-    if (device_) ACameraDevice_close(device_), device_ = nullptr;
     if (rawWindow_) ANativeWindow_release(rawWindow_), rawWindow_ = nullptr;
     if (reader_) AImageReader_delete(reader_), reader_ = nullptr;   // (waits for its listener)
     if (preview_) ANativeWindow_release(preview_), preview_ = nullptr;

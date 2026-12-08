@@ -126,6 +126,8 @@ public:
     // The frame rate frames come at: manual exposure's exact one, else the AE range's
     int frameRate() const { return exposure_.mode == Exposure::kManual ? wantFps_ : fps_; }
 
+    const std::string& cameraId() const { return id_; }
+
     // The microphone, with the camera (its sound in recordings; a level meter meanwhile)
     bool setSound(bool on, std::string* error);
 
@@ -165,6 +167,7 @@ private:
     PhoneFrame Stored(const PhoneFrame& f) const;             // moved to the recorded frame's
     void StillLoop();
     void SetError(const std::string& e);
+    void CloseSession();
     int PictureRotation() const;
 
     ACameraManager* manager_ = nullptr;

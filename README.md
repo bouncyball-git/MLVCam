@@ -141,7 +141,7 @@ camera/microphone indicator.
   turned, it takes the choice it stops on; a tap on the chosen one closes it.
   Each balloon is as wide as the widest it may say, so none changes size as values change.
 - Along the bottom, centred, a balloon for each part of the status: ● STBY in green
-  (standby) or "● REC" and the timecode in red, the frame rate measured, MB/s, the space free and
+  (standby) or "● REC" and the timecode in red, the frame rate measured and MB/s (one balloon), the space free and
   its minutes, where the lens is focused (⌖, in AF's state's colour); amber for what needs looking
   at. A tap shows the recording's details above them (the space: the files). The last balloon:
   the mute button (muted: the microphone off, the meter there but flat) and the sound's meter, a bar a channel (a peak meter read each screen frame: up at
