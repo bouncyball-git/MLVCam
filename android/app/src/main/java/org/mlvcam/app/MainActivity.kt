@@ -61,15 +61,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var preview: SurfaceView
     private lateinit var previewFrame: AspectFrame
     private lateinit var overlay: CropOverlay
-    private lateinit var statusText: TextView
     private lateinit var recordButton: View
     private lateinit var hud: Hud
     private lateinit var codecPill: Pill
     private var codec = 1   // CODECS' index: 0 uncompressed, 1 LJ92, 2 LJ92 fine, 3 LJ92 small
     private lateinit var soundBox: CheckBox
-    private lateinit var losslessBox: CheckBox
     private lateinit var lockBox: CheckBox
-    private lateinit var lensChips: Chips
+    private lateinit var lensChips: Pill
     private lateinit var formatPill: Pill
     private lateinit var fpsPill: Pill
     private lateinit var isoPill: Pill
@@ -127,11 +125,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         previewFrame = findViewById(R.id.previewFrame)
         overlay = findViewById(R.id.overlay)
         hud = findViewById(R.id.hud)
-        statusText = hud.status
         recordButton = hud.record
         codecPill = hud.codec
         soundBox = hud.sound
-        losslessBox = hud.dng
         lockBox = hud.lock
         lensChips = hud.lenses
         formatPill = hud.format
@@ -143,14 +139,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         hud.meter.source = { Native.soundMeter() }
 
         codec = prefs.getInt("codec", 1).coerceIn(0, CODECS.size - 1)
-        losslessBox.isChecked = prefs.getBoolean("dngLossless", true)
         codecPill.items = CODECS.map { it.label }
         codecPill.setSelection(codec)
         codecPill.onSelect = onSelect@{ pos ->
             codec = pos
             prefs.edit().putInt("codec", pos).apply()
         }
-        losslessBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("dngLossless", on).apply() }
         soundBox.isChecked = prefs.getBoolean("sound", false)
         soundBox.setOnCheckedChangeListener { _, on ->
             prefs.edit().putBoolean("sound", on).apply()
@@ -296,13 +290,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         cameras = findCameras(getSystemService(Context.CAMERA_SERVICE) as CameraManager)
         Log.i(TAG, "cameras: " + cameras.joinToString { "${it.label} (${it.key})" })
         if (cameras.isEmpty()) {
-            statusText.text = "No camera with RAW output on this phone."
+            hud.setStatus(listOf(Seg("No camera with RAW output on this phone.")), emptyList(), "")
             return
         }
         val saved = prefs.getString("camera", null)
         cameraIndex = cameras.indexOfFirst { it.key == saved }.takeIf { it >= 0 }
             ?: cameras.indexOfFirst { it.label.startsWith("1×") }.coerceAtLeast(0)
-        lensChips.items = cameras.map { it.label.substringBefore(' ') }
+        lensChips.items = cameras.map { it.label }
         lensChips.setSelection(cameraIndex)
         loadModes()
         applyExposure()
@@ -371,7 +365,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             return
         }
         if (results.isNotEmpty() && results[0] == PackageManager.PERMISSION_GRANTED) openIfReady()
-        else statusText.text = "MLVCam needs the camera."
+        else hud.setStatus(listOf(Seg("MLVCam needs the camera.")), emptyList(), "")
     }
 
     // The microphone as the box says (asked for the first time it's on)
@@ -936,7 +930,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun takeStill() {
         if (!cameraOpen || !storageReady(true)) return
         val path = File(outputDir(), "IMG_${stamp()}_${System.currentTimeMillis() % 1000}.dng").absolutePath
-        val lossless = losslessBox.isChecked
+        val lossless = codec != 0   // (the stills as the video: LJ92 unless uncompressed)
         val drive = dest.drive
         worker.execute {
             if (!Native.takeStill(path, lossless, drive)) {
@@ -976,52 +970,58 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             Log.i(TAG, String.format(Locale.US, "rec %.0f s: %d written, %d dropped, %.0f MB, buffer %.0f MB, staging %d, encode %.1f ms",
                 s.recordSeconds, s.written, s.dropped, s.bytes / 1e6, s.ringUsed / 1048576.0, s.stagingUsed, s.encodeMs))
         showFocus(s)
-        // the status: one line, its parts apart (red for recording, amber for what needs looking at);
-        // the recording's details under it (shown when it's tapped)
-        val line = android.text.SpannableStringBuilder()
+        // the toolbar: its parts apart, each the setting it opens (red for recording, amber for what
+        // needs looking at); the recording's details under it (shown when its state is tapped)
+        val line = mutableListOf<Seg>()   // (the toolbar: the settings)
+        val info = mutableListOf<Seg>()   // (the status bar)
         val more = android.text.SpannableStringBuilder()
-        fun add(sb: android.text.SpannableStringBuilder, text: String, color: Int? = null, newLine: Boolean = false) {
-            if (newLine && sb.isNotEmpty()) sb.append("\n")
-            else if (sb.isNotEmpty() && sb === line) {
-                val at = sb.length
-                sb.append(if (hud.landscape) "  │  " else " │ ")
-                sb.setSpan(android.text.style.ForegroundColorSpan(Look.FAINT), at, sb.length, 0)
-            }
+        fun add(sb: android.text.SpannableStringBuilder, text: String, color: Int? = null) {
             val at = sb.length
             sb.append(text)
             if (color != null) sb.setSpan(android.text.style.ForegroundColorSpan(color), at, sb.length, 0)
         }
         if (!s.open) {
-            cameras.getOrNull(cameraIndex)?.let { add(line, "${it.label} closed") }
+            cameras.getOrNull(cameraIndex)?.let { line.add(Seg("${it.label} closed", "lens")) }
         } else {
             val shutter = if (s.exposureNs > 0) "1/${(1e9 / s.exposureNs).toInt()}" else "-"
             if (s.recording) {
                 val secs = s.recordSeconds.toInt()
-                add(line, String.format(Locale.US, "● REC %02d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60), Look.REC)
+                info.add(Seg(String.format(Locale.US, "● REC %02d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60), "rec", Look.REC, samples = REC_W))
             } else {
-                add(line, "STBY", Look.DIM)
+                info.add(Seg("● STBY", "rec", Look.GOOD, samples = REC_W))
             }
-            add(line, String.format(Locale.US, "%.1f/%d fps", s.measuredFps, s.fps))
-            add(line, String.format(Locale.US, "%s  ISO %d  %s", shutter, s.iso, if (manual) "M" else if (lockBox.isChecked) "L" else "A"))
-            cameras.getOrNull(cameraIndex)?.let { add(line, it.label) }
+            info.add(Seg(String.format(Locale.US, "%.1f fps", s.measuredFps), "rec", samples = listOf("888.8 fps")))
+            line.add(Seg("${s.fps} fps", "fps", samples = listOf("888 fps")))
+            line.add(Seg(shutter, "shutter", samples = listOf("1/8888")))
+            line.add(Seg("ISO ${s.iso}", "iso", samples = listOf("ISO 88888")))
+            line.add(Seg(if (manual) "M" else if (lockBox.isChecked) "AE·L" else "AE", "lock", samples = listOf("AE·L")))
+            cameras.getOrNull(cameraIndex)?.let { line.add(Seg(it.label.substringBefore(' '), "lens", samples = cameras.map { c -> c.label.substringBefore(' ') })) }
             recordArea()?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)
-                // (portrait: on a line of its own, the status's second)
-                add(line, String.format(Locale.US, "%d×%d %s", a[0], a[1], CODECS[codec].label), newLine = !hud.landscape)
-                add(line, String.format(Locale.US, "≈%.0f MB/s", mbs))
+                line.add(Seg("${a[0]}×${a[1]}", "format", samples = listOf("8888×8888")))
+                line.add(Seg(CODECS[codec].label, "codec", samples = CODECS.map { it.label }))
+                info.add(Seg(String.format(Locale.US, "≈%.0f MB/s", mbs), "rec", samples = listOf("≈888 MB/s")))
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)
                 val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes
                 if (free >= 0) {
                     val minutes = (free / 1e6 / mbs / 60).toLong()
-                    add(line, String.format(Locale.US, "%s %.0f GB ≈%d min", to.label, free / 1e9, minutes), if (minutes < 2) Look.WARN else null)
+                    val where = if (to.drive != null) "${to.label} free" else "free"
+                    info.add(Seg(String.format(Locale.US, "%s %.0f GB ≈%d min", where, free / 1e9, minutes), "files", if (minutes < 2) Look.WARN else null,
+                        samples = listOf("$where 888 GB ≈888 min")))
                 }
             }
-            if (magnify > 1) add(line, String.format(Locale.US, "MAGNIFIED ×%.0f", magnify), Look.WARN)
-            if (s.recording && s.dropped > 0) add(line, "${s.dropped} DROPPED", Look.WARN)
-            if (s.recording && s.ringUsed * 2 > s.ringSize) add(line, "BUFFER ${100 * s.ringUsed / s.ringSize.coerceAtLeast(1)}%", Look.WARN)
-            if (saving) add(line, "saving…", Look.WARN)
-            if (s.stillsPending > 0) add(line, "still…")
+            if (focusInfo[0] > 0) {
+                line.add(Seg(focusChips.items.getOrElse(focusMode) { "AF" }, "focus", samples = focusChips.items))
+                // (where the lens is: MF's, or AF's in its state's colour)
+                info.add(Seg("⌖ " + focusScale.valueText, "focus", if (focusMode == 2) null else focusScale.valueColor,
+                    samples = listOf("⌖ 88 cm", "⌖ 8.8 m")))
+            }
+            if (magnify > 1) info.add(Seg(String.format(Locale.US, "MAGNIFIED ×%.0f", magnify), "rec", Look.WARN))
+            if (s.recording && s.dropped > 0) info.add(Seg("${s.dropped} DROPPED", "rec", Look.WARN))
+            if (s.recording && s.ringUsed * 2 > s.ringSize) info.add(Seg("BUFFER ${100 * s.ringUsed / s.ringSize.coerceAtLeast(1)}%", "rec", Look.WARN))
+            if (saving) info.add(Seg("saving…", "rec", Look.WARN))
+            if (s.stillsPending > 0) info.add(Seg("still…", "rec"))
             // the details
             add(more, String.format(Locale.US, "RAW %dx%d %d-bit", s.rawWidth, s.rawHeight, s.bits))
             if (s.soundChannels > 0) add(more, String.format(Locale.US, "   sound %s%s", if (s.soundChannels == 2) "stereo" else "mono",
@@ -1034,7 +1034,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     s.stagingSize, s.encodeMs, capacity, s.withoutMeta))
             }
         }
-        hud.setStatus(line, more)
+        hud.setStatus(line, info, more)
         hud.setSound(s.soundChannels, s.soundOverruns > 0)
         val still = Native.lastStill()
         if (still.isNotEmpty() && still != lastStillShown) {
@@ -1059,3 +1059,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 data class Destination(val label: String, val root: File, val removable: Boolean, val drive: Drive? = null) {
     fun same(o: Destination) = label == o.label && root == o.root && drive?.tree == o.drive?.tree
 }
+
+// (the recording state's balloon: as wide as its widest)
+private val REC_W = listOf("● REC 88:88:88", "● STBY")

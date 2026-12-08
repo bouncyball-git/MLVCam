@@ -2,11 +2,11 @@
 // activity stays portrait (the preview and the camera session never restart, a recording goes on
 // through a turn): this layer alone turns, laid out for portrait or landscape.
 //
-// A cinema camera's screen: the picture first, the controls small at its edges on thin glass. A
-// one-line status across the top; the exposure's pills stacked bottom-left, the lenses top-left;
-// on the right a dial, the lens's distance on its rim and the record button at its centre, the
-// other pills stacked above and below it. Pills open their choices inside the layer (a Spinner's
-// popup wouldn't turn).
+// A cinema camera's screen: the picture first, little over it. The toolbar across the top says
+// what's set and records (each part of it a control: a tap opens its choices in a drop-down under
+// it, inside the layer: a Spinner's popup wouldn't turn); on the right (portrait: at the bottom)
+// the dial, the lens's distance on its ring and the record button at its centre; the sound's
+// meter. The settings' Pills and Toggles hold the choices; they aren't on the screen.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
@@ -83,7 +83,7 @@ private fun TextView.pillText() {
 }
 
 // A choice: "LABEL [value]" on a pill; a tap opens its choices in the layer
-class Pill(context: Context, private val label: String) : TextView(context) {
+class Pill(context: Context, val label: String) : TextView(context) {
     var items: List<String> = emptyList()
         set(v) {
             field = v
@@ -135,7 +135,7 @@ class Pill(context: Context, private val label: String) : TextView(context) {
 }
 
 // On or off: a pill with a light, green when on (a CheckBox: isChecked and its listener as before)
-class Toggle(context: Context, private val label: String) : CheckBox(context) {
+class Toggle(context: Context, val label: String) : CheckBox(context) {
     init {
         buttonDrawable = null
         pillText()
@@ -164,55 +164,11 @@ class Toggle(context: Context, private val label: String) : CheckBox(context) {
     }
 }
 
-// Several, one chosen (the lenses): small chips
-class Chips(context: Context) : LinearLayout(context) {
-    var items: List<String> = emptyList()
-        set(v) { field = v; build() }
-    var selection = -1
-        private set
-    var onSelect: ((Int) -> Unit)? = null
-
-    fun setSelection(i: Int) {
-        selection = i
-        for (k in 0 until childCount) getChildAt(k).isActivated = k == i
-    }
-
-    private fun build() {
-        removeAllViews()
-        items.forEachIndexed { k, label ->
-            val t = TextView(context)
-            t.text = label
-            t.pillText()
-            t.minWidth = dpi(40f)
-            t.background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_activated), panelDrawable(t, 14f, Look.ON, Look.ON))
-                addState(intArrayOf(), panelDrawable(t, 14f))
-            }
-            t.setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_activated), intArrayOf()), intArrayOf(Look.ON_TEXT, Look.TEXT)))
-            t.isActivated = k == selection
-            t.setOnClickListener {
-                if (!isEnabled || k == selection) return@setOnClickListener
-                setSelection(k)
-                onSelect?.invoke(k)
-            }
-            val lp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-            lp.setMargins(0, 0, dpi(5f), dpi(5f))
-            addView(t, lp)
-        }
-    }
-
-    override fun setEnabled(enabled: Boolean) {
-        super.setEnabled(enabled)
-        alpha = if (enabled) 1f else 0.4f
-        for (k in 0 until childCount) getChildAt(k).isEnabled = enabled
-    }
-}
-
-// The dial: a half disk against the screen's edge (its centre on the edge: the right one in
-// landscape, the bottom one in portrait), the lens's distance along its arc (the activity's MF
-// scale, 0 .. max: closest at `from`, ∞ at `to`, screen degrees clockwise from the right), the
-// distance itself at the marker. Dragged along the arc in MF (enabled); else it shows where AF has
-// the lens. The layer places it and gives it its centre and the scale's span (where no pill is).
+// The dial: an arch, a band half a ring round with rounded ends, open to the screen's edge (the
+// right one in landscape, the bottom one in portrait), the record button at its centre; the lens's
+// distance along the band (the activity's MF scale, 0 .. max: closest at `from`, ∞ at `to`, screen
+// degrees clockwise from the right), the distance itself at the marker. Dragged along the band in
+// MF (enabled); else it shows where AF has the lens. The layer places it and gives it its shape.
 class FocusScale(context: Context) : View(context) {
     val max = 1000
     var progress = 0
@@ -226,26 +182,39 @@ class FocusScale(context: Context) : View(context) {
     var onChange: ((Int) -> Unit)? = null   // (dragged)
     var onRelease: (() -> Unit)? = null
 
-    // (the layer's: the centre in this view, the radius, the scale's span in degrees)
-    var cx = 0f
-    var cy = 0f
-    var radius = 0f
-    var inner = 0f   // the inner circle (the record button in it; the scale between it and the rim)
-    var from = 120.0
-    var to = 240.0
-    fun shape(cx: Float, cy: Float, radius: Float, inner: Float, from: Double, to: Double) {
-        this.cx = cx; this.cy = cy; this.radius = radius; this.inner = inner; this.from = from; this.to = to
+    override fun setEnabled(enabled: Boolean) {
+        val was = isEnabled
+        super.setEnabled(enabled)
+        if (was != enabled) (parent as? View)?.requestLayout()
+    }
+
+    // (the layer's: the centre in this view, the band's radii, the arch's span and the scale's)
+    private var cx = 0f
+    private var cy = 0f
+    private var outer = 0f
+    private var inner = 0f
+    private var archFrom = 90.0
+    private var archTo = 270.0
+    var from = 96.0
+        private set
+    var to = 264.0
+        private set
+    fun shape(cx: Float, cy: Float, outer: Float, inner: Float, archFrom: Double, archTo: Double, from: Double, to: Double) {
+        this.cx = cx; this.cy = cy; this.outer = outer; this.inner = inner
+        this.archFrom = archFrom; this.archTo = archTo; this.from = from; this.to = to
+        bandPath = null
         invalidate()
     }
 
-    private val disk = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIAL }
-    private val core = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 }
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.EDGE; style = Paint.Style.STROKE; strokeWidth = dp(1f) }
-    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; strokeWidth = dp(1f) }
-    private val minor = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.FAINT; strokeWidth = dp(0.75f) }
-    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.REC; strokeWidth = dp(2.5f); strokeCap = Paint.Cap.ROUND }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; textSize = dp(9.5f); typeface = Look.SANS; textAlign = Paint.Align.CENTER }
-    private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(11.5f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40FFFFFF; style = Paint.Style.FILL }
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000; style = Paint.Style.FILL }
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x59FFFFFF; style = Paint.Style.STROKE; strokeWidth = dp(1f) }
+    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; strokeWidth = dp(1.25f) }
+    private val minor = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt(); strokeWidth = dp(0.75f) }
+    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.REC; strokeWidth = dp(3f); strokeCap = Paint.Cap.ROUND }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; textSize = dp(10f); typeface = Look.SANS; textAlign = Paint.Align.CENTER }
+    private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(12f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER }
+    private var bandPath: android.graphics.Path? = null
 
     private fun angleOf(p: Int) = from + (to - from) * p / max
     private fun at(deg: Double, r: Float): Pair<Float, Float> {
@@ -262,23 +231,31 @@ class FocusScale(context: Context) : View(context) {
         c.drawText(t, x, y + p.textSize / 3, p)
     }
 
-    override fun onDraw(c: Canvas) {
-        if (radius <= 0) return
-        val r = radius
-        c.save()
-        c.clipRect(0, 0, width, height)   // (the half the screen shows)
-        c.drawCircle(cx, cy, r, disk)
-        c.drawCircle(cx, cy, r, rim)
-        if (inner > 0) {
-            c.drawCircle(cx, cy, inner, core)
-            c.drawCircle(cx, cy, inner, rim)
+    // the band: the arch's middle line stroked as wide as the band, its ends round
+    private fun band(): android.graphics.Path {
+        bandPath?.let { return it }
+        val mid = (outer + inner) / 2
+        val arc = android.graphics.Path().apply {
+            addArc(RectF(cx - mid, cy - mid, cx + mid, cy + mid), archFrom.toFloat(), (archTo - archFrom).toFloat())
         }
-        // fine ticks along the scale, the marked ones longer and labelled inside the rim (but by
-        // the marker: the distance there)
+        val out = android.graphics.Path()
+        Paint().apply { style = Paint.Style.STROKE; strokeWidth = outer - inner; strokeCap = Paint.Cap.ROUND }.getFillPath(arc, out)
+        bandPath = out
+        return out
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (outer <= 0) return
+        val b = band()
+        c.drawPath(b, shade)
+        c.drawPath(b, fill)
+        c.drawPath(b, edge)
+        val w = outer - inner
+        // fine ticks along the band's outer edge, the marked ones longer, their labels in the band
+        // (but where another one is, or the distance)
         val now = angleOf(progress)
-        val step = (to - from) / 24
-        for (k in 0..24) line(c, from + step * k, r - dp(5f), r - dp(1f), minor)
-        // (a label where another one is, or the distance, left out)
+        val n = 60
+        for (k in 0..n) line(c, from + (to - from) * k / n, outer - dp(7f), outer - dp(2f), minor)
         val taken = mutableListOf<RectF>()
         fun box(t: String, deg: Double, rr: Float, p: Paint): RectF {
             val (x, y) = at(deg, rr)
@@ -286,31 +263,35 @@ class FocusScale(context: Context) : View(context) {
             val hh = p.textSize / 2 + dp(1f)
             return RectF(x - hw, y - hh, x + hw, y + hh)
         }
-        taken.add(box(valueText, now, r - dp(24f), value))
+        val labelR = inner + w * 0.38f
+        // (the distance beside the marker, on the side toward the arch's middle)
+        val off = Math.toDegrees(((value.measureText(valueText) / 2 + dp(6f)) / labelR).toDouble())
+        val valueAt = if (now < (from + to) / 2) now + off else now - off
+        taken.add(box(valueText, valueAt, labelR, value))
         for ((p, t) in ticks) {
             val a = angleOf(p)
-            line(c, a, r - dp(10f), r - dp(1f), tick)
-            val b = box(t, a, r - dp(20f), label)
-            if (taken.none { RectF.intersects(it, b) }) {
-                taken.add(b)
-                text(c, t, a, r - dp(20f), label)
+            line(c, a, outer - dp(13f), outer - dp(2f), tick)
+            val bx = box(t, a, labelR, label)
+            if (taken.none { RectF.intersects(it, bx) }) {
+                taken.add(bx)
+                text(c, t, a, labelR, label)
             }
         }
-        line(c, now, r - dp(12f), r + dp(2f), mark)
+        line(c, now, inner + dp(3f), outer - dp(1f), mark)
         value.color = if (isEnabled) valueColor else Look.DIM
-        text(c, valueText, now, r - dp(24f), value)
-        c.restore()
+        text(c, valueText, valueAt, labelR, value)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (!isEnabled || radius <= 0) return false
+        if (!isEnabled || outer <= 0) return false
         val dx = e.x - cx
         val dy = e.y - cy
         var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
-        // (as the span goes: 90 .. 270 in landscape, 180 .. 360 in portrait)
-        while (deg < from - 60) deg += 360.0
-        while (deg > to + 60) deg -= 360.0
-        if (e.actionMasked == MotionEvent.ACTION_DOWN && (hypot(dx, dy) < max(inner, radius * 0.5f) || deg < from - 15 || deg > to + 15)) return false
+        // (as the arch goes: 90 .. 270 in landscape, 180 .. 360 in portrait)
+        while (deg < archFrom - 60) deg += 360.0
+        while (deg > archTo + 60) deg -= 360.0
+        val r = hypot(dx, dy)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && (r < inner - dp(10f) || r > outer + dp(14f) || deg < archFrom - 8 || deg > archTo + 8)) return false
         val p = ((deg.coerceIn(from, to) - from) / (to - from) * max).roundToInt()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
@@ -324,14 +305,18 @@ class FocusScale(context: Context) : View(context) {
     }
 }
 
-// The record button: a red ring with a glow and "REC"; recording (activated), a red square
+// The record button: at rest a pale red disc in a dark ring, "REC" on it; recording (activated) the
+// disc bright, a white square on it, a red glow breathing around it
 class RecordButton(context: Context) : View(context) {
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.REC; style = Paint.Style.STROKE; strokeWidth = dp(2.5f) }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66000000 }
-    private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.REC }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x8C000000.toInt() }
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40FFFFFF; style = Paint.Style.STROKE; strokeWidth = dp(1f) }
+    private val pale = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x73C8463C }
+    private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1.5f) }
+    private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Look.REC; textSize = dp(14f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER; letterSpacing = 0.08f
+        color = 0xD9FFFFFF.toInt(); textSize = dp(15f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER; letterSpacing = 0.06f
     }
 
     init {
@@ -341,8 +326,11 @@ class RecordButton(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         val r = min(w, h) / 2f
-        glow.shader = RadialGradient(w / 2f, h / 2f, r, intArrayOf(0x00FF3B30, 0x00FF3B30, 0x80FF3B30.toInt(), 0x00FF3B30),
-            floatArrayOf(0f, 0.6f, 0.78f, 1f), Shader.TileMode.CLAMP)
+        glow.shader = RadialGradient(w / 2f, h / 2f, r, intArrayOf(0x00FF3B30, 0x00FF3B30, 0x99FF3B30.toInt(), 0x00FF3B30),
+            floatArrayOf(0f, 0.62f, 0.78f, 1f), Shader.TileMode.CLAMP)
+        val d = r * 0.66f
+        disc.shader = RadialGradient(w / 2f, h / 2f - d * 0.35f, d * 1.3f, intArrayOf(0xFFFF5A4E.toInt(), 0xFFE0281E.toInt(), 0xFFB0140E.toInt()),
+            floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
     }
 
     override fun setActivated(activated: Boolean) {
@@ -354,17 +342,28 @@ class RecordButton(context: Context) : View(context) {
         val cx = width / 2f
         val cy = height / 2f
         val r = min(width, height) / 2f
-        c.drawCircle(cx, cy, r, glow)
-        val inner = r * 0.74f
-        c.drawCircle(cx, cy, inner, fill)
-        c.drawCircle(cx, cy, inner, ring)
+        val d = r * 0.66f * (if (isPressed) 0.94f else 1f)
         if (isActivated) {
-            val s = inner * 0.62f
-            c.drawRoundRect(RectF(cx - s, cy - s, cx + s, cy + s), dp(5f), dp(5f), solid)
+            // (the glow breathing: 1.6 s a breath)
+            val t = (System.nanoTime() / 1_000_000L % 1600L) / 1600.0
+            glow.alpha = (150 + 105 * (0.5 + 0.5 * sin(t * 2 * Math.PI))).toInt()
+            c.drawCircle(cx, cy, r, glow)
+        }
+        c.drawCircle(cx, cy, r * 0.8f, ring)
+        c.drawCircle(cx, cy, r * 0.8f, rim)
+        if (isActivated) {
+            c.drawCircle(cx, cy, d, disc)
+            line.color = 0xFFFF7A70.toInt()
+            c.drawCircle(cx, cy, d - dp(3f), line)
+            val s = d * 0.36f
+            c.drawRoundRect(RectF(cx - s, cy - s, cx + s, cy + s), dp(3f), dp(3f), white)
+            postInvalidateOnAnimation()
         } else {
+            c.drawCircle(cx, cy, d, pale)
+            line.color = 0x40FFFFFF
+            c.drawCircle(cx, cy, d - dp(3f), line)
             c.drawText("REC", cx, cy + text.textSize / 3, text)
         }
-        if (isPressed) c.drawCircle(cx, cy, inner, fill)
     }
 
     override fun drawableStateChanged() {
@@ -373,9 +372,103 @@ class RecordButton(context: Context) : View(context) {
     }
 }
 
-// The sound's level: a small panel, a bar a channel from -60 to 0 dBFS (green, amber past -12,
-// red past -3), as a peak meter: read each screen frame (`source`: channels, dB left, dB right,
-// the peaks since its last call), up at once, down at 24 dB a second, the highest held 1.5 s
+// The mute button, by the sound's meter: a speaker; muted (activated), struck through
+class MuteButton(context: Context) : View(context) {
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.FILL }
+    private val wave = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.STROKE; strokeWidth = dp(1.5f); strokeCap = Paint.Cap.ROUND }
+    private val strike = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.REC; strokeWidth = dp(2f); strokeCap = Paint.Cap.ROUND }
+
+    init {
+        isClickable = true
+        contentDescription = "sound"
+    }
+
+    override fun setActivated(activated: Boolean) {
+        super.setActivated(activated)
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val s = min(width, height) / 2f
+        val cx = width / 2f
+        val cy = height / 2f
+        val u = s * 0.55f
+        ink.color = if (isActivated) Look.DIM else Look.TEXT
+        wave.color = ink.color
+        val body = android.graphics.Path().apply {
+            moveTo(cx - u, cy - u * 0.35f); lineTo(cx - u * 0.45f, cy - u * 0.35f); lineTo(cx + u * 0.15f, cy - u * 0.85f)
+            lineTo(cx + u * 0.15f, cy + u * 0.85f); lineTo(cx - u * 0.45f, cy + u * 0.35f); lineTo(cx - u, cy + u * 0.35f); close()
+        }
+        c.drawPath(body, ink)
+        if (isActivated) {
+            c.drawLine(cx - u * 1.05f, cy - u * 0.95f, cx + u * 1.05f, cy + u * 0.95f, strike)
+        } else {
+            val o = RectF(cx - u * 0.35f, cy - u * 0.6f, cx + u * 0.75f, cy + u * 0.6f)
+            c.drawArc(o, -45f, 90f, false, wave)
+            val o2 = RectF(cx - u * 0.55f, cy - u * 1.0f, cx + u * 1.05f, cy + u * 1.0f)
+            c.drawArc(o2, -45f, 90f, false, wave)
+        }
+    }
+}
+
+// A row of balloons (the bars' parts, each its own), centred or from the left, in as many lines as
+// it needs
+class Balloons(context: Context, private val centred: Boolean) : ViewGroup(context) {
+    private val gap get() = dpi(6f)
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        var x = 0
+        var lines = 0
+        var lineH = 0
+        var height = 0
+        for (k in 0 until childCount) {
+            val v = getChildAt(k)
+            if (v.visibility == GONE) continue
+            v.measure(any, any)
+            if (lines == 0 || (x > 0 && x + v.measuredWidth > w)) {
+                if (lines > 0) height += lineH + gap
+                lines++
+                x = 0
+                lineH = 0
+            }
+            x += v.measuredWidth + gap
+            lineH = max(lineH, v.measuredHeight)
+        }
+        height += lineH
+        setMeasuredDimension(w, height)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l
+        val views = (0 until childCount).map { getChildAt(it) }.filter { it.visibility != GONE }
+        // the lines: as measured
+        val lines = mutableListOf<MutableList<View>>()
+        var x = 0
+        for (v in views) {
+            if (lines.isEmpty() || (x > 0 && x + v.measuredWidth > w)) { lines.add(mutableListOf()); x = 0 }
+            lines.last().add(v)
+            x += v.measuredWidth + gap
+        }
+        var y = 0
+        for (line in lines) {
+            val lw = line.sumOf { it.measuredWidth } + gap * (line.size - 1)
+            val lh = line.maxOf { it.measuredHeight }
+            var lx = if (centred) (w - lw) / 2 else 0
+            for (v in line) {
+                v.layout(lx, y + (lh - v.measuredHeight) / 2, lx + v.measuredWidth, y + (lh - v.measuredHeight) / 2 + v.measuredHeight)
+                lx += v.measuredWidth + gap
+            }
+            y += lh + gap
+        }
+    }
+}
+
+// The sound's level: a bar a channel from -60 to 0 dBFS (green, amber past -12, red past -3),
+// lengthwise in the status bar (L above R); a peak meter, read each screen frame (`source`:
+// channels, dB left, dB right, the peaks since its last call), up at once, down at 24 dB a second,
+// the highest held 1.5 s
 class LevelMeter(context: Context) : View(context) {
     var source: (() -> DoubleArray)? = null
     var lost = false
@@ -384,11 +477,9 @@ class LevelMeter(context: Context) : View(context) {
     private val hold = doubleArrayOf(-60.0, -60.0)
     private val holdUntil = longArrayOf(0, 0)
     private var lastNs = 0L
-    private val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.PANEL }
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.EDGE; style = Paint.Style.STROKE; strokeWidth = dp(0.75f) }
     private val bar = Paint()
     private val track = Paint().apply { color = 0x26FFFFFF }
-    private val mark = Paint().apply { color = Look.FAINT; strokeWidth = dp(0.75f) }
+    private val mark = Paint().apply { color = 0x40000000 }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; textSize = dp(8f); typeface = Look.SANS; textAlign = Paint.Align.CENTER }
     private val tick = object : Runnable {
         override fun run() {
@@ -433,42 +524,219 @@ class LevelMeter(context: Context) : View(context) {
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val box = RectF(0f, 0f, w, h)
-        c.drawRoundRect(box, dp(10f), dp(10f), panel)
-        c.drawRoundRect(box, dp(10f), dp(10f), edge)
-        val top = dp(8f)
-        val bottom = h - dp(16f)
-        fun y(db: Double) = (bottom - (bottom - top) * ((db + 60) / 60).coerceIn(0.0, 1.0)).toFloat()
         val n = if (channels >= 2) 2 else 1
-        val bw = dp(5f)
-        val span = bw * n + dp(3f) * (n - 1)
-        for (db in listOf(-6.0, -12.0, -20.0, -40.0)) c.drawLine(dp(4f), y(db), w - dp(4f), y(db), mark)
+        val lx = dp(9f)   // (the channels' letters)
+        val x0 = lx + dp(3f)
+        val x1 = w
+        fun x(db: Double) = (x0 + (x1 - x0) * ((db + 60) / 60).coerceIn(0.0, 1.0)).toFloat()
+        val bh = dp(4f)
+        val span = bh * n + dp(3f) * (n - 1)
         for (k in 0 until n) {
-            val x = (w - span) / 2 + k * (bw + dp(3f))
-            c.drawRect(x, top, x + bw, bottom, track)
+            val y = (h - span) / 2 + k * (bh + dp(3f))
+            c.drawRect(x0, y, x1, y + bh, track)
             val d = level[k]
             bar.color = if (d > -3) Look.REC else if (d > -12) Look.WARN else Look.GOOD
-            c.drawRect(x, y(d), x + bw, bottom, bar)
+            c.drawRect(x0, y, x(d), y + bh, bar)
+            for (db in listOf(-6.0, -12.0, -20.0, -40.0)) c.drawRect(x(db) - dp(0.5f), y, x(db) + dp(0.5f), y + bh, mark)
             bar.color = if (hold[k] > -3) Look.REC else Look.TEXT
-            if (hold[k] > -59) c.drawRect(x, y(hold[k]) - dp(1f), x + bw, y(hold[k]) + dp(1f), bar)
+            if (hold[k] > -59) c.drawRect(x(hold[k]) - dp(1f), y, x(hold[k]) + dp(1f), y + bh, bar)
+            label.color = if (lost) Look.WARN else Look.DIM
+            c.drawText(if (n == 1) "♪" else if (k == 0) "L" else "R", lx / 2, y + bh / 2 + label.textSize / 3, label)
         }
-        label.color = if (lost) Look.WARN else Look.DIM
-        c.drawText(if (n == 2) "L R" else "♪", w / 2, h - dp(4f), label)
     }
 }
 
-// The layer: every control, laid out for portrait or landscape; its picker and messages
+// A part of the toolbar: its text, the setting it opens (null: none), its colour; `joined`: close
+// to the one before (no bar between); `newLine`: a new line in portrait
+class Seg(val text: String, val key: String? = null, val color: Int? = null, val joined: Boolean = false, val newLine: Boolean = false,
+          val samples: List<String> = emptyList())   // (its balloon as wide as the widest of these: its width fixed)
+
+// A drop-down's choices as a wheel: the chosen one at its centre, in a band; the others above and
+// below it, smaller and fading toward its ends. Turned (dragged or flung) it stops on a choice and
+// takes it (`chosen`); a tap on another turns it there; a tap on the centre's closes it (`done`).
+class Wheel(context: Context) : View(context) {
+    var done: (() -> Unit)? = null
+    private var items: List<String> = emptyList()
+    private var selection = 0
+    private var chosen: ((Int) -> Unit)? = null
+    private var minW = 0f
+    private val rowH = dp(34f)
+    private val rows = 5
+    private var offset = 0f   // (the centre's place along the choices, px: choice k at k × rowH)
+    private val scroller = android.widget.Scroller(context, android.view.animation.DecelerateInterpolator(1.6f))
+    private var turning = false
+    private var velocity: android.view.VelocityTracker? = null
+    private var downY = 0f
+    private var downOffset = 0f
+    private var dragged = false
+    private var ticked = -1
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEB101216.toInt() }
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.EDGE; style = Paint.Style.STROKE; strokeWidth = dp(1f) }
+    private val band = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x24FFFFFF }
+    private val bandEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40FFFFFF; style = Paint.Style.STROKE; strokeWidth = dp(1f) }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Look.SANS; textAlign = Paint.Align.CENTER; fontFeatureSettings = "tnum" }
+    private val clip = android.graphics.Path()
+
+    fun set(items: List<String>, selection: Int, chosen: (Int) -> Unit, minWidth: Float) {
+        this.items = items
+        this.selection = selection.coerceIn(0, max(0, items.size - 1))
+        this.chosen = chosen
+        minW = minWidth
+        scroller.forceFinished(true)
+        turning = false
+        offset = this.selection * rowH
+        ticked = this.selection
+        requestLayout()
+        invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        text.textSize = dp(14f)
+        text.typeface = Look.SANS_BOLD
+        val widest = items.maxOfOrNull { text.measureText(it) } ?: 0f
+        val w = maxOf(dp(116f), widest + dp(52f), minW).toInt()
+        setMeasuredDimension(resolveSize(w, widthMeasureSpec), (rowH * rows).toInt())
+    }
+
+    private fun maxOffset() = max(0, items.size - 1) * rowH
+    private fun index() = (offset / rowH).roundToInt().coerceIn(0, max(0, items.size - 1))
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val r = dp(14f)
+        val cy = h / 2
+        c.drawRoundRect(RectF(0f, 0f, w, h), r, r, bg)
+        val bandRect = RectF(dp(6f), cy - rowH / 2, w - dp(6f), cy + rowH / 2)
+        c.drawRoundRect(bandRect, dp(10f), dp(10f), band)
+        c.drawRoundRect(bandRect, dp(10f), dp(10f), bandEdge)
+        clip.reset()
+        clip.addRoundRect(RectF(0f, 0f, w, h), r, r, android.graphics.Path.Direction.CW)
+        c.save()
+        c.clipPath(clip)
+        val first = max(0, ((offset - cy) / rowH).toInt() - 1)
+        val last = min(items.size - 1, ((offset + cy) / rowH).toInt() + 1)
+        for (k in first..last) {
+            val y = cy + k * rowH - offset
+            val d = (kotlin.math.abs(y - cy) / cy).coerceIn(0f, 1f)
+            val centre = kotlin.math.abs(y - cy) < rowH / 2
+            text.typeface = if (centre) Look.SANS_BOLD else Look.SANS
+            text.textSize = dp(14f) * (1 - 0.24f * d)
+            text.color = if (centre) Look.TEXT else 0xFFFFFFFF.toInt()
+            text.alpha = (255 * (1 - d) * (1 - d)).toInt().coerceIn(0, 255)
+            c.drawText(items[k], w / 2, y + text.textSize / 3, text)
+        }
+        c.restore()
+        c.drawRoundRect(RectF(dp(0.5f), dp(0.5f), w - dp(0.5f), h - dp(0.5f)), r, r, edge)
+    }
+
+    // a light tick at each choice passed
+    private fun tick() {
+        val k = index()
+        if (k != ticked) {
+            ticked = k
+            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+
+    private fun turnTo(k: Int) {
+        scroller.forceFinished(true)
+        scroller.startScroll(0, offset.roundToInt(), 0, (k * rowH - offset).roundToInt(), 240)
+        turning = true
+        postInvalidateOnAnimation()
+    }
+
+    // stopped: on a choice, taken
+    private fun settle() {
+        val k = index()
+        offset = k * rowH
+        invalidate()
+        if (k != selection && items.isNotEmpty()) {
+            selection = k
+            chosen?.invoke(k)
+        }
+    }
+
+    override fun computeScroll() {
+        if (scroller.computeScrollOffset()) {
+            offset = scroller.currY.toFloat()
+            tick()
+            postInvalidateOnAnimation()
+        } else if (turning) {
+            turning = false
+            settle()
+        }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (items.isEmpty()) return true
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                scroller.forceFinished(true)
+                turning = false
+                velocity?.recycle()
+                velocity = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
+                downY = e.y
+                downOffset = offset
+                dragged = false
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                velocity?.addMovement(e)
+                val dy = e.y - downY
+                if (!dragged && kotlin.math.abs(dy) > slop) dragged = true
+                if (dragged) {
+                    // (past the ends: a third as far)
+                    var o = downOffset - dy
+                    if (o < 0) o /= 3 else if (o > maxOffset()) o = maxOffset() + (o - maxOffset()) / 3
+                    offset = o
+                    tick()
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                velocity?.addMovement(e)
+                if (dragged) {
+                    val v = velocity!!.apply { computeCurrentVelocity(1000) }.yVelocity
+                    scroller.fling(0, offset.roundToInt(), 0, -v.roundToInt(), 0, 0, 0, maxOffset().roundToInt())
+                    // (it stops on a choice)
+                    val end = ((scroller.finalY / rowH).roundToInt().coerceIn(0, max(0, items.size - 1)) * rowH).roundToInt()
+                    scroller.finalY = end
+                    if (scroller.duration < 200) scroller.extendDuration(200)
+                    turning = true
+                    postInvalidateOnAnimation()
+                } else {
+                    val k = ((offset + e.y - height / 2f) / rowH).roundToInt()
+                    if (k == index()) done?.invoke()
+                    else if (k in items.indices) turnTo(k)
+                }
+                velocity?.recycle()
+                velocity = null
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                velocity?.recycle()
+                velocity = null
+                turnTo(index())
+            }
+        }
+        return true
+    }
+}
+
+// The layer: the toolbar, the dial, the meter; the drop-downs and messages
 class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, attrs) {
-    // the status line (a tap: the recording's details below it)
-    val status = TextView(context).apply {
-        textSize = 10.5f
-        typeface = Look.SANS
-        fontFeatureSettings = "tnum"
-        letterSpacing = 0.03f
-        setTextColor(Look.TEXT)
-        gravity = Gravity.CENTER
-        setPadding(dpi(14f), dpi(5f), dpi(14f), dpi(5f))
-        background = panelDrawable(this, 13f)
+    // the settings' balloons along the top (a tap: that setting's choices), the status's along the
+    // bottom (a tap: the recording's details above them); the mute button and the sound's meter in
+    // a balloon at the bottom's right
+    private val topRow = Balloons(context, true)
+    private val bottomRow = Balloons(context, true)
+    val mute = MuteButton(context)
+    private val soundBalloon = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = panelDrawable(this, 15f)
+        setPadding(dpi(4f), 0, dpi(12f), 0)
     }
     private val details = TextView(context).apply {
         visibility = GONE
@@ -481,8 +749,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         background = panelDrawable(this, 11f)
     }
     private var detailsOpen = false
-    val lenses = Chips(context)
-    val meter = LevelMeter(context).apply { visibility = GONE }
+    val meter = LevelMeter(context)
+    // the settings (their choices; the toolbar shows them)
+    val lenses = Pill(context, "LENS")
     val format = Pill(context, "FORMAT")
     val fps = Pill(context, "FPS")
     val shutter = Pill(context, "SHUTTER")
@@ -490,30 +759,20 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val lock = Toggle(context, "AE·WB LOCK")
     val codec = Pill(context, "CODEC")
     val sound = Toggle(context, "SOUND")
-    val dng = Toggle(context, "DNG LJ92")
     val focusModes = Pill(context, "FOCUS")
-    val files = TextView(context).apply {
-        text = "FILES ›"
-        pillText()
-        setTextColor(Look.TEXT)
-        background = panelDrawable(this, 14f)
-    }
+    val files = TextView(context)   // (its click: the files)
     val focus = FocusScale(context)
     val record = RecordButton(context)
     val still = ImageButton(context).apply { background = context.getDrawable(R.drawable.still_button); contentDescription = "still" }
-    private val leftStack: List<View> = listOf(fps, shutter, iso, lock)
-    private val topStack: List<View> = listOf(format, codec)
-    private val bottomStack: List<View> = listOf(focusModes, sound, dng, files)
+
+    private val pills = mapOf("lens" to lenses, "format" to format, "fps" to fps, "shutter" to shutter, "iso" to iso,
+        "codec" to codec, "focus" to focusModes)
+    // (off and on, said as their drop-downs say them)
+    private val toggles = mapOf("lock" to Triple(lock, "AE·WB auto", "AE·WB locked"))
 
     private val scrim = View(context).apply { visibility = GONE; setOnClickListener { closePicker() } }
-    private val pickerList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private val picker = ScrollView(context).apply {
-        visibility = GONE
-        background = panelDrawable(this, 12f, 0xD9101216.toInt())
-        isVerticalScrollBarEnabled = false
-        addView(pickerList)
-    }
-    private var pickerFor: Pill? = null
+    private val picker = Wheel(context).apply { visibility = GONE; done = { closePicker() } }
+    private var pickerAt: RectF? = null   // (the toolbar's part it opened from, the layer's coordinates)
     private val note = TextView(context).apply {
         visibility = GONE
         typeface = Look.SANS
@@ -528,32 +787,110 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     var landscape = false
         private set
     private var turn = 0   // the layer's rotation: 0, 90 or -90
-    private var insetPortrait = IntArray(4)   // left, top, right, bottom: the screen's (system bars, cutout)
+    private var insetPortrait = IntArray(4)   // left, top, right, bottom: the screen's (cutout)
     var focusShown = true
-        set(v) { field = v; focusModes.visibility = if (v) VISIBLE else GONE; requestLayout() }
+        set(v) { field = v; requestLayout() }
+
+    // each bar's parts: their places in its text, their keys
+    private var lastTop: List<Seg> = emptyList()
+    private var lastBottom: List<Seg> = emptyList()
+    private var lastMore: CharSequence = ""
 
     init {
         clipChildren = false
         focusModes.items = listOf("AF-C", "AF-S", "MF")
-        for (v in listOf(focus, status, details, lenses, meter) + leftStack + topStack + bottomStack + listOf(record, still)) addView(v)
-        for (p in listOf(format, fps, shutter, iso, codec, focusModes)) p.opener = { openPicker(it) }
-        status.setOnClickListener {
-            detailsOpen = !detailsOpen
-            details.visibility = if (detailsOpen && details.text.isNotEmpty()) VISIBLE else GONE
+        soundBalloon.addView(mute, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
+        soundBalloon.addView(meter, LinearLayout.LayoutParams(dpi(84f), dpi(22f)))
+        for (v in listOf(focus, topRow, bottomRow, details, record, still)) addView(v)
+        bottomRow.addView(soundBalloon)   // (the status's last balloon)
+        mute.isActivated = !sound.isChecked
+        mute.setOnClickListener {
+            if (!sound.isEnabled) message("sound: not now") else sound.isChecked = !sound.isChecked
+            mute.isActivated = !sound.isChecked
         }
         addView(scrim)
         addView(picker)
         addView(note)
     }
 
-    // The status line and the details under it (shown when the line is tapped)
-    fun setStatus(line: CharSequence, more: CharSequence) {
-        status.text = line
+    // The settings' balloons (top), the status's (bottom) and the details above the latter (shown
+    // when the recording's state is tapped)
+    fun setStatus(topSegs: List<Seg>, bottomSegs: List<Seg>, more: CharSequence) {
+        lastTop = topSegs
+        lastBottom = bottomSegs
+        lastMore = more
+        fill(topRow, topSegs)
+        fill(bottomRow, bottomSegs)
+        mute.isActivated = !sound.isChecked
         details.text = more
         val show = detailsOpen && more.isNotEmpty()
         if ((details.visibility == VISIBLE) != show) {
             details.visibility = if (show) VISIBLE else GONE
             requestLayout()
+        }
+    }
+
+    private fun fill(row: Balloons, segs: List<Seg>) {
+        // (the bottom row's last: the sound's balloon, kept)
+        val tail = if (row === bottomRow) 1 else 0
+        while (row.childCount - tail > segs.size) row.removeViewAt(segs.size)
+        while (row.childCount - tail < segs.size) {
+            row.addView(TextView(context).apply {
+                textSize = 11f
+                typeface = Look.SANS
+                fontFeatureSettings = "tnum"
+                letterSpacing = 0.03f
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                includeFontPadding = false
+                setPadding(dpi(12f), 0, dpi(12f), 0)
+                minHeight = dpi(30f)
+                minimumHeight = dpi(30f)
+                setOnClickListener { v ->
+                    val x = (row.left + v.left).toFloat()
+                    val y = (row.top + v.top).toFloat()
+                    open(v.tag as String?, RectF(x, y, x + v.width, y + v.height))
+                }
+            }, row.childCount - tail)
+        }
+        var changed = false
+        segs.forEachIndexed { k, g ->
+            val t = row.getChildAt(k) as TextView
+            if (t.text.toString() != g.text) { t.text = g.text; changed = true }
+            t.setTextColor(g.color ?: Look.TEXT)
+            t.tag = g.key
+            // (the width fixed: the widest it may say, the text itself if it says more)
+            val textW = (g.samples + g.text).maxOf { t.paint.measureText(it) }
+            val px = kotlin.math.ceil(textW).toInt() + t.paddingLeft + t.paddingRight
+            if (t.minWidth != px) { t.width = px; changed = true }
+            val tint = if (g.color == Look.REC) 0x59FF3B30 else Look.PANEL
+            if (t.getTag(R.id.hud) != tint) {
+                t.background = panelDrawable(t, 15f, tint)
+                t.setTag(R.id.hud, tint)
+            }
+        }
+        if (changed) row.requestLayout()
+    }
+
+    private fun open(key: String?, anchor: RectF) {
+        val p = pills[key]
+        val t = toggles[key]
+        when {
+            key == null || key == "rec" -> {
+                detailsOpen = !detailsOpen
+                setStatus(lastTop, lastBottom, lastMore)
+            }
+            key == "files" -> files.performClick()
+            p != null -> {
+                if (!p.isEnabled) { message("${p.label.lowercase()}: not now"); return }
+                if (p.items.isEmpty()) return
+                openPicker(p.label, p.items, p.selection, anchor) { p.choose(it) }
+            }
+            t != null -> {
+                val (box, off, on) = t
+                if (!box.isEnabled) { message("${box.label.lowercase()}: not now"); return }
+                openPicker(box.label, listOf(off, on), if (box.isChecked) 1 else 0, anchor) { box.isChecked = it == 1 }
+            }
         }
     }
 
@@ -586,7 +923,6 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         fun apply() {
             rotation = t.toFloat()
             landscape = t != 0
-            lenses.orientation = if (landscape) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             requestLayout()
         }
         // (not shown yet: at once; an animation there may never end, the turn lost)
@@ -682,28 +1018,18 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         postDelayed(hideNote, 2400)
     }
 
-    private fun openPicker(p: Pill) {
-        pickerFor = p
-        pickerList.removeAllViews()
-        p.items.forEachIndexed { k, item ->
-            val t = TextView(context)
-            t.text = item
-            t.textSize = 12f
-            t.typeface = Look.SANS
-            t.setTextColor(if (k == p.selection) Look.ON_TEXT else Look.TEXT)
-            if (k == p.selection) t.background = panelDrawable(t, 8f, Look.ON, Look.ON)
-            t.setPadding(dpi(12f), dpi(7f), dpi(12f), dpi(7f))
-            t.setOnClickListener { closePicker(); p.choose(k) }
-            pickerList.addView(t, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
+    // the choices under the balloon `anchor`, as a wheel; a new choice: `chosen`
+    private fun openPicker(title: String, items: List<String>, selection: Int, anchor: RectF, chosen: (Int) -> Unit) {
+        pickerAt = anchor
+        picker.contentDescription = title
+        picker.set(items, selection, chosen, anchor.width())
         scrim.visibility = VISIBLE
         picker.visibility = VISIBLE
         requestLayout()
-        picker.post { pickerList.getChildAt(p.selection.coerceAtLeast(0))?.let { picker.scrollTo(0, it.top - picker.height / 3) } }
     }
 
     fun closePicker() {
-        pickerFor = null
+        pickerAt = null
         scrim.visibility = GONE
         picker.visibility = GONE
     }
@@ -720,145 +1046,84 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         val w = if (landscape) sh else sw
         val h = if (landscape) sw else sh
         setMeasuredDimension(w, h)
-        val ins = insets()
-        val m = dpi(10f)
-        val inner = w - ins[0] - ins[2] - 2 * m
+        val side = side()
+        val inner = w - 2 * side
         val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         fun at(v: View, width: Int, height: Int) = v.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
-        status.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
+        // the rows: the width between the margins, their balloons centred
+        topRow.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
+        bottomRow.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
         details.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
-        for (v in listOf<View>(lenses, note) + leftStack + topStack + bottomStack) v.measure(any, any)
-        at(record, dpi(72f), dpi(72f))
-        at(still, dpi(28f), dpi(28f))
-        at(meter, dpi(26f), dpi(110f))
+        note.measure(any, any)
+        at(record, dpi(96f), dpi(96f))
+        at(still, dpi(40f), dpi(40f))
         at(scrim, w, h)
-        picker.measure(MeasureSpec.makeMeasureSpec(dpi(220f), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.6f).toInt(), MeasureSpec.AT_MOST))
+        picker.measure(MeasureSpec.makeMeasureSpec(dpi(240f), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.62f).toInt(), MeasureSpec.AT_MOST))
+    }
+
+    // the margin at either side, the same both sides (the larger: the camera's hole's)
+    private fun side(): Int {
+        val ins = insets()
+        return max(ins[0], ins[2]) + dpi(10f)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = r - l
         val h = b - t
         val ins = insets()
-        val m = dpi(10f)
         val gap = dpi(6f)
-        val left = ins[0] + m
-        val right = w - ins[2] - m
-        val top = ins[1] + m
-        val bottom = h - ins[3] - m
+        val side = side()
+        val left = side
+        val right = w - side
+        val top = ins[1] + dpi(10f)
+        val bottom = h - ins[3] - dpi(10f)
         fun place(v: View, x: Int, y: Int) = v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight)
         fun fit(v: View, l0: Int, t0: Int, r0: Int, b0: Int) {
             v.measure(MeasureSpec.makeMeasureSpec(r0 - l0, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(b0 - t0, MeasureSpec.EXACTLY))
             v.layout(l0, t0, r0, b0)
         }
-        // a column of views from (x, y) down; alignRight: x is its right edge
-        fun column(views: List<View>, x: Int, y0: Int, alignRight: Boolean): Int {
-            var y = y0
-            for (v in views) {
-                if (v.visibility == GONE) continue
-                place(v, if (alignRight) x - v.measuredWidth else x, y)
-                y += v.measuredHeight + gap
-            }
-            return y - gap
-        }
-        fun height(views: List<View>) = views.filter { it.visibility != GONE }.let { vs -> vs.sumOf { it.measuredHeight } + gap * (vs.size - 1).coerceAtLeast(0) }
 
-        place(status, (w - status.measuredWidth) / 2, top)
-        var below = top + status.measuredHeight
-        if (details.visibility == VISIBLE) {
-            place(details, (w - details.measuredWidth) / 2, below + gap)
-            below += gap + details.measuredHeight
-        }
-        val rects = mutableListOf<RectF>()
-        // (each at its widest, from the side it's aligned to: the scale's span the same whatever
-        // they show; the status apart: its line comes and goes)
-        fun keep(views: List<View>) = views.filter { it.visibility != GONE }.forEach {
-            val wide = max(it.width, (it as? Pill)?.widest ?: 0).toFloat()
-            val l0 = if (it.left + it.width / 2 > w / 2) it.right - wide else it.left.toFloat()
-            rects.add(RectF(l0, it.top.toFloat(), l0 + wide, it.bottom.toFloat()))
-        }
-        // the dial: a half disk, its centre (ox, oy) on the screen's edge; its span: as free
-        val ox: Int
-        val oy: Int
-        val rad: Int
-        val mid: Double
+        // the settings along the top, the status along the bottom, both centred; the details above
+        // the status
+        place(topRow, left, top)
+        val statusBottom = top + topRow.measuredHeight
+        val infoTop = bottom - bottomRow.measuredHeight
+        place(bottomRow, left, infoTop)
+        if (details.visibility == VISIBLE) place(details, (w - details.measuredWidth) / 2, infoTop - gap - details.measuredHeight)
+
+        // the arch: between the bars, open to the edge (right; portrait: bottom), the record
+        // button at its centre, the still button by it
+        val outer: Float
+        val ox: Float
+        val oy: Float
         if (landscape) {
-            // left: the lenses (top), the sound's meter, the exposure (bottom)
-            place(lenses, left, below + dpi(10f))
-            place(meter, left + lenses.measuredWidth + gap, below + dpi(10f))
-            column(leftStack, left, bottom - height(leftStack), false)
-            // right: the dial, its centre half its radius in from the edge, between the pills above
-            // and below it at the edge (over its rim, as the scale's on its far side); the record
-            // button at its centre, the still button by it in the inner circle
-            rad = min(dpi(100f), (bottom - below) / 2)
-            ox = w - ins[2] - rad / 2
-            val topEnd = column(topStack, right, below + dpi(10f), true)
-            val bottomStart = bottom - height(bottomStack)
-            column(bottomStack, right, bottomStart, true)
-            oy = (topEnd + bottomStart) / 2
-            mid = 180.0
-            place(record, ox - record.measuredWidth / 2, oy - record.measuredHeight / 2)
-            place(still, ox - still.measuredWidth / 2, oy - (rad * 0.44f).toInt() - still.measuredHeight / 2)
-            fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), w, oy + rad + dpi(3f))
+            outer = min(dp(150f), (infoTop - statusBottom - 2 * gap) / 2f)
+            val band = outer * 0.36f
+            ox = right - band / 2
+            oy = (statusBottom + infoTop) / 2f
+            fit(focus, (ox - outer - dp(4f)).toInt(), (oy - outer - dp(4f)).toInt(), (ox + band / 2 + dp(4f)).toInt(), (oy + outer + dp(4f)).toInt())
+            focus.shape(ox - focus.left, oy - focus.top, outer, outer - band, 90.0, 270.0, 94.0, 266.0)
+            place(still, (ox - still.measuredWidth / 2).toInt(), (oy - dp(66f) - still.measuredHeight / 2).toInt())
         } else {
-            // top: the lenses under the status, the meter beside them
-            place(lenses, left, below + dpi(10f))
-            place(meter, right - meter.measuredWidth, below + dpi(10f))
-            // bottom: the dial against it, the pills in two columns at the sides, each just clear of
-            // its rim (from the bottom up)
-            rad = min(dpi(100f), (right - left) / 2 - dpi(8f))
-            ox = w / 2
-            oy = h - ins[3] - rad / 2
-            mid = 270.0
-            fun stack(views: List<View>, alignRight: Boolean) {
-                var y = bottom
-                for (v in views.filter { it.visibility != GONE }.reversed()) {
-                    val wide = max(v.measuredWidth, (v as? Pill)?.widest ?: 0)   // (its place the same whatever it shows)
-                    val inner = if (alignRight) right - wide else left + wide
-                    val dx = kotlin.math.abs(inner - ox).toFloat()
-                    val clear = rad + gap
-                    // (its lower corner, nearest the centre, out of the disk)
-                    var bottomY = y
-                    if (dx < clear) bottomY = min(bottomY, oy - kotlin.math.sqrt(clear.toFloat() * clear - dx * dx).toInt())
-                    place(v, if (alignRight) right - v.measuredWidth else left, bottomY - v.measuredHeight)
-                    y = bottomY - v.measuredHeight - gap
-                }
-            }
-            stack(leftStack, false)
-            stack(topStack + bottomStack, true)
-            place(record, ox - record.measuredWidth / 2, oy - record.measuredHeight / 2)
-            place(still, ox + (rad * 0.44f).toInt() - still.measuredWidth / 2, oy - still.measuredHeight / 2)
-            fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), ox + rad + dpi(3f), h)
+            outer = min(dp(165f), (right - left) / 2f - dp(10f))
+            val band = outer * 0.36f
+            ox = w / 2f
+            oy = infoTop - gap - band / 2
+            fit(focus, (ox - outer - dp(4f)).toInt(), (oy - outer - dp(4f)).toInt(), (ox + outer + dp(4f)).toInt(), (oy + band / 2 + dp(4f)).toInt())
+            focus.shape(ox - focus.left, oy - focus.top, outer, outer - band, 180.0, 360.0, 184.0, 356.0)
+            place(still, (ox + dp(66f) - still.measuredWidth / 2).toInt(), (oy - still.measuredHeight / 2).toInt())
         }
-        keep(listOf(lenses, meter) + leftStack + topStack + bottomStack)
-        // the scale's span: from the middle of the arc each way as far as no pill covers its ticks
-        // and labels (at most 110 degrees)
-        val pad = dp(3f)
-        fun free(deg: Double): Boolean {
-            val a = Math.toRadians(deg)
-            for (rr in listOf(rad + dp(2f), rad - dp(12f), rad - dp(28f))) {
-                val x = ox + cos(a).toFloat() * rr
-                val y = oy + sin(a).toFloat() * rr
-                if (x < 0 || y < 0 || x > w || y > h) return false
-                if (rects.any { x >= it.left - pad && x <= it.right + pad && y >= it.top - pad && y <= it.bottom + pad }) return false
-            }
-            return true
-        }
-        var lo = mid
-        while (lo > mid - 110 && free(lo - 1)) lo -= 1
-        var hi = mid
-        while (hi < mid + 110 && free(hi + 1)) hi += 1
-        if (hi - lo < 40) { lo = mid - 30; hi = mid + 30 }
-        // (landscape: closest at the bottom, ∞ at the top; portrait: closest at the left)
-        focus.shape((ox - focus.left).toFloat(), (oy - focus.top).toFloat(), rad.toFloat(), rad * 0.62f, lo + 3, hi - 3)
+        place(record, (ox - record.measuredWidth / 2).toInt(), (oy - record.measuredHeight / 2).toInt())
+        // (the dial: in MF alone)
+        focus.visibility = if (focusShown && focus.isEnabled) VISIBLE else INVISIBLE
+
         scrim.layout(0, 0, w, h)
-        pickerFor?.let { p ->
-            // beside its pill: above it if there's room, else below; within the layer
-            val px = (if (p.left > w / 2) p.right - picker.measuredWidth else p.left).coerceIn(left, right - picker.measuredWidth)
-            val above = p.top - gap - picker.measuredHeight
-            val py = if (above >= top) above else (p.bottom + gap).coerceAtMost(bottom - picker.measuredHeight)
-            place(picker, px, py)
+        pickerAt?.let { a ->
+            // under its part of the toolbar, within the layer
+            val px = (a.centerX().toInt() - picker.measuredWidth / 2).coerceIn(left, max(left, right - picker.measuredWidth))
+            place(picker, px, statusBottom + gap)
         }
-        place(note, (w - note.measuredWidth) / 2, below + dpi(14f))
+        place(note, (w - note.measuredWidth) / 2, statusBottom + dpi(14f))
     }
 
     // (touches the controls don't take go on to the preview below)

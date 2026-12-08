@@ -134,21 +134,22 @@ system bars hidden (a swipe from an edge shows them a while); in landscape the s
 camera's hole keeps its controls in by the hole's depth, clear of it and of the system's green
 camera/microphone indicator.
 
-- A one-line status across the top (two in portrait), its parts apart: "● REC" and the timecode
-  in red while recording (else STBY), the frame rate, shutter, ISO and exposure (A auto, L locked,
-  M manual), the lens, the format and codec, MB/s, the destination's space and minutes; amber for
-  what needs looking at (drops, a filling buffer, under two minutes, the magnifier). A tap shows
-  the details under it (RAW size, sound, the recording's frames, buffer, encoding).
-- Top left: the lenses; beside them the sound's meter, a bar a channel, a peak meter read each
-  screen frame (up at once, down 24 dB a second, the highest held 1.5 s).
-- Bottom left: FPS, SHUTTER, ISO, AE·WB LOCK.
-- Right (portrait: bottom): the dial, two circles, its centre half its radius in from the
-  screen's edge: the lens's distance on the ring between them (dragged in MF; the distance itself
-  at the marker), the record button at its centre (a glowing ring), the still button by it in the
-  inner circle; FORMAT and CODEC above it, FOCUS, SOUND, DNG LJ92 and FILES below (portrait: in
-  two columns at its sides). The scale spans the ring where no pill is.
-- Pills read "LABEL [value]" and open their choices in the layer; toggles show a green light when
-  on. The recorded frame: corner marks and a centre cross.
+- Along the top, centred, a balloon for each setting: the frame rate, shutter, ISO, exposure (AE
+  auto, AE·L locked, M manual), the lens (0.5×, 1×, …), the format, the codec, the focus mode. A
+  tap opens its choices under it as a wheel: the chosen one in the centre band, the others fading
+  toward the ends; turned, it takes the choice it stops on; a tap on the centre closes it.
+  Each balloon is as wide as the widest it may say, so none changes size as values change.
+- Along the bottom, centred, a balloon for each part of the status: ● STBY in green
+  (standby) or "● REC" and the timecode in red, the frame rate measured, MB/s, the space free and
+  its minutes, where the lens is focused (⌖, in AF's state's colour); amber for what needs looking
+  at. A tap shows the recording's details above them (the space: the files). The last balloon:
+  the mute button and the sound's meter, a bar a channel (a peak meter read each screen frame: up at
+  once, down 24 dB a second, the highest held 1.5 s).
+- In MF, between them at the right (portrait: the bottom), the focus arch: a band half a ring
+  round, open to the edge, the lens's distance along it, dragged; the distance by the red marker.
+  The record button at its centre: pale at rest, bright with a breathing glow while recording; the
+  still button by it. Stills (DNG) are compressed as the video is: LJ92, or uncompressed.
+- The recorded frame: corner marks and a centre cross.
 
 (Debug builds: `am start -n org.mlvcam.app/.MainActivity --ei turn 90` or `-90` turns the layer,
 for screenshots.)
