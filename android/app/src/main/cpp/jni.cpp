@@ -352,6 +352,21 @@ JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerStep(JNIEnv*, jclass, ji
 }
 
 // {frame shown, playing, frames shown a second, ms a frame's decoding}
+// {channels (0: no sound), dB left, dB right}: the sound's peaks since the last call (the meter's)
+JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_soundMeter(JNIEnv* env, jclass) {
+    double db[2] = {-99, -99};
+    int channels = 0;
+    {
+        std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);   // (never waits on the camera)
+        if (lk.owns_lock() && gCamera) channels = gCamera->soundMeter(db);
+    }
+    if (channels == 1) db[1] = db[0];
+    const jdouble v[3] = {double(channels), db[0], db[1]};
+    jdoubleArray a = env->NewDoubleArray(3);
+    env->SetDoubleArrayRegion(a, 0, 3, v);
+    return a;
+}
+
 JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerStatus(JNIEnv* env, jclass) {
     std::lock_guard<std::mutex> lk(gPlayerMutex);
     mlvcam::app::Player::Status s;

@@ -28,6 +28,9 @@ public:
     int channels() const { return channels_; }
     // The loudest sample since the last call, dBFS (-99: silence, or not running)
     double takePeakDb();
+    // The meter's: each channel's loudest sample since its last call, dBFS (-99: silence); the
+    // channels (0: not running). Apart from takePeakDb's: the meter reads it each screen frame.
+    int takeMeterDb(double* db);
     uint64_t overruns() const { return overruns_; }   // times the input lost sound (AAudio's xruns)
 
 private:
@@ -40,6 +43,7 @@ private:
     std::thread thread_;
     std::atomic<bool> quit_{false};
     std::atomic<int> peak_{0};
+    std::atomic<int> meterPeak_[2] = {0, 0};
     std::atomic<uint64_t> overruns_{0};
 };
 

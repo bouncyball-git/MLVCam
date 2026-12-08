@@ -62,7 +62,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var previewFrame: AspectFrame
     private lateinit var overlay: CropOverlay
     private lateinit var statusText: TextView
-    private lateinit var recordButton: ImageButton
+    private lateinit var recordButton: View
     private lateinit var hud: Hud
     private lateinit var codecPill: Pill
     private var codec = 1   // CODECS' index: 0 uncompressed, 1 LJ92, 2 LJ92 fine, 3 LJ92 small
@@ -74,7 +74,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var fpsPill: Pill
     private lateinit var isoPill: Pill
     private lateinit var shutterPill: Pill
-    private lateinit var focusChips: Chips
+    private lateinit var focusChips: Pill
     private lateinit var focusScale: FocusScale
     private lateinit var orientation: OrientationEventListener
 
@@ -140,6 +140,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         shutterPill = hud.shutter
         focusChips = hud.focusModes
         focusScale = hud.focus
+        hud.meter.source = { Native.soundMeter() }
 
         codec = prefs.getInt("codec", 1).coerceIn(0, CODECS.size - 1)
         losslessBox.isChecked = prefs.getBoolean("dngLossless", true)
@@ -933,64 +934,66 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             Log.i(TAG, String.format(Locale.US, "rec %.0f s: %d written, %d dropped, %.0f MB, buffer %.0f MB, staging %d, encode %.1f ms",
                 s.recordSeconds, s.written, s.dropped, s.bytes / 1e6, s.ringUsed / 1048576.0, s.stagingUsed, s.encodeMs))
         showFocus(s)
-        // the status bar: what's recording or would be, as lines; red for recording, amber for
-        // what needs looking at, dim for the details
-        val sb = android.text.SpannableStringBuilder()
-        fun add(text: String, color: Int? = null, small: Boolean = false) {
+        // the status: one line, its parts apart (red for recording, amber for what needs looking at);
+        // the recording's details under it (shown when it's tapped)
+        val line = android.text.SpannableStringBuilder()
+        val more = android.text.SpannableStringBuilder()
+        fun add(sb: android.text.SpannableStringBuilder, text: String, color: Int? = null, newLine: Boolean = false) {
+            if (newLine && sb.isNotEmpty()) sb.append("\n")
+            else if (sb.isNotEmpty() && sb === line) {
+                val at = sb.length
+                sb.append(if (hud.landscape) "  │  " else " │ ")
+                sb.setSpan(android.text.style.ForegroundColorSpan(Look.FAINT), at, sb.length, 0)
+            }
             val at = sb.length
             sb.append(text)
             if (color != null) sb.setSpan(android.text.style.ForegroundColorSpan(color), at, sb.length, 0)
-            if (small) sb.setSpan(android.text.style.RelativeSizeSpan(0.9f), at, sb.length, 0)
         }
         if (!s.open) {
-            cameras.getOrNull(cameraIndex)?.let { add("${it.label} closed") }
+            cameras.getOrNull(cameraIndex)?.let { add(line, "${it.label} closed") }
         } else {
             val shutter = if (s.exposureNs > 0) "1/${(1e9 / s.exposureNs).toInt()}" else "-"
             if (s.recording) {
                 val secs = s.recordSeconds.toInt()
-                add(String.format(Locale.US, "● REC %02d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60), Look.REC)
+                add(line, String.format(Locale.US, "● REC %02d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60), Look.REC)
             } else {
-                add("STBY", Look.DIM)
+                add(line, "STBY", Look.DIM)
             }
-            add(String.format(Locale.US, "  %.1f/%d fps  ISO %d %s %s\n", s.measuredFps, s.fps, s.iso, shutter,
-                if (manual) "M" else if (lockBox.isChecked) "L" else "A"))
+            add(line, String.format(Locale.US, "%.1f/%d fps", s.measuredFps, s.fps))
+            add(line, String.format(Locale.US, "%s  ISO %d  %s", shutter, s.iso, if (manual) "M" else if (lockBox.isChecked) "L" else "A"))
+            cameras.getOrNull(cameraIndex)?.let { add(line, it.label) }
             recordArea()?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)
-                add(String.format(Locale.US, "MLV %dx%d %d-bit %s ≈%.0f MB/s\n", a[0], a[1], s.bits, CODECS[codec].label, mbs))
+                // (portrait: on a line of its own, the status's second)
+                add(line, String.format(Locale.US, "%d×%d %s", a[0], a[1], CODECS[codec].label), newLine = !hud.landscape)
+                add(line, String.format(Locale.US, "≈%.0f MB/s", mbs))
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)
                 val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes
                 if (free >= 0) {
                     val minutes = (free / 1e6 / mbs / 60).toLong()
-                    add(String.format(Locale.US, "→ %s %.1f GB ≈%d min", to.label, free / 1e9, minutes), if (minutes < 2) Look.WARN else null)
-                    add(String.format(Locale.US, "  RAW %dx%d\n", s.rawWidth, s.rawHeight), Look.DIM, small = true)
+                    add(line, String.format(Locale.US, "%s %.0f GB ≈%d min", to.label, free / 1e9, minutes), if (minutes < 2) Look.WARN else null)
                 }
             }
-            if (magnify > 1) add(String.format(Locale.US, "MAGNIFIED ×%.0f (the preview only; long press: whole)\n", magnify), Look.WARN)
-            if (s.soundChannels > 0) {
-                val level = ((s.soundDb + 60) / 3).toInt().coerceIn(0, 20)
-                add(if (s.soundChannels == 2) "♪ stereo " else "♪ mono ")
-                add("█".repeat(level), if (s.soundDb > -3) Look.REC else if (s.soundDb > -12) Look.WARN else Look.GOOD)
-                add("·".repeat(20 - level), Look.DIM)
-                add(String.format(Locale.US, " %3.0f dB", s.soundDb.coerceAtLeast(-60.0)))
-                if (s.soundOverruns > 0) add("  lost ${s.soundOverruns}×", Look.WARN)
-                add("\n")
-            }
+            if (magnify > 1) add(line, String.format(Locale.US, "MAGNIFIED ×%.0f", magnify), Look.WARN)
+            if (s.recording && s.dropped > 0) add(line, "${s.dropped} DROPPED", Look.WARN)
+            if (s.recording && s.ringUsed * 2 > s.ringSize) add(line, "BUFFER ${100 * s.ringUsed / s.ringSize.coerceAtLeast(1)}%", Look.WARN)
+            if (saving) add(line, "saving…", Look.WARN)
+            if (s.stillsPending > 0) add(line, "still…")
+            // the details
+            add(more, String.format(Locale.US, "RAW %dx%d %d-bit", s.rawWidth, s.rawHeight, s.bits))
+            if (s.soundChannels > 0) add(more, String.format(Locale.US, "   sound %s%s", if (s.soundChannels == 2) "stereo" else "mono",
+                if (s.soundOverruns > 0) ", lost ${s.soundOverruns}×" else ""), if (s.soundOverruns > 0) Look.WARN else null)
             if (s.recording) {
                 val mbps = if (s.recordSeconds > 0) s.bytes / s.recordSeconds / 1e6 else 0.0
-                add(String.format(Locale.US, "%d frames  ", s.written))
-                add(String.format(Locale.US, "%d dropped", s.dropped), if (s.dropped > 0) Look.WARN else null)
-                add(String.format(Locale.US, "  %.0f MB  %.0f MB/s\n", s.bytes / 1e6, mbps))
                 val capacity = if (s.encodeMs > 0) s.encoders * 1000 / s.encodeMs else 0.0
-                add(String.format(Locale.US, "buffer %.0f/%.0f MB  staging %d/%d  encode %.1f ms (≤%.0f fps)  no meta %d",
-                    s.ringUsed / 1048576.0, s.ringSize / 1048576.0, s.stagingUsed, s.stagingSize, s.encodeMs, capacity, s.withoutMeta),
-                    if (s.ringUsed * 2 > s.ringSize) Look.WARN else Look.DIM, small = true)
+                add(more, String.format(Locale.US, "\n%d frames  %d dropped  %.0f MB  %.0f MB/s\nbuffer %.0f/%.0f MB  staging %d/%d  encode %.1f ms (≤%.0f fps)  no meta %d",
+                    s.written, s.dropped, s.bytes / 1e6, mbps, s.ringUsed / 1048576.0, s.ringSize / 1048576.0, s.stagingUsed,
+                    s.stagingSize, s.encodeMs, capacity, s.withoutMeta))
             }
-            if (saving) add("\nsaving…", Look.WARN)
-            if (s.stillsPending > 0) add("\nstill…")
         }
-        while (sb.isNotEmpty() && sb[sb.length - 1] == '\n') sb.delete(sb.length - 1, sb.length)
-        statusText.text = sb
+        hud.setStatus(line, more)
+        hud.setSound(s.soundChannels, s.soundOverruns > 0)
         val still = Native.lastStill()
         if (still.isNotEmpty() && still != lastStillShown) {
             lastStillShown = still

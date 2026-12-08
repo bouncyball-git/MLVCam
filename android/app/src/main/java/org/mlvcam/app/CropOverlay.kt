@@ -15,9 +15,10 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private var shown = false
     private val dim = Paint().apply { color = 0x88000000.toInt() }
     private val line = Paint().apply {
-        color = 0xCCFFFFFF.toInt()
+        color = 0xB3FFFFFF.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 2 * resources.displayMetrics.density
+        strokeWidth = 1.25f * resources.displayMetrics.density
+        isAntiAlias = true
     }
 
     // The recorded area (x, y, w, h) of the raw frame (rawW x rawH), turned as the preview shows the
@@ -70,7 +71,7 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
             val half = minOf(width, height) / 12f   // (the camera's region: a sixth of the short side)
             val cx = focusX * width
             val cy = focusY * height
-            canvas.drawRect(cx - half, cy - half, cx + half, cy + half, focusBox)
+            corners(canvas, cx - half, cy - half, cx + half, cy + half, half * 0.45f, focusBox)
         }
         if (!shown || cropHidden) return
         val w = width.toFloat()
@@ -83,6 +84,19 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
         canvas.drawRect(0f, b, w, h, dim)
         canvas.drawRect(0f, t, l, b, dim)
         canvas.drawRect(r, t, w, b, dim)
-        canvas.drawRect(l, t, r, b, line)
+        // the recorded frame: its corners, a cross at its centre (thin, as a camera's guides)
+        corners(canvas, l, t, r, b, minOf(r - l, b - t) * 0.07f, line)
+        val cx = (l + r) / 2
+        val cy = (t + b) / 2
+        val k = 9 * resources.displayMetrics.density
+        canvas.drawLine(cx - k, cy, cx + k, cy, line)
+        canvas.drawLine(cx, cy - k, cx, cy + k, line)
+    }
+
+    private fun corners(c: Canvas, l: Float, t: Float, r: Float, b: Float, len: Float, p: Paint) {
+        c.drawLine(l, t, l + len, t, p); c.drawLine(l, t, l, t + len, p)
+        c.drawLine(r, t, r - len, t, p); c.drawLine(r, t, r, t + len, p)
+        c.drawLine(l, b, l + len, b, p); c.drawLine(l, b, l, b - len, p)
+        c.drawLine(r, b, r - len, b, p); c.drawLine(r, b, r, b - len, p)
     }
 }

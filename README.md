@@ -126,20 +126,27 @@ knows, so writing it there takes "All files access", which the app asks for the 
 
 ### The screen
 
-The preview, and over it one layer of controls (`android/.../Hud.kt`): upright as the phone is
-held, portrait or landscape. The activity itself stays portrait, so the preview and the camera
-session never restart (a recording goes on through a turn): only the layer turns, laid out for
-each (landscape: the status across the top, the lenses down the left, the settings along the
-bottom, the record button on the right with the focus distance as an arc around it; portrait:
-the status at the top, the rest at the bottom, the focus distance as a ruler). Frosted panels;
-the settings as pills (label and value) opening their choices in the layer, the lenses and AF
-modes as chips, the toggles (AE·WB lock, sound, DNG LJ92) light when on. The status: "● REC" and
-the timecode in red while recording, the frame rate, exposure (A auto, L locked, M manual), the
-format, codec and MB/s, the destination's space and minutes, the sound's level, and while
-recording the frames, drops and the buffer; amber for what needs looking at (drops, the buffer
-half full, under two minutes left, the magnifier on). Messages show in the layer too. (Debug
-builds: `am start -n org.mlvcam.app/.MainActivity --ei turn 90` or `-90` turns the layer, for
-screenshots.)
+A cinema camera's: the picture first, the controls small at its edges on thin glass
+(`android/.../Hud.kt`), upright as the phone is held, portrait or landscape. The activity itself
+stays portrait, so the preview and the camera session never restart (a recording goes on through
+a turn): only the layer of controls turns, laid out for each.
+
+- A one-line status across the top (two in portrait), its parts apart: "● REC" and the timecode
+  in red while recording (else STBY), the frame rate, shutter, ISO and exposure (A auto, L locked,
+  M manual), the lens, the format and codec, MB/s, the destination's space and minutes; amber for
+  what needs looking at (drops, a filling buffer, under two minutes, the magnifier). A tap shows
+  the details under it (RAW size, sound, the recording's frames, buffer, encoding).
+- Top left: the lenses; beside them the sound's meter, a bar a channel, a peak meter read each
+  screen frame (up at once, down 24 dB a second, the highest held 1.5 s).
+- Bottom left: FPS, SHUTTER, ISO, AE·WB LOCK.
+- Right (portrait: bottom): the dial, the lens's distance on its rim (dragged in MF), the record
+  button at its centre (a glowing ring), the still button beside it; FORMAT and CODEC above it,
+  FOCUS, SOUND, DNG LJ92 and FILES below.
+- Pills read "LABEL [value]" and open their choices in the layer; toggles show a green light when
+  on. The recorded frame: corner marks and a centre cross.
+
+(Debug builds: `am start -n org.mlvcam.app/.MainActivity --ei turn 90` or `-90` turns the layer,
+for screenshots.)
 
 ### Modes
 

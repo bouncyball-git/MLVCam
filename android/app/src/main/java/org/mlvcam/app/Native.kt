@@ -47,6 +47,7 @@ object Native {
     @JvmStatic external fun playerStep(delta: Int)
     // {frame shown, playing, frames shown a second, ms a frame's decoding}
     @JvmStatic external fun playerStatus(): DoubleArray
+    @JvmStatic external fun soundMeter(): DoubleArray   // {channels, dB left, dB right}: peaks since the last call
     @JvmStatic external fun status(): DoubleArray
     @JvmStatic external fun lastStill(): String
     @JvmStatic external fun lastError(): String

@@ -67,6 +67,15 @@ void SoundInput::stop() {
     peak_ = 0;
 }
 
+int SoundInput::takeMeterDb(double* db) {
+    if (!stream_) return 0;
+    for (int c = 0; c < channels_ && c < 2; ++c) {
+        const int p = meterPeak_[c].exchange(0);
+        db[c] = p > 0 ? 20 * std::log10(p / 32768.0) : -99;
+    }
+    return channels_;
+}
+
 double SoundInput::takePeakDb() {
     const int p = peak_.exchange(0);
     return p > 0 ? 20 * std::log10(p / 32768.0) : -99;
@@ -97,9 +106,16 @@ void SoundInput::Loop() {
             overruns_ += uint64_t(x - xruns);
             xruns = x;
         }
-        int peak = 0;
-        for (int i = 0; i < n * channels_; ++i) peak = std::max(peak, std::abs(int(buf[size_t(i)])));
+        int peak = 0, ch[2] = {0, 0};
+        for (int i = 0; i < n * channels_; ++i) {
+            const int a = std::abs(int(buf[size_t(i)]));
+            int& c = ch[(i % channels_) & 1];
+            c = std::max(c, a);
+        }
+        peak = std::max(ch[0], ch[1]);
         if (peak > peak_) peak_ = peak;
+        for (int c = 0; c < channels_ && c < 2; ++c)
+            if (ch[c] > meterPeak_[c]) meterPeak_[c] = ch[c];
         // (no time yet, as the stream starts: the chunk is left out)
         if (!haveRef || !sink_) continue;
         const int64_t start = AAudioStream_getFramesRead(stream_) - n;   // the chunk's first frame

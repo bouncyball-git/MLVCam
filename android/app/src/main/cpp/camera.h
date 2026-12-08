@@ -216,6 +216,12 @@ private:
     bool frontFacing_ = false;
     clockid_t timestampClock_ = CLOCK_MONOTONIC;   // the sensor timestamps' (REALTIME: CLOCK_BOOTTIME)
     SoundInput sound_;
+
+public:
+    // The sound meter's peaks since the last call (db[2]); its channels, 0: no sound
+    int soundMeter(double* db) { return sound_.takeMeterDb(db); }
+
+private:
     bool soundWanted_ = false;
     std::atomic<int> deviceRotation_{0};
 
