@@ -129,7 +129,8 @@ knows, so writing it there takes "All files access", which the app asks for the 
 A cinema camera's: the picture first, the controls small at its edges on thin glass
 (`android/.../Hud.kt`), upright as the phone is held, portrait or landscape. The activity itself
 stays portrait, so the preview and the camera session never restart (a recording goes on through
-a turn): only the layer of controls turns, laid out for each.
+a turn): only the layer of controls turns, laid out for each. It takes the whole screen: the
+system bars hidden (a swipe from an edge shows them a while), only the camera's hole kept clear.
 
 - A one-line status across the top (two in portrait), its parts apart: "● REC" and the timecode
   in red while recording (else STBY), the frame rate, shutter, ISO and exposure (A auto, L locked,

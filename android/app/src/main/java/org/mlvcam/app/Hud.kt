@@ -573,15 +573,28 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         requestLayout()
     }
 
-    // the screen's insets, in the layer's own coordinates (as turned)
-    private fun insets(): IntArray {
-        val (l, t, r, b) = insetPortrait.toList()
+    // the camera's hole: how far in it reaches from each edge (the screen's: left, top, right, bottom)
+    private var holePortrait = IntArray(4)
+    fun setHole(depths: IntArray) {
+        if (depths.contentEquals(holePortrait)) return
+        holePortrait = depths.copyOf()
+        requestLayout()
+    }
+
+    // the cutout's insets (or the hole's), in the layer's own coordinates (as turned)
+    private fun cutout(of: IntArray = insetPortrait): IntArray {
+        val (l, t, r, b) = of.toList()
         return when (turn) {
             90 -> intArrayOf(t, r, b, l)    // turned clockwise: its top is the screen's right...
             -90 -> intArrayOf(b, l, t, r)
             else -> intArrayOf(l, t, r, b)
         }
     }
+
+    // what the controls keep clear of: the cutout's edge in portrait (the status under it); in
+    // landscape none (the camera's hole is at a side's middle: the dial's disk there, or nothing;
+    // the record button kept clear of it by itself)
+    private fun insets(): IntArray = if (landscape) IntArray(4) else cutout()
 
     fun message(text: String) {
         removeCallbacks(hideNote)
@@ -698,8 +711,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             mid = 180.0
             column(topStack, right, below + dpi(10f), true)
             column(bottomStack, right, bottom - height(bottomStack), true)
-            place(record, ox - (rad * 0.42f).toInt() - record.measuredWidth / 2, oy - record.measuredHeight / 2)
-            place(still, ox - (rad * 0.42f).toInt() - still.measuredWidth / 2, oy - (rad * 0.42f).toInt() - still.measuredHeight / 2)
+            val off = max((rad * 0.42f).toInt(), cutout(holePortrait)[2] + dpi(33f))   // (clear of the camera's hole)
+            place(record, ox - off - record.measuredWidth / 2, oy - record.measuredHeight / 2)
+            place(still, ox - off - still.measuredWidth / 2, oy - (rad * 0.42f).toInt() - still.measuredHeight / 2)
             fit(focus, ox - rad - dpi(3f), oy - rad - dpi(3f), ox, oy + rad + dpi(3f))
         } else {
             // top: the lenses under the status, the meter beside them

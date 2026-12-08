@@ -257,16 +257,32 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 if (forcedTurn == null) hud.turnFor(degrees)   // (the controls upright as the phone is held)
             }
         }
-        // edge to edge (Android 15+): the controls clear of the system bars and the cutout (the layer
-        // takes them, as turned)
+        // the whole screen: the system bars hidden (a swipe from an edge shows them a while), the
+        // window over the cutout; the controls clear of the cutout alone (the layer takes it, as turned)
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { _, insets ->
-            if (Build.VERSION.SDK_INT >= 30) {
-                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                hud.setInsets(i.left, i.top, i.right, i.bottom)
-            } else {
-                @Suppress("DEPRECATION")
-                hud.setInsets(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            val c = insets.displayCutout
+            hud.setInsets(c?.safeInsetLeft ?: 0, c?.safeInsetTop ?: 0, c?.safeInsetRight ?: 0, c?.safeInsetBottom ?: 0)
+            // the camera's hole itself (its outline where the phone gives it; else its padded box):
+            // how far it reaches in from its edge
+            val root = findViewById<View>(R.id.root)
+            val hole = IntArray(4)
+            val path = if (Build.VERSION.SDK_INT >= 31) c?.cutoutPath else null
+            val boxes = if (path != null) listOf(android.graphics.RectF().also { path.computeBounds(it, true) })
+                else c?.boundingRects?.map { android.graphics.RectF(it) } ?: emptyList()
+            for (b in boxes) {
+                if (b.isEmpty) continue
+                val w = root.width.toFloat().takeIf { it > 0 } ?: resources.displayMetrics.widthPixels.toFloat()
+                val h = root.height.toFloat().takeIf { it > 0 } ?: resources.displayMetrics.heightPixels.toFloat()
+                val near = listOf(b.left, b.top, w - b.right, h - b.bottom)
+                val edge = near.indices.minBy { near[it] }
+                val depth = when (edge) { 0 -> b.right; 1 -> b.bottom; 2 -> w - b.left; else -> h - b.top }
+                hole[edge] = maxOf(hole[edge], depth.toInt())
             }
+            hud.setHole(hole)
             insets
         }
         // (debug: the layer turned as given, for screenshots: am start ... --ei turn 90)
@@ -287,9 +303,30 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         applyExposure()
     }
 
+    private fun hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            @Suppress("DEPRECATION") window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
     override fun onResume() {
         super.onResume()
         resumed = true
+        hideSystemBars()
         orientation.enable()
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
