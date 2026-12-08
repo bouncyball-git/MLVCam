@@ -472,7 +472,7 @@ class Balloons(context: Context, private val centred: Boolean) : ViewGroup(conte
 class LevelMeter(context: Context) : View(context) {
     var source: (() -> DoubleArray)? = null
     var lost = false
-    private var channels = 0
+    private var channels = 2
     private val level = doubleArrayOf(-60.0, -60.0)
     private val hold = doubleArrayOf(-60.0, -60.0)
     private val holdUntil = longArrayOf(0, 0)
@@ -509,9 +509,9 @@ class LevelMeter(context: Context) : View(context) {
         val now = System.nanoTime()
         val dt = if (lastNs == 0L) 0.0 else (now - lastNs) / 1e9
         lastNs = now
-        channels = v[0].toInt()
+        if (v[0] > 0) channels = v[0].toInt()   // (no sound: the channels it had, flat)
         for (c in 0..1) {
-            val peak = v[1 + c].coerceIn(-60.0, 0.0)
+            val peak = if (v[0] > 0) v[1 + c].coerceIn(-60.0, 0.0) else -60.0
             level[c] = maxOf(peak, level[c] - 24 * dt)
             if (peak >= hold[c] || now > holdUntil[c]) {
                 if (peak >= hold[c]) holdUntil[c] = now + 1_500_000_000L
@@ -789,7 +789,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     private var turn = 0   // the layer's rotation: 0, 90 or -90
     private var insetPortrait = IntArray(4)   // left, top, right, bottom: the screen's (cutout)
     var focusShown = true
-        set(v) { field = v; requestLayout() }
+        set(v) { if (v != field) { field = v; requestLayout() } }
 
     // each bar's parts: their places in its text, their keys
     private var lastTop: List<Seg> = emptyList()
@@ -895,13 +895,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     }
 
     // The sound's meter shown or not (channels 0: off; its levels it reads itself)
+    // (the meter always there, the layer not laid out again: no sound, muted or the camera
+    // reopening, it stays flat)
     fun setSound(channels: Int, lost: Boolean) {
-        val show = channels > 0
-        if ((meter.visibility == VISIBLE) != show) {
-            meter.visibility = if (show) VISIBLE else GONE
-            requestLayout()
-        }
-        meter.lost = lost
+        meter.lost = lost && channels > 0
     }
 
     // The phone's rotation (OrientationEventListener's degrees): portrait, or landscape either way

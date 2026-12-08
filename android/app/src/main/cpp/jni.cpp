@@ -23,8 +23,7 @@ std::string gError, gCameraError, gLastStill;
 std::atomic<int> gRotation{0};
 mlvcam::app::Exposure gExposure;   // (under gMutex)
 mlvcam::app::Focus gFocus;         // (under gMutex)
-bool gSound = false;                // (under gMutex: sound recorded)
-bool gListen = false;               // (the microphone on for the meter, muted or not)
+bool gSound = false;                // (under gMutex)
 
 JavaVM* gVm = nullptr;
 
@@ -99,7 +98,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     gFocus.x = gFocus.y = -1;               // (a point of the last camera's: none)
     cam->setFocus(gFocus, false, nullptr);
     if (!cam->startPreview(window, &err)) return Fail(err);
-    if ((gSound || gListen) && !cam->setSound(gSound, gListen, &err)) Fail(err);   // (the camera works without)
+    if (gSound && !cam->setSound(true, &err)) Fail(err);   // (the camera works without)
     gCamera = std::move(cam);
     return JNI_TRUE;
 }
@@ -227,15 +226,13 @@ JNIEXPORT jfloatArray JNICALL Java_org_mlvcam_app_Native_focusInfo(JNIEnv* env, 
     return a;
 }
 
-// Sound recorded or not (`on`), the microphone on for the meter or not (`listen`), kept for the next
-// open. False: lastError() (no microphone, no permission)
-JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setSound(JNIEnv*, jclass, jboolean on, jboolean listen) {
+// The microphone on or off (kept for the next open). False: lastError() (no microphone, no permission)
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setSound(JNIEnv*, jclass, jboolean on) {
     std::lock_guard<std::mutex> lk(gMutex);
     gSound = on;
-    gListen = listen;
     if (!gCamera) return JNI_TRUE;
     std::string err;
-    return gCamera->setSound(on, listen, &err) ? JNI_TRUE : Fail(err);
+    return gCamera->setSound(on, &err) ? JNI_TRUE : Fail(err);
 }
 
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setDeviceRotation(JNIEnv*, jclass, jint degrees) {

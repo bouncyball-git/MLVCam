@@ -144,8 +144,7 @@ camera/microphone indicator.
   (standby) or "● REC" and the timecode in red, the frame rate measured, MB/s, the space free and
   its minutes, where the lens is focused (⌖, in AF's state's colour); amber for what needs looking
   at. A tap shows the recording's details above them (the space: the files). The last balloon:
-  the mute button (muted: no sound recorded, the meter still showing the microphone) and the
-  sound's meter, a bar a channel (a peak meter read each screen frame: up at
+  the mute button (muted: the microphone off, the meter there but flat) and the sound's meter, a bar a channel (a peak meter read each screen frame: up at
   once, down 24 dB a second, the highest held 1.5 s).
 - In MF, between them at the right (portrait: the bottom), the focus arch: a band half a ring
   round, open to the edge, the lens's distance along it, dragged; the distance by the red marker.

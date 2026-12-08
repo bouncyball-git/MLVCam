@@ -781,9 +781,9 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     return true;
 }
 
-bool Camera::setSound(bool record, bool listen, std::string* error) {
-    soundWanted_ = record;   // (a recording keeps its sound, or its silence, to its end)
-    if (!record && !listen) {
+bool Camera::setSound(bool on, std::string* error) {
+    soundWanted_ = on;   // (a recording keeps its sound, or its silence, to its end)
+    if (!on) {
         if (!recording_) sound_.stop();
         return true;
     }

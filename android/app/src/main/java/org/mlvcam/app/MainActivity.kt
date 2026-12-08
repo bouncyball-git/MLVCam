@@ -368,17 +368,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         else hud.setStatus(listOf(Seg("MLVCam needs the camera.")), emptyList(), "")
     }
 
-    // Sound recorded as the box says (the microphone asked for the first time it's on); muted, the
-    // microphone stays on for the meter (if it may)
+    // The microphone as the box says (asked for the first time it's on)
     private fun applySound() {
         val on = soundBox.isChecked
-        val may = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (on && !may) {
+        if (on && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
             return
         }
         worker.execute {
-            if (!Native.setSound(on, may)) {
+            if (!Native.setSound(on)) {
                 val e = Native.lastError()
                 ui.post { toast("Sound: $e") }
             }
