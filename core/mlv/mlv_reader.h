@@ -56,10 +56,11 @@ public:
 
     const std::vector<BlockCount>& blockCounts() const { return counts_; }
 
-    // A frame's values (width x height): uncompressed, LJ92 (liblj92 decodes it) or HTJ2K (through
-    // the CURV block); others: false
+    // A frame's values (width x height): uncompressed, LJ92 or HTJ2K, through the CURV block if
+    // there is one (HTJ2K's codes; lossy LJ92's); others: false
     bool readFrame(size_t index, std::vector<uint16_t>& out, std::string* error) const;
-    const std::vector<uint16_t>& curve() const { return curve_; }   // CURV's 4096 entries (none: empty)
+    // The CURV block's entries (none: empty)
+    std::vector<uint16_t> curve() const { return {curve_.begin(), curve_.begin() + ptrdiff_t(curveEntries_)}; }
     bool readData(const Data& d, std::vector<uint8_t>& out, std::string* error) const;
 
 private:
@@ -75,7 +76,8 @@ private:
     mlv_wavi_hdr_t wavi_{};
     bool hasRawi_ = false, hasWavi_ = false, hasCamera_ = false;
     std::string vers_;
-    std::vector<uint16_t> curve_;   // CURV: 4096 codes' values
+    std::vector<uint16_t> curve_;   // CURV: each code's value (65536: 0 past the block's entries)
+    size_t curveEntries_ = 0;
     std::vector<Data> frames_, audio_;
     PhoneCamera camera_;
     std::map<uint32_t, PhoneFrame> meta_;

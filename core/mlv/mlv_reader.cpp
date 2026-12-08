@@ -82,8 +82,8 @@ bool Reader::open(const std::string& mlvPath, std::string* error, bool mlvAppStr
         }
     }
     const bool lj92 = mlvi_.videoClass & (MLV_VIDEO_CLASS_FLAG_LJ92 | MLV_VIDEO_CLASS_FLAG_JPEG2000);
-    if ((mlvi_.videoClass & MLV_VIDEO_CLASS_FLAG_JPEG2000) && curve_.empty()) {
-        if (error) *error = "HTJ2K frames without a CURV block";
+    if ((mlvi_.videoClass & MLV_VIDEO_CLASS_FLAG_JPEG2000) && curveEntries_ < 4096) {
+        if (error) *error = "HTJ2K frames without a CURV block of 4096 codes";
         return false;
     }
     const size_t pixels = size_t(rawi_.xRes) * rawi_.yRes;
@@ -146,9 +146,13 @@ bool Reader::ScanFile(uint16_t fileNum, std::string* error) {
         } else if (t == "IDNT") {
             if (!ReadBlock(fd, at, h.blockSize, &idnt_)) return fail("IDNT too short");
         } else if (t == "CURV") {
-            if (h.blockSize < sizeof h + 4096 * 2) return fail("CURV too short");
-            curve_.resize(4096);
-            if (!ReadAt(fd, curve_.data(), 4096 * 2, at + sizeof h)) return fail("CURV unreadable");
+            // (as MLV-App: the first one, its entries, codes past them 0)
+            const size_t n = std::min<size_t>((h.blockSize - sizeof h) / 2, 65536);
+            if (curve_.empty() && n) {
+                curve_.assign(65536, 0);
+                if (!ReadAt(fd, curve_.data(), n * 2, at + sizeof h)) return fail("CURV unreadable");
+                curveEntries_ = n;
+            }
         } else if (t == "WAVI") {
             if (!ReadBlock(fd, at, h.blockSize, &wavi_)) return fail("WAVI too short");
             hasWavi_ = true;
@@ -255,9 +259,17 @@ bool Reader::readFrame(size_t index, std::vector<uint16_t>& out, std::string* er
         for (auto& v : out) v = curve_[v & 4095];
         return true;
     }
+    // any other frame through the CURV block, if there is one (as MLV-App and MLVRaw Lab: lossy LJ92)
+    auto linearise = [&] {
+        if (!curve_.empty())
+            for (auto& v : out) v = curve_[v];
+    };
     if (lj92) {
         // ours where it handles the stream (the same values, faster), else liblj92's
-        if (mlvcam::lj92::decode(data.data(), data.size(), out.data(), n)) return true;
+        if (mlvcam::lj92::decode(data.data(), data.size(), out.data(), n)) {
+            linearise();
+            return true;
+        }
         ::lj92 dec = nullptr;
         int w = 0, h = 0, bits = 0, comps = 0;
         bool ok = lj92_open(&dec, data.data(), int(data.size()), &w, &h, &bits, &comps) == LJ92_ERROR_NONE;
@@ -266,9 +278,11 @@ bool Reader::readFrame(size_t index, std::vector<uint16_t>& out, std::string* er
             lj92_close(dec);
         }
         if (!ok && error) *error = "LJ92 frame " + std::to_string(frames_[index].number) + " doesn't decode";
+        if (ok) linearise();
         return ok;
     }
     unpackBits(data.data(), n, rawi_.raw_info.bits_per_pixel, out.data());
+    linearise();
     return true;
 }
 

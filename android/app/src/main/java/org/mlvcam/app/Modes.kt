@@ -132,7 +132,9 @@ class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorO
 
 // The frames' codecs (native: RecordOptions.codec), with their bits a pixel at 10 bits, about (null: uncompressed)
 class Codec(val label: String, val bitsPerPixel: Double?)
-val CODECS = listOf(Codec("uncompressed", null), Codec("LJ92 lossless", 4.5), Codec("HTJ2K low", 1.0), Codec("HTJ2K medium", 1.7),
+// (LJ92 fine and small: lossless LJ92 through a curve of steps of half the noise and of the noise)
+val CODECS = listOf(Codec("uncompressed", null), Codec("LJ92 lossless", 4.5), Codec("LJ92 fine", 3.3), Codec("LJ92 small", 2.6),
+    Codec("HTJ2K low", 1.0), Codec("HTJ2K medium", 1.7),
     Codec("HTJ2K high", 2.4), Codec("HTJ2K very high", 3.1))
 
 val ISOS = listOf(25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500,

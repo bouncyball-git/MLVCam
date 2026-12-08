@@ -18,6 +18,7 @@
 
 #include "mlv/mlv_blocks.h"
 #include "htj2k/htj2k.h"
+#include "lj92/lj92_curve.h"
 #include "mlv/mlv_phone.h"
 
 #include <cstddef>
@@ -35,6 +36,9 @@ struct RecordingInfo {
     uint32_t cfa = MLV_CFA_RGGB;
     bool lj92 = false;  // frames are lossless JPEG (MLV_VIDEO_CLASS_FLAG_LJ92), else bit-packed
     bool lj92Camera = true;  // LJ92 in Canon's layout (lj92::Layout::Camera), else MLV-App's
+    // Lossy LJ92 (lj92/lj92_curve.h): the values through this curve, a CURV block taking the codes
+    // back (empty: lossless)
+    lj92::Curve lj92Curve;
     // MLV-App's HTJ2K frames (lossy: core/htj2k), at this quantisation step; RAWI and the levels as
     // LJ92's, a CURV block taking the codes back to the values. (Not with lj92.)
     bool htj2k = false;

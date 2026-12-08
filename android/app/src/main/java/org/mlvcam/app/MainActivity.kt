@@ -69,7 +69,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var statusText: TextView
     private lateinit var recordButton: ImageButton
     private lateinit var codecSpinner: Spinner
-    private var codec = 1   // CODECS' index: 0 uncompressed, 1 LJ92, 2.. HTJ2K
+    private var codec = 1   // CODECS' index: 0 uncompressed, 1 LJ92, 2 LJ92 fine, 3 LJ92 small, 4.. HTJ2K
     private lateinit var soundBox: CheckBox
     private lateinit var losslessBox: CheckBox
     private lateinit var lockBox: CheckBox

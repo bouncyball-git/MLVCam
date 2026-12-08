@@ -120,6 +120,10 @@ RecordingInfo synthInfo(const SynthOptions& o) {
     r.metaForm = o.metaForm;
     r.lj92 = o.lj92;
     r.lj92Camera = o.lj92Camera;
+    if (o.lj92 && o.lj92Lossy > 0) {   // (a phone's noise at a middling ISO)
+        const double noise[8] = {6e-4, 4e-6, 6e-4, 4e-6, 6e-4, 4e-6, 6e-4, 4e-6};
+        r.lj92Curve = lj92::noiseCurve(r.blackLevel, r.whiteLevel, r.bitsPerPixel, noise, o.lj92Lossy);
+    }
     return r;
 }
 

@@ -11,6 +11,10 @@
 #include <ojph_mem.h>
 #include <ojph_params.h>
 #include <exception>
+
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #endif
 
 namespace mlvcam::htj2k {
@@ -168,6 +172,29 @@ size_t Encoder::encode(const uint16_t* image, size_t stride, int width, int heig
     return total;
 }
 
+namespace {
+
+// Two planes' lines (their values clamped to 0 .. 4095) interleaved into a frame row
+void Interleave(const ojph::si32* a, const ojph::si32* b, int n, uint16_t* dst) {
+    int x = 0;
+#if defined(__aarch64__)
+    const uint16x8_t top = vdupq_n_u16(kMaxCode);
+    for (; x + 8 <= n; x += 8) {
+        // (a saturating narrow: negatives to 0; then the top)
+        const uint16x8_t va = vminq_u16(vcombine_u16(vqmovun_s32(vld1q_s32(a + x)), vqmovun_s32(vld1q_s32(a + x + 4))), top);
+        const uint16x8_t vb = vminq_u16(vcombine_u16(vqmovun_s32(vld1q_s32(b + x)), vqmovun_s32(vld1q_s32(b + x + 4))), top);
+        const uint16x8x2_t pair = {{va, vb}};
+        vst2q_u16(dst + 2 * x, pair);
+    }
+#endif
+    for (; x < n; ++x) {
+        dst[2 * x] = uint16_t(std::clamp<ojph::si32>(a[x], 0, kMaxCode));
+        dst[2 * x + 1] = uint16_t(std::clamp<ojph::si32>(b[x], 0, kMaxCode));
+    }
+}
+
+}  // namespace
+
 bool decode(const uint8_t* data, size_t size, int width, int height, std::vector<uint16_t>& codes, std::string* error) {
     auto fail = [&](const std::string& e) {
         if (error) *error = "HTJ2K: " + e;
@@ -175,31 +202,37 @@ bool decode(const uint8_t* data, size_t size, int width, int height, std::vector
     };
     if (size < kHeaderBytes || Get32(data) != 1) return fail("not a version 1 frame");
     const int hw = width / 2, hh = height / 2;
-    codes.assign(size_t(width) * height, 0);
-    for (int c = 0; c < 4; ++c) {
-        const uint32_t off = Get32(data + 4 + c * 8), len = Get32(data + 8 + c * 8);
-        if (uint64_t(off) + len > size) return fail("a plane past the frame's end");
-        try {
-            ojph::mem_infile in;
-            in.open(data + off, len);
-            ojph::codestream cs;
-            cs.read_headers(&in);
-            ojph::param_siz siz = cs.access_siz();
+    codes.resize(size_t(width) * height);   // (every value written below)
+    try {
+        // The four planes decoded together, a line of each at a time: each frame row written once,
+        // whole (R G R G ... from planes 0 and 1, G B G B ... from 2 and 3)
+        ojph::mem_infile in[4];
+        ojph::codestream cs[4];
+        for (int c = 0; c < 4; ++c) {
+            const uint32_t off = Get32(data + 4 + c * 8), len = Get32(data + 8 + c * 8);
+            if (uint64_t(off) + len > size) return fail("a plane past the frame's end");
+            in[c].open(data + off, len);
+            cs[c].read_headers(&in[c]);
+            ojph::param_siz siz = cs[c].access_siz();
             if (int(siz.get_recon_width(0)) != hw || int(siz.get_recon_height(0)) != hh) return fail("a plane of the wrong size");
-            cs.set_planar(false);
-            cs.create();
-            const int xo = c & 1, yo = c >> 1;
-            for (int y = 0; y < hh; ++y) {
-                ojph::ui32 comp = 0;
-                ojph::line_buf* line = cs.pull(comp);
-                uint16_t* dst = codes.data() + size_t(y * 2 + yo) * width + xo;
-                for (int x = 0; x < hw; ++x) dst[x * 2] = uint16_t(std::clamp<ojph::si32>(line->i32[x], 0, kMaxCode));
-            }
-            cs.close();
-        } catch (const std::exception& e) {
-            return fail(e.what());
+            cs[c].set_planar(false);
+            cs[c].create();
         }
+        if (width & 1) std::fill(codes.begin(), codes.end(), 0);   // (an odd width: its last column 0, as before)
+        for (int y = 0; y < hh; ++y) {
+            ojph::line_buf* line[4];
+            for (int c = 0; c < 4; ++c) {
+                ojph::ui32 comp = 0;
+                line[c] = cs[c].pull(comp);
+            }
+            for (int r = 0; r < 2; ++r)
+                Interleave(line[2 * r]->i32, line[2 * r + 1]->i32, hw, codes.data() + size_t(y * 2 + r) * width);
+        }
+        for (auto& c : cs) c.close();
+    } catch (const std::exception& e) {
+        return fail(e.what());
     }
+    if (height & 1) std::fill_n(codes.data() + size_t(height - 1) * width, width, 0);   // (no plane holds it)
     return true;
 }
 

@@ -1,5 +1,5 @@
 // mlv_synth OUT.MLV [--frames N] [--size WxH] [--bpp 10|12|14|16] [--native] [--split BYTES]
-//                   [--no-audio] [--direct] [--lj92 | --lj92-mlvapp]
+//                   [--no-audio] [--direct] [--lj92 | --lj92-mlvapp] [--lossy STEP]
 // Writes a synthetic recording (tools/synth.h): to open in MLV-App or MLVRaw Lab, and to time.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -14,7 +14,8 @@ int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr,
                      "usage: %s OUT.MLV [--frames N] [--size WxH] [--bpp 10|12|14|16] [--native]"
-                     " [--split BYTES] [--no-audio] [--direct] [--lj92 | --lj92-mlvapp]\n",
+                     " [--split BYTES] [--no-audio] [--direct] [--lj92 | --lj92-mlvapp]"
+                     " [--lossy STEP (LJ92 through the noise curve: 0.5 fine, 1 small)]\n",
                      argv[0]);
         return 2;
     }
@@ -31,6 +32,7 @@ int main(int argc, char** argv) {
         else if (a == "--direct") o.direct = true;
         else if (a == "--lj92") o.lj92 = true;
         else if (a == "--lj92-mlvapp") o.lj92 = true, o.lj92Camera = false;
+        else if (a == "--lossy" && more) o.lj92Lossy = std::atof(argv[++i]);
         else {
             std::fprintf(stderr, "unknown option %s\n", a.c_str());
             return 2;

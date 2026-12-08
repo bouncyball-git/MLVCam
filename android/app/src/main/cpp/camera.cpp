@@ -705,10 +705,21 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     i.blackLevel = int(std::lround((stored.black[0] + stored.black[1] + stored.black[2] + stored.black[3]) / 4));
     i.whiteLevel = int(stored.white > 0 ? stored.white : white * area.bin * area.bin);
     i.cfa = MLV_CFA_RGGB;
-    i.lj92 = o.codec == 1;
+    i.lj92 = o.codec >= 1 && o.codec <= 3;
     i.lj92Camera = true;
-    if (o.codec >= 2 && o.codec <= 5) {
-        const htj2k::Quality q = htj2k::Quality(o.codec - 2);
+    if (o.codec == 2 || o.codec == 3) {
+        // lossy: through a curve of steps of half the noise (fine) or the noise (small), the noise
+        // the camera's profile now (this ISO's)
+        if (!(stored.flags & PhoneFrame::kNoise)) {
+            if (error) *error = "lossy LJ92 needs the camera's noise profile, and there is none yet";
+            return false;
+        }
+        i.lj92Curve = lj92::noiseCurve(i.blackLevel, i.whiteLevel, i.bitsPerPixel, stored.noise, o.codec == 2 ? 0.5 : 1.0);
+        LOGI("lossy LJ92 (%s): %zu codes in %d bits, noise S %.3g O %.3g", o.codec == 2 ? "fine" : "small",
+             size_t(i.lj92Curve.encode.empty() ? 0 : i.lj92Curve.encode.back() + 1), i.lj92Curve.bits, stored.noise[2], stored.noise[3]);
+    }
+    if (o.codec >= 4 && o.codec <= 7) {
+        const htj2k::Quality q = htj2k::Quality(o.codec - 4);
         i.htj2k = true;
         i.htj2kStep = htj2k::step(q);
     }
@@ -771,7 +782,7 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     }
     recording_ = true;
     LOGI("recording %s: %dx%d %d bits %s, from %d,%d of the %dx%d raw frame%s, %d fps", path.c_str(), i.width, i.height,
-         i.bitsPerPixel, i.htj2k ? (std::string("HTJ2K ") + htj2k::name(htj2k::Quality(o.codec - 2))).c_str() : i.lj92 ? "LJ92" : "packed", area.x, area.y, rawW_, rawH_, area.bin == 2 ? " binned 2x2" : "", frameRate());
+         i.bitsPerPixel, i.htj2k ? (std::string("HTJ2K ") + htj2k::name(htj2k::Quality(o.codec - 4))).c_str() : !i.lj92 ? "packed" : o.codec == 2 ? "LJ92 fine" : o.codec == 3 ? "LJ92 small" : "LJ92", area.x, area.y, rawW_, rawH_, area.bin == 2 ? " binned 2x2" : "", frameRate());
     return true;
 }
 

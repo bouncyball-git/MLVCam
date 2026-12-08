@@ -133,6 +133,14 @@ sound (Magic Lantern's mlv_lite pads frames inside the VIDF; padding in an AUDF 
 makes `.M00`, `.M01`... after the `.MLV`, each with its own MLVI (the same GUID), as Magic Lantern
 does; `fileCount` is set in every file when the recording ends.
 
+## Lossy LJ92
+
+LJ92 frames as above, of codes: the values through a curve (MLVCam's `lj92/lj92_curve.h`), the
+stream's precision the codes' bits; a CURV block (16-byte header, then each code's value, 2 ^ bits
+little-endian u16) takes them back. MLV-App (its master, `video_mlv.c`) and MLVRaw Lab read the
+first CURV block and apply it to every frame after decoding, whatever the codec. RAWI as for LJ92:
+14 bits, the real levels.
+
 ## HTJ2K frames
 
 MLV-App's (video class flag 0x10, as MLVRaw Lab writes them): the frame data u32 version 1, each

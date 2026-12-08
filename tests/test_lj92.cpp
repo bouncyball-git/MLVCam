@@ -6,10 +6,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bayer_synth.h"
 #include "lj92.h"
+#include "lj92/lj92_curve.h"
 #include "lj92/lj92_decoder.h"
 #include "lj92/lj92_encoder.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -260,6 +262,56 @@ int main() {
         std::printf("damaged streams: %d decoded the same as liblj92 (%d from its encoder), %d left to it\n", handled,
                     theirsHandled, declined);
         CHECK(handled > 300 && theirsHandled > 80);
+    }
+
+    // Lossy: the noise curve (rising; black exact; from white on white; each value back within
+    // half its step; the codes within the bits it says), and frames through it: liblj92 and our
+    // decoder give back each value's code, the frames smaller than lossless
+    {
+        struct Case { int black, white, bits; double scale; } cases[] = {{64, 1023, 10, 1}, {256, 4092, 12, 0.25}, {0, 1023, 10, 1}};
+        for (const Case& k : cases)
+            for (double step : {0.5, 1.0}) {
+                double noise[8];
+                for (int p = 0; p < 4; ++p) noise[2 * p] = 3e-4 * k.scale * (1 + 0.1 * p), noise[2 * p + 1] = 2e-6 * k.scale;
+                const mlvcam::lj92::Curve c = mlvcam::lj92::noiseCurve(k.black, k.white, k.bits, noise, step);
+                const int top = (1 << k.bits) - 1;
+                bool ok = !c.empty() && int(c.encode.size()) == top + 1 && c.decode.size() == (size_t(1) << c.bits);
+                double worst = 0;   // the error over the noise
+                for (int x = 0; ok && x <= top; ++x) {
+                    const int code = c.encode[size_t(x)], back = c.decode[size_t(code)];
+                    ok &= code < (1 << c.bits) && (x == 0 || code >= c.encode[size_t(x) - 1]);
+                    if (x == k.black) ok &= back == k.black;
+                    if (x >= k.white) ok &= back == k.white;
+                    if (x < k.white) {
+                        const double range = k.white - k.black, d = std::max(0, x - k.black);
+                        const double sigma = range * std::sqrt(3e-4 * k.scale * d / range + 2e-6 * k.scale);
+                        ok &= std::abs(back - x) <= std::max(0.5, step * sigma / 2) + 0.5;
+                        worst = std::max(worst, std::abs(back - x) / std::max(1.0, sigma));
+                    }
+                }
+                std::printf("noise curve %d bits, black %d, step %.1f: %d bits of codes, error at most %.2f of the noise\n", k.bits,
+                            k.black, step, c.bits, worst);
+                CHECK(ok);
+                // frames through it, both layouts
+                for (mlvcam::lj92::Layout layout : layouts) {
+                    BayerSynth p;
+                    p.width = 640, p.height = 480, p.bits = k.bits, p.black = k.black;
+                    auto v = makeBayer(p, 3);
+                    mlvcam::lj92::Encoder lossless(mlvcam::lj92::Encoder::Options{layout, false}), lossy(mlvcam::lj92::Encoder::Options{layout, false});
+                    std::vector<uint8_t> a(mlvcam::lj92::Encoder::worstCase(v.size())), b(a.size());
+                    mlvcam::lj92::Image im{v.data(), p.width, p.height, size_t(p.width), k.bits};
+                    const size_t na = lossless.encode(im, a.data(), a.size());
+                    im.curve = c.encode.data();
+                    im.curveBits = c.bits;
+                    const size_t nb = lossy.encode(im, b.data(), b.size());
+                    std::vector<uint16_t> theirs, ours(v.size());
+                    const bool decoded = Decode(b.data(), nb, p.width, p.height, true, theirs) &&
+                                         mlvcam::lj92::decode(b.data(), nb, ours.data(), ours.size());
+                    bool codes = decoded;
+                    for (size_t i = 0; codes && i < v.size(); ++i) codes = theirs[i] == c.encode[v[i]] && ours[i] == theirs[i];
+                    CHECK(nb > 0 && nb < na && codes);
+                }
+            }
     }
 
     // A buffer too small: 0, and nothing past it

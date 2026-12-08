@@ -138,10 +138,11 @@ static void TestRecords() {
 }
 
 static void TestRecording(const std::string& dir, MetaForm form, uint64_t split, bool audio, int bpp,
-                          int lj92 = 0 /* 1 Canon's layout, 2 MLV-App's */) {
+                          int lj92 = 0 /* 1 Canon's layout, 2 MLV-App's */, double lossy = 0) {
     SynthOptions o;
     o.lj92 = lj92 != 0;
     o.lj92Camera = lj92 == 1;
+    o.lj92Lossy = lossy;
     o.width = 640;
     o.height = 360;
     o.bitsPerPixel = bpp;
@@ -151,7 +152,7 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
     o.audio = audio;
     o.framesPerWrite = 3;
     const std::string path = dir + "/T" + std::to_string(int(form)) + "_" + std::to_string(bpp) +
-                             (lj92 ? "_LJ" + std::to_string(lj92) : std::string()) + ".MLV";
+                             (lj92 ? "_LJ" + std::to_string(lj92) : std::string()) + (lossy > 0 ? "_lossy" : "") + ".MLV";
     std::string error;
     if (!writeSynthetic(path, o, &error)) {
         std::fprintf(stderr, "write: %s\n", error.c_str());
@@ -201,6 +202,10 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
         CHECK(::stat(FileSink::chunkPath(path, uint16_t(i)).c_str(), &st) == 0 && st.st_size % 4096 == 0);
         if (split) CHECK(uint64_t(st.st_size) <= split);
     }
+    // lossy: the CURV block, each value back as its code's
+    const lj92::Curve curve = synthInfo(o).lj92Curve;
+    CHECK(r.curve() == curve.decode);
+    auto want = [&](uint16_t v) { return curve.empty() ? v : curve.decode[curve.encode[v]]; };
     std::vector<uint16_t> px;
     for (size_t i = 0; i < r.frames().size(); ++i) {
         const auto& d = r.frames()[i];
@@ -213,7 +218,7 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
         bool same = true;
         for (int y = 0; y < o.height && same; ++y)
             for (int x = 0; x < o.width; ++x)
-                if (px[size_t(y) * o.width + x] != synthValue(int(i), x, y, bpp)) {
+                if (px[size_t(y) * o.width + x] != want(synthValue(int(i), x, y, bpp))) {
                     same = false;
                     break;
                 }
@@ -305,6 +310,8 @@ int main(int argc, char** argv) {
     TestRecording(dir, MetaForm::Native, 0, true, 10);
     TestRecording(dir, MetaForm::Debg, 0, true, 10, 1);               // LJ92, Canon's layout
     TestRecording(dir, MetaForm::Debg, 3 * 1024 * 1024, true, 10, 2);  // LJ92, MLV-App's, split
+    TestRecording(dir, MetaForm::Debg, 0, true, 10, 1, 0.5);           // lossy LJ92 ("fine")
+    TestRecording(dir, MetaForm::Debg, 0, false, 12, 2, 1.0);          // lossy LJ92 ("small"), MLV-App's
     TestLj92Limit();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

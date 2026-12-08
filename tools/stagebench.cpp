@@ -16,6 +16,7 @@
 #include "bayer_synth.h"
 #include "lj92.h"
 #include "htj2k/htj2k.h"
+#include "lj92/lj92_curve.h"
 #include "lj92/lj92_decoder.h"
 #include "lj92/lj92_encoder.h"
 #include "mlv/mlv_writer.h"
@@ -210,6 +211,13 @@ int main(int argc, char** argv) {
         mlvcam::lj92::Encoder encScalar(
             mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true, mlvcam::lj92::Encoder::Options::Coder::Scalar});
         htj2k::Encoder henc;
+        // lossy LJ92 ("small": steps of the noise; the synthetic frames' noise)
+        const double noise[8] = {p.noiseS, p.noiseO, p.noiseS, p.noiseO, p.noiseS, p.noiseO, p.noiseS, p.noiseO};
+        const mlvcam::lj92::Curve lossyCurve = mlvcam::lj92::noiseCurve(p.black, (1 << bits) - 1, bits, noise, 1.0);
+        mlvcam::lj92::Image imSmall = im;
+        imSmall.curve = lossyCurve.encode.data();
+        imSmall.curveBits = lossyCurve.bits;
+        mlvcam::lj92::Encoder encSmall(mlvcam::lj92::Encoder::Options{mlvcam::lj92::Layout::Camera, true});
         const double fb = n * 2 / 1e6;   // a frame's values, MB
         std::vector<Stage> list = {
             {"memcpy (a frame)", 2 * fb, [&] { std::memcpy(out.data(), frame.data(), n * 2); }},
@@ -218,6 +226,7 @@ int main(int argc, char** argv) {
             {"rec: pack bits", fb * (1 + bits / 16.0), [&] { packBits(frame.data(), n, bits, bytes.data()); }},
             {"rec: LJ92 (the app's coder)", fb, [&] { enc.encode(im, bytes.data(), bytes.size()); }},
             {"rec: LJ92 scalar coder", fb, [&] { encScalar.encode(im, bytes.data(), bytes.size()); }},
+            {"rec: LJ92 small (lossy)", fb, [&] { encSmall.encode(imSmall, bytes.data(), bytes.size()); }},
             {"rec: HTJ2K curve", fb * 3, [&] {   // (as htj2k.cpp gives OpenJPH its lines)
                  for (int c = 0; c < 4; ++c)
                      for (int y = 0; y < h / 2; ++y) {

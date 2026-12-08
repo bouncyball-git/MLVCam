@@ -186,8 +186,17 @@ void Writer::fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const {
             Append(out, wavi);
         }
 
-        // CURV (MLV-App's, after an HTJ2K export): the 4096 codes' values
-        if (r.htj2k) {
+        // CURV (MLV-App's, after an HTJ2K export; applied to any frame): each code's value
+        if (r.lj92 && !r.lj92Curve.empty()) {
+            const size_t n = r.lj92Curve.decode.size();
+            mlv_hdr_t curv{};
+            std::memcpy(curv.blockType, "CURV", 4);
+            curv.blockSize = uint32_t(sizeof curv + n * 2);
+            const size_t at = out.size();
+            out.resize(at + curv.blockSize);
+            std::memcpy(out.data() + at, &curv, sizeof curv);
+            std::memcpy(out.data() + at + sizeof curv, r.lj92Curve.decode.data(), n * 2);
+        } else if (r.htj2k) {
             mlv_hdr_t curv{};
             std::memcpy(curv.blockType, "CURV", 4);
             curv.blockSize = uint32_t(sizeof curv + 4096 * 2);

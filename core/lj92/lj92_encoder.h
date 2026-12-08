@@ -27,6 +27,10 @@ struct Image {
     int width = 0, height = 0;       // even
     size_t stride = 0;               // values from a row to the next (>= width)
     int bits = 10;                   // precision: every value below 1 << bits (2 .. 16)
+    // Lossy (lj92_curve.h): each value through `curve` (1 << bits entries) to a code below
+    // 1 << curveBits, the stream's precision then curveBits; none: lossless
+    const uint16_t* curve = nullptr;
+    int curveBits = 0;
 };
 
 class Encoder {
@@ -69,10 +73,13 @@ private:
     };
     static void BuildTable(const uint64_t* freq, Table* t);
     void Diffs(const Image& im, int jpegRow, int16_t* d) const;
+    const uint16_t* Row(const Image& im, int y) const;   // a frame row (through the curve, if any)
     size_t Header(const Image& im, uint8_t* out) const;
 
     Options options_;
     std::vector<int16_t> diffs_;
+    mutable std::vector<uint16_t> mapped_;   // the last 4 rows through the curve
+    mutable int mappedRow_[4] = {-1, -1, -1, -1};
     std::vector<uint64_t> chunkBits_;   // the chunked coder's: four samples' bits merged
     std::vector<uint32_t> chunkLens_;   // and their length (over 64: not merged)
     std::vector<uint8_t> rowBytes_;     // a row's bytes before stuffing

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lj92/lj92_encoder.h"
 
+#include <algorithm>
 #include <cstring>
 
 #if defined(__aarch64__)
@@ -267,18 +268,42 @@ void Encoder::BuildTable(const uint64_t* freqIn, Table* t) {
 }
 
 // The differences of JPEG row `r`, in the stream's sample order
+const uint16_t* Encoder::Row(const Image& im, int y) const {
+    const uint16_t* src = im.data + size_t(y) * im.stride;
+    if (!im.curve) return src;
+    const int slot = y & 3;
+    uint16_t* m = mapped_.data() + size_t(slot) * im.width;
+    if (mappedRow_[slot] != y) {
+        const unsigned top = (1u << im.bits) - 1;
+        const uint16_t* c = im.curve;
+        int x = 0;
+        // (four loads at a time, kept scalar: NEON has no gather, and clang's emulation of one is slower)
+#if defined(__clang__)
+#pragma clang loop vectorize(disable) interleave(disable)
+#endif
+        for (; x + 4 <= im.width; x += 4) {
+            const uint16_t a = c[std::min<unsigned>(src[x], top)], b = c[std::min<unsigned>(src[x + 1], top)];
+            const uint16_t e = c[std::min<unsigned>(src[x + 2], top)], f = c[std::min<unsigned>(src[x + 3], top)];
+            m[x] = a, m[x + 1] = b, m[x + 2] = e, m[x + 3] = f;
+        }
+        for (; x < im.width; ++x) m[x] = c[std::min<unsigned>(src[x], top)];
+        mappedRow_[slot] = y;
+    }
+    return m;
+}
+
 void Encoder::Diffs(const Image& im, int r, int16_t* d) const {
     const int w = im.width;
-    const int base = 1 << (im.bits - 1);
+    const int base = 1 << ((im.curve ? im.curveBits : im.bits) - 1);
     if (options_.layout == Layout::Camera) {
         // a Bayer row; predictor 1 per component (two values back); the first two from the
         // start value (row 0) or from above
-        const uint16_t* cur = im.data + size_t(r) * im.stride;
+        const uint16_t* cur = Row(im, r);
         if (r == 0) {
             d[0] = int16_t(cur[0] - base);
             d[1] = int16_t(cur[1] - base);
         } else {
-            const uint16_t* up = cur - im.stride;
+            const uint16_t* up = Row(im, r - 1);
             d[0] = int16_t(cur[0] - up[0]);
             d[1] = int16_t(cur[1] - up[1]);
         }
@@ -287,8 +312,8 @@ void Encoder::Diffs(const Image& im, int r, int16_t* d) const {
     }
     // MlvApp: Bayer rows 2r and 2r + 1 one after the other; predictor 6 (the first row from the
     // left, the first value from above)
-    const uint16_t* a = im.data + size_t(2 * r) * im.stride;
-    const uint16_t* b = a + im.stride;
+    const uint16_t* a = Row(im, 2 * r);
+    const uint16_t* b = Row(im, 2 * r + 1);
     if (r == 0) {
         d[0] = int16_t(a[0] - base);
         for (int i = 1; i < w; ++i) d[i] = int16_t(a[i] - a[i - 1]);
@@ -296,8 +321,8 @@ void Encoder::Diffs(const Image& im, int r, int16_t* d) const {
         for (int i = 1; i < w; ++i) d[w + i] = int16_t(b[i] - b[i - 1]);
         return;
     }
-    const uint16_t* ua = a - 2 * im.stride;
-    const uint16_t* ub = ua + im.stride;
+    const uint16_t* ua = Row(im, 2 * r - 2);
+    const uint16_t* ub = Row(im, 2 * r - 1);
     d[0] = int16_t(a[0] - ua[0]);
     for (int i = 1; i < w; ++i) d[i] = int16_t(a[i] - (ua[i] + ((a[i - 1] - ua[i - 1]) >> 1)));
     d[w] = int16_t(b[0] - (ub[0] + ((a[w - 1] - ua[w - 1]) >> 1)));
@@ -324,7 +349,7 @@ size_t Encoder::Header(const Image& im, uint8_t* e) const {
     const int lf = 8 + 3 * nf;
     e[w++] = uint8_t(lf >> 8);
     e[w++] = uint8_t(lf);
-    e[w++] = uint8_t(im.bits);
+    e[w++] = uint8_t(im.curve ? im.curveBits : im.bits);
     e[w++] = uint8_t(y >> 8);
     e[w++] = uint8_t(y);
     e[w++] = uint8_t(x >> 8);
@@ -354,8 +379,12 @@ size_t Encoder::Header(const Image& im, uint8_t* e) const {
 size_t Encoder::encode(const Image& im, uint8_t* out, size_t capacity) {
     const bool camera = options_.layout == Layout::Camera;
     if (!im.data || im.width < 2 || im.height < 2 || (im.width & 1) || (im.height & 1) || im.stride < size_t(im.width) ||
-        im.bits < 2 || im.bits > 16)
+        im.bits < 2 || im.bits > 16 || (im.curve && (im.curveBits < 2 || im.curveBits > 16)))
         return 0;
+    if (im.curve) {   // (the rows through the curve: a new frame)
+        if (mapped_.size() < size_t(4) * im.width) mapped_.resize(size_t(4) * im.width);
+        for (int& r : mappedRow_) r = -1;
+    }
     const int x = camera ? im.width / 2 : im.width * 2, y = camera ? im.height : im.height / 2;
     if (x > 65535 || y > 65535) return 0;
     const int rows = y, perRow = camera ? im.width : im.width * 2;

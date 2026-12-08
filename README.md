@@ -148,7 +148,18 @@ frames past its fixed range (30 fps comes at 29.73); the file then says the rate
 at, as of the start.
 
 **Codec**: uncompressed (bit-packed: the values at their bit depth, no CPU), LJ92 (lossless, 4 to
-5 bits a pixel on the Pixel) or HTJ2K (lossy, four qualities). (MLVCam's own 2x2 binning, sums
+5 bits a pixel on the Pixel), LJ92 fine or small (lossy, below) or HTJ2K (lossy, four qualities).
+
+**Lossy LJ92** (`core/lj92/lj92_curve.h`): the values through a curve onto fewer codes, coded
+losslessly; a CURV block takes the codes back, which current MLV-App and MLVRaw Lab apply to any
+frame after decoding (an MLV-App from before its HTJ2K support ignores it: wrong tones). The curve
+follows the camera's noise profile at the recording's start (this ISO's): each code a step of half
+the noise (fine) or of the noise (small), never under 1; black and white codes of their own (black
+exact, clipped highlights still white). Its error is about a quarter (fine) or half (small) of the
+noise at most. The saving depends on the scene: on photo-like test frames fine ~34%, small ~50%;
+on the Pixel's dark ISO 1410 frames (noise ~2 levels at black: fine's steps stay 1 there) fine
+~0, small ~19% (2.76 MB a 4080 x 1706 frame against 3.41). The curve costs a lookup a value: an
+encode 10-25% longer. (MLVCam's own 2x2 binning, sums
 of four: two bits more, is still in the recorder and its tests, no longer in the app: the
 sensor's binned outputs do it faster.)
 

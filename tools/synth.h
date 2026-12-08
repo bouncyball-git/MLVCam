@@ -23,6 +23,7 @@ struct SynthOptions {
     int framesPerWrite = 4;  // slots given to one writev
     bool lj92 = false;       // LJ92 frames (else bit-packed)
     bool lj92Camera = true;  // in Canon's layout (else MLV-App's)
+    double lj92Lossy = 0;    // LJ92 lossy at this step of the noise (0.5 fine, 1 small; 0: lossless)
 };
 
 // The value of pixel (x, y) of frame `frame`, within the synthetic recording's black and white

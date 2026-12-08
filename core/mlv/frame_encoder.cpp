@@ -18,7 +18,11 @@ size_t FrameEncoder::encode(const lj92::Image& im, uint8_t* out, size_t capacity
                                       std::min(capacity, writer_.maxFrameBytes()));
     if (r.lj92) {
         // never more than MLV-App reads a frame into
-        return lj92_.encode(im, out, std::min(capacity, writer_.maxFrameBytes()));
+        if (r.lj92Curve.empty()) return lj92_.encode(im, out, std::min(capacity, writer_.maxFrameBytes()));
+        lj92::Image lossy = im;   // (lossy: through the recording's curve)
+        lossy.curve = r.lj92Curve.encode.data();
+        lossy.curveBits = r.lj92Curve.bits;
+        return lj92_.encode(lossy, out, std::min(capacity, writer_.maxFrameBytes()));
     }
     const size_t pixels = size_t(im.width) * im.height, bytes = packedBytes(pixels, im.bits);
     if (capacity < bytes) return 0;
