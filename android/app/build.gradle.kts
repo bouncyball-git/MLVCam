@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// The version: the app's, and the software named in its files (MLV and DNG)
+val mlvcamVersion = "0.7.3"
+
 android {
     namespace = "org.mlvcam.app"
     compileSdk = 36
@@ -12,11 +15,11 @@ android {
         applicationId = "org.mlvcam.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 703   // (major × 10000 + minor × 100 + patch)
+        versionName = mlvcamVersion
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
-            cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DMLVCAM_TOOLS=OFF") }
+            cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DMLVCAM_TOOLS=OFF", "-DMLVCAM_VERSION=$mlvcamVersion") }
         }
     }
     buildTypes {

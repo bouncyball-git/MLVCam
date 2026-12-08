@@ -169,7 +169,7 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
     p.manufacturer = make_;
     p.model = model_;
     p.cameraId = physicalId_.empty() ? id_ : id_ + "/" + physicalId_;
-    p.software = "MLVCam 0.1.0";
+    p.software = "MLVCam " MLVCAM_VERSION;
 
     // the frame rate: the one asked for, if RAW16 at full size is that fast; an AE range ending there
     int64_t minDuration = 0;
