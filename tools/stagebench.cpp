@@ -1,4 +1,4 @@
-// stagebench [--size WxH] [--bits N] [--cpus LIST] [--seconds S] [--threads-only] [--stages-only] [--only TEXT]
+// stagebench [--size WxH] [--bits N] [--exposure E] [--cpus LIST] [--seconds S] [--threads-only] [--stages-only] [--only TEXT]
 // Times each stage a frame goes through, recording and playing back, with the app's own code, on
 // one core of each kind (pinned: a phone's little, middle and big cores differ by 2-4x), on
 // photo-like frames (tools/bayer_synth.h):
@@ -16,6 +16,7 @@
 #include "bayer_synth.h"
 #include "lj92.h"
 #include "htj2k/htj2k.h"
+#include "lj92/lj92_decoder.h"
 #include "lj92/lj92_encoder.h"
 #include "mlv/mlv_writer.h"
 #include "play/render.h"
@@ -138,6 +139,7 @@ int main(int argc, char** argv) {
         const bool more = i + 1 < argc;
         if (a == "--size" && more) std::sscanf(argv[++i], "%dx%d", &p.width, &p.height);
         else if (a == "--bits" && more) p.bits = std::atoi(argv[++i]);
+        else if (a == "--exposure" && more) p.exposure = std::atof(argv[++i]);   // (lower: darker, fewer bits)
         else if (a == "--seconds" && more) seconds = std::atof(argv[++i]);
         else if (a == "--cpus" && more) {
             for (const char* s = argv[++i]; *s;) {
@@ -149,7 +151,7 @@ int main(int argc, char** argv) {
         else if (a == "--stages-only") threads = false;
         else if (a == "--only" && more) onlyStage = argv[++i], threads = false;
         else {
-            std::fprintf(stderr, "usage: %s [--size WxH] [--bits N] [--cpus LIST] [--seconds S] [--threads-only] [--stages-only] [--only TEXT]\n", argv[0]);
+            std::fprintf(stderr, "usage: %s [--size WxH] [--bits N] [--exposure E] [--cpus LIST] [--seconds S] [--threads-only] [--stages-only] [--only TEXT]\n", argv[0]);
             return 2;
         }
     }
@@ -226,6 +228,9 @@ int main(int argc, char** argv) {
              }},
             {"rec: HTJ2K medium", fb, [&] { henc.encode(frame.data(), size_t(w), w, h, curve, htj2k::step(htj2k::Quality::Medium), bytes.data(), bytes.size()); }},
             {"rec: ring copy (LJ92)", 2 * lj.size() / 1e6, [&] { std::memcpy(ring.data(), lj.data(), lj.size()); }},
+            {"play: LJ92 decode (ours)", fb, [&] {
+                 if (!mlvcam::lj92::decode(lj.data(), lj.size(), out.data(), n)) std::abort();
+             }},
             {"play: LJ92 decode", fb, [&] {
                  ::lj92 d = nullptr;
                  int dw, dh, db, dc;

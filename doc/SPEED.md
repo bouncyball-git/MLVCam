@@ -119,6 +119,35 @@ At 60 fps the phone's storage wrote at 336 MB/s that time (767 the day before), 
 recording's 315 MB/s: the buffer reached 140 MB and the stop took 7.9 s to write it out. The
 storage, not the encoders, is then the limit.
 
+## Playback: LJ92 decoding and unpacking
+
+The reader decodes LJ92 with its own decoder now (`core/lj92/lj92_decoder.cpp`), liblj92 only
+for streams it leaves (other than one table, predictor 1 or 6):
+- **Up to three samples a lookup:** a 12-bit table (32 KB) holds, for each 12 bits, the
+  differences of the whole samples in them; a longer sample (0.4% at 6 bits a pixel, none at 4)
+  takes liblj92's full table. A lookup gets 1.7 samples at 5.9 bits a pixel, 2.1 at 4.8, 2.5 at
+  4.0.
+- **The bits as liblj92 reads them** (its 8-byte refill, a marker or the end as zeros), so even
+  damaged frames give its values; a refill only when fewer than 12 bits wait (refilling below 32
+  mispredicted twice as often: 28 ms against 26 on the big core; refilling every 4 lookups
+  without a check was slower still, 36 ms: its load then waits on the lookups).
+- **The differences straight into the frame**, each row's prediction after it in place: NEON
+  for predictor 1 (a running sum within the vector).
+
+| ms a frame (GHz), 4080 x 3072 10-bit | little (cpu 0) | middle (cpu 4) | big (cpu 7) |
+|---|---|---|---|
+| 5.9 bits/px: ours | 82 (1.9) | 33.1 (2.6) | 26.2 (2.7) |
+| 5.9 bits/px: liblj92 | 103 (1.9) | 50.3 (2.6) | 39.8 (3.1) |
+| 4.8 bits/px: ours / liblj92 | 80 / 103 | 27.1 / 48.3 | 21.4 / 38.9 |
+| 4.0 bits/px (as the phone's dark frames): ours / liblj92 | 67 / 102 | 22.0 / 48.7 | 17.2 / 39.5 |
+| unpacking 10 bits, NEON (`tbl`) (before) | 13.9 (44.5) | 1.43 (14.8) | 1.25 (13.3) |
+| unpacking 12 / 14 bits | 15.6 / 22.1 | 1.56 / 3.09 | 1.91 / 2.47 |
+
+A real recording (176 frames of 4080 x 3070 at 4.0 bits a value) decodes the same value for value
+both ways; on the desktop (i7-1165G7, no NEON) 16.6 ms a frame against 36.7. In the app it plays
+at its 29.7 fps, ~80 ms a frame a decoder thread (reading, decoding, the picture). The picture
+(`renderHalf`, 31-60 ms) is now the larger part; HTJ2K decoding (OpenJPH, 95-128 ms) is unchanged.
+
 ## Where the time goes inside (simpleperf)
 
 `simpleperf record -e cpu-clock:u ./stagebench --cpus 4 --only "<stage>"` on the phone:
@@ -143,12 +172,12 @@ storage, not the encoders, is then the limit.
 | LJ92's predictors | yes (8 lanes) |
 | LJ92's histogram, codes, bit writer | no (serial); the coder now NEON by hand |
 | bit packing: 10 bits / 12 / 14 | no (not worth it, it judges; now NEON by hand) / yes / no |
-| unpacking | no |
+| unpacking | no; now NEON by hand |
 | HTJ2K: our curve into OpenJPH's lines | no (a table per value) |
 | OpenJPH's wavelet transform | mostly yes |
 | OpenJPH's block coder and decoder | no (it has SSE/AVX2/AVX-512/WASM versions, none for ARM) |
 | the picture's main loop | no (a table per value, the turn's switch) |
-| liblj92's decoder | no |
+| liblj92's decoder | no (ours: its prediction NEON by hand) |
 
 ## So: what NEON work pays
 
@@ -169,9 +198,9 @@ Playback (todo 5):
 
 5. **The picture**: ~45-60 ms a frame, scalar. NEON (or the GPU) for the matrix and the curve, the
    turn done outside the inner loop.
-6. **LJ92 decoding**: liblj92's decoder ~50 ms; a table-driven decoder as our encoder's.
-7. **Unpacking** (not vectorized, ~14 ms); HTJ2K decoding: OpenJPH's block decoder (it has SSSE3,
-   AVX2 and WASM versions to port from).
+6. **LJ92 decoding**: done, above: ~1.5 to 2.3 times as fast as liblj92's.
+7. **Unpacking**: done (NEON, ~9 times as fast). HTJ2K decoding: OpenJPH's block decoder (it has
+   SSSE3, AVX2 and WASM versions to port from).
 
 Also: little cores at 5-7 times slower; the system keeps the encoders off them now, but if it ever
 doesn't, frames will wait (the recorder could keep its threads to the fast cores).

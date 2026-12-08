@@ -18,6 +18,7 @@ add_library(mlvcam_core STATIC
   core/mlv/mlv_reader.cpp
   core/play/render.cpp
   core/mlv/frame_encoder.cpp
+  core/lj92/lj92_decoder.cpp
   core/lj92/lj92_encoder.cpp
   core/rec/recorder.cpp
   core/rec/bayer.cpp

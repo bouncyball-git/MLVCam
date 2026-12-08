@@ -424,11 +424,100 @@ void packBits(const uint16_t* values, size_t count, int bpp, uint8_t* out) {
     }
 }
 
+namespace {
+
+inline uint32_t Get16(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8; }
+
+// The groups back (PackGroups' layouts), while another group follows (NEON reads 16 bytes from
+// a group's start); returns the values done
+size_t UnpackGroups(const uint8_t* p, size_t count, int bpp, uint16_t* o) {
+    size_t i = 0;
+#if defined(__aarch64__)
+    // NEON: each value's bytes (two, or three for 14 bits) gathered into its lane by a table
+    // lookup (the stream's byte j is the packed byte j ^ 1: little-endian words), then shifted
+    // down and masked
+    if (bpp == 10) {
+        static const uint8_t order[16] = {0, 1, 3, 0, 2, 3, 5, 2, 7, 4, 6, 7, 9, 6, 8, 9};
+        static const int16_t shift[8] = {-6, -4, -2, 0, -6, -4, -2, 0};
+        const uint8x16_t idx = vld1q_u8(order);
+        const int16x8_t sh = vld1q_s16(shift);
+        const uint16x8_t mask = vdupq_n_u16(0x3FF);
+        for (; i + 16 <= count; i += 8, p += 10, o += 8)
+            vst1q_u16(o, vandq_u16(vshlq_u16(vreinterpretq_u16_u8(vqtbl1q_u8(vld1q_u8(p), idx)), sh), mask));
+    } else if (bpp == 12) {
+        static const uint8_t order[16] = {0, 1, 3, 0, 5, 2, 4, 5, 6, 7, 9, 6, 11, 8, 10, 11};
+        static const int16_t shift[8] = {-4, 0, -4, 0, -4, 0, -4, 0};
+        const uint8x16_t idx = vld1q_u8(order);
+        const int16x8_t sh = vld1q_s16(shift);
+        const uint16x8_t mask = vdupq_n_u16(0xFFF);
+        for (; i + 16 <= count; i += 8, p += 12, o += 8)
+            vst1q_u16(o, vandq_u16(vshlq_u16(vreinterpretq_u16_u8(vqtbl1q_u8(vld1q_u8(p), idx)), sh), mask));
+    } else if (bpp == 14) {
+        // 32-bit lanes: the three bytes a value spans (the stream's k, k + 1, k + 2), top byte 0
+        static const uint8_t order[32] = {3, 0, 1, 255, 2, 3, 0, 255, 4, 5, 2, 255, 6, 7, 4, 255,
+                                          8, 9, 6, 255, 11, 8, 9, 255, 13, 10, 11, 255, 255, 12, 13, 255};
+        static const int32_t shift[8] = {-10, -4, -6, -8, -10, -4, -6, -8};
+        const uint8x16_t lo = vld1q_u8(order), hi = vld1q_u8(order + 16);
+        const int32x4_t sh0 = vld1q_s32(shift), sh1 = vld1q_s32(shift + 4);
+        const uint32x4_t mask = vdupq_n_u32(0x3FFF);
+        for (; i + 16 <= count; i += 8, p += 14, o += 8) {
+            const uint8x16_t b = vld1q_u8(p);
+            const uint32x4_t a = vandq_u32(vshlq_u32(vreinterpretq_u32_u8(vqtbl1q_u8(b, lo)), sh0), mask);
+            const uint32x4_t c = vandq_u32(vshlq_u32(vreinterpretq_u32_u8(vqtbl1q_u8(b, hi)), sh1), mask);
+            vst1q_u16(o, vcombine_u16(vmovn_u32(a), vmovn_u32(c)));
+        }
+    }
+#endif
+    // the rest of the groups, word by word
+    if (bpp == 10) {
+        for (; i + 8 <= count; i += 8, p += 10, o += 8) {
+            const uint32_t w0 = Get16(p), w1 = Get16(p + 2), w2 = Get16(p + 4), w3 = Get16(p + 6), w4 = Get16(p + 8);
+            o[0] = uint16_t(w0 >> 6);
+            o[1] = uint16_t((w0 & 0x3F) << 4 | w1 >> 12);
+            o[2] = uint16_t((w1 >> 2) & 0x3FF);
+            o[3] = uint16_t((w1 & 0x3) << 8 | w2 >> 8);
+            o[4] = uint16_t((w2 & 0xFF) << 2 | w3 >> 14);
+            o[5] = uint16_t((w3 >> 4) & 0x3FF);
+            o[6] = uint16_t((w3 & 0xF) << 6 | w4 >> 10);
+            o[7] = uint16_t(w4 & 0x3FF);
+        }
+    } else if (bpp == 12) {
+        for (; i + 4 <= count; i += 4, p += 6, o += 4) {
+            const uint32_t w0 = Get16(p), w1 = Get16(p + 2), w2 = Get16(p + 4);
+            o[0] = uint16_t(w0 >> 4);
+            o[1] = uint16_t((w0 & 0xF) << 8 | w1 >> 8);
+            o[2] = uint16_t((w1 & 0xFF) << 4 | w2 >> 12);
+            o[3] = uint16_t(w2 & 0xFFF);
+        }
+    } else if (bpp == 14) {
+        for (; i + 8 <= count; i += 8, p += 14, o += 8) {
+            uint32_t w[7];
+            for (int k = 0; k < 7; ++k) w[k] = Get16(p + 2 * k);
+            o[0] = uint16_t(w[0] >> 2);
+            o[1] = uint16_t((w[0] & 0x3) << 12 | w[1] >> 4);
+            o[2] = uint16_t((w[1] & 0xF) << 10 | w[2] >> 6);
+            o[3] = uint16_t((w[2] & 0x3F) << 8 | w[3] >> 8);
+            o[4] = uint16_t((w[3] & 0xFF) << 6 | w[4] >> 10);
+            o[5] = uint16_t((w[4] & 0x3FF) << 4 | w[5] >> 12);
+            o[6] = uint16_t((w[5] & 0xFFF) << 2 | w[6] >> 14);
+            o[7] = uint16_t(w[6] & 0x3FFF);
+        }
+    }
+    return i;
+}
+
+}  // namespace
+
 void unpackBits(const uint8_t* packed, size_t count, int bpp, uint16_t* out) {
     if (bpp == 16) {
         std::memcpy(out, packed, count * 2);
         return;
     }
+    // the groups (each ends on a word), then the rest bit by bit
+    const size_t done = UnpackGroups(packed, count, bpp, out);
+    packed += done * size_t(bpp) / 8;
+    out += done;
+    count -= done;
     const uint32_t mask = (1u << bpp) - 1;
     uint64_t acc = 0;
     int bits = 0;

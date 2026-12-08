@@ -1,14 +1,17 @@
 // The LJ92 encoder's tests: every stream decoded by liblj92 as MLV-App runs it (the original
-// decoder) and as MLVRaw Lab runs it (the fast one), value for value, in both layouts, one pass
-// and two, on noise, flat, extreme, cropped and photo-like frames; and never a byte past the
-// buffer it's given.
+// decoder) and as MLVRaw Lab runs it (the fast one), and by our decoder, value for value, in both
+// layouts, one pass and two, on noise, flat, extreme, cropped and photo-like frames; and never a
+// byte past the buffer it's given. Our decoder also against liblj92 on damaged streams.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bayer_synth.h"
 #include "lj92.h"
+#include "lj92/lj92_decoder.h"
 #include "lj92/lj92_encoder.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <string>
@@ -58,10 +61,13 @@ static size_t RoundTrip(mlvcam::lj92::Encoder& enc, const mlvcam::lj92::Image& i
             ++failures;
             break;
         }
-    for (bool fast : {false, true}) {
-        std::vector<uint16_t> back;
-        if (!Decode(buf.data(), n, im.width, im.height, fast, back)) {
-            std::fprintf(stderr, "%s: %s decoder failed\n", what.c_str(), fast ? "fast" : "original");
+    for (int which = 0; which < 3; ++which) {   // liblj92's original decoder, its fast one, ours
+        const bool fast = which == 1;
+        const char* name = which == 0 ? "original" : which == 1 ? "fast" : "our";
+        std::vector<uint16_t> back(size_t(im.width) * im.height);
+        if (which == 2 ? !mlvcam::lj92::decode(buf.data(), n, back.data(), back.size())
+                       : !Decode(buf.data(), n, im.width, im.height, fast, back)) {
+            std::fprintf(stderr, "%s: %s decoder failed\n", what.c_str(), name);
             ++failures;
             continue;
         }
@@ -70,7 +76,7 @@ static size_t RoundTrip(mlvcam::lj92::Encoder& enc, const mlvcam::lj92::Image& i
             for (int x = 0; x < im.width; ++x)
                 if (back[size_t(y) * im.width + x] != im.data[size_t(y) * im.stride + x]) ++bad;
         if (bad) {
-            std::fprintf(stderr, "%s: %s decoder: %zu values differ\n", what.c_str(), fast ? "fast" : "original", bad);
+            std::fprintf(stderr, "%s: %s decoder: %zu values differ\n", what.c_str(), name, bad);
             ++failures;
         }
     }
@@ -193,6 +199,67 @@ int main() {
                 }
             }
         std::printf("coders compared: %d frames, the same\n", compared);
+    }
+
+    // Our decoder on damaged streams: where it decodes one, liblj92's values (its fast decoder),
+    // nothing written past the frame. Bytes changed in the data and the headers, cut short, a
+    // marker in the data; every 4th stream from liblj92's own encoder (predictor 6 there too)
+    {
+        std::mt19937 mrng(11);
+        int handled = 0, declined = 0, theirsHandled = 0;
+        for (int k = 0; k < 600; ++k) {
+            const bool camera = k % 2 == 0;
+            const int bits = 2 + int(mrng() % 15), w = 2 * (1 + int(mrng() % 40)), h = 2 * (2 + int(mrng() % 12));
+            BayerSynth p;
+            p.width = w < 8 ? 8 : w;
+            p.height = h < 8 ? 8 : h;
+            std::vector<uint16_t> v(size_t(w) * h);
+            if (k % 3 == 0)
+                for (auto& x : v) x = uint16_t(mrng() & ((1u << bits) - 1));
+            else
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x) v[size_t(y) * w + x] = uint16_t(((x * 37 + y * 11) % 97 + (mrng() & 7)) & ((1u << bits) - 1));
+            std::vector<uint8_t> stream;
+            if (k % 4 == 3) {   // liblj92's encoder: its own layout (1 component)
+                uint8_t* theirs = nullptr;
+                int len = 0;
+                if (lj92_encode(v.data(), w, h, bits, w * h, 0, nullptr, 0, &theirs, &len) != LJ92_ERROR_NONE) continue;
+                stream.assign(theirs, theirs + len);
+                free(theirs);
+            } else {
+                mlvcam::lj92::Encoder enc(mlvcam::lj92::Encoder::Options{camera ? mlvcam::lj92::Layout::Camera : mlvcam::lj92::Layout::MlvApp});
+                stream.resize(mlvcam::lj92::Encoder::worstCase(v.size()));
+                stream.resize(enc.encode({v.data(), w, h, size_t(w), bits}, stream.data(), stream.size()));
+            }
+            // the damage
+            const size_t hdr = 64;   // (about the headers' size: the damage mostly after them)
+            switch (stream.size() < 2 * hdr ? 0 : k % 6) {
+                case 0: break;   // none
+                case 1: for (int f = 0; f < 4; ++f) stream[hdr + mrng() % (stream.size() - hdr)] ^= uint8_t(1u << (mrng() % 8)); break;
+                case 2: stream.resize(hdr + mrng() % (stream.size() - hdr)); break;
+                case 3: stream[mrng() % hdr] ^= uint8_t(1u << (mrng() % 8)); break;
+                case 4: { const size_t at = hdr + mrng() % (stream.size() - hdr - 1); stream[at] = 0xFF; stream[at + 1] = uint8_t(0xD0 + mrng() % 8); } break;
+                case 5: for (int f = 0; f < 16; ++f) stream[hdr + mrng() % (stream.size() - hdr)] = 0xFF; break;
+            }
+            mlvcam::lj92::StreamInfo info;
+            if (!mlvcam::lj92::streamInfo(stream.data(), stream.size(), &info)) {
+                ++declined;
+                continue;
+            }
+            const size_t count = size_t(info.width) * info.components * info.height;
+            std::vector<uint16_t> ours(count + 8, 0xBEEF), theirs;
+            const bool ok = mlvcam::lj92::decode(stream.data(), stream.size(), ours.data(), count);
+            const bool theirsOk = Decode(stream.data(), stream.size(), info.width * info.components, info.height, true, theirs);
+            bool same = ok && theirsOk && std::memcmp(ours.data(), theirs.data(), count * 2) == 0;
+            for (size_t i = count; i < ours.size(); ++i) same &= ours[i] == 0xBEEF;
+            if (!same) std::fprintf(stderr, "damaged stream %d: ours %d, liblj92's %d, differ\n", k, ok, theirsOk);
+            CHECK(same);
+            ++handled;
+            theirsHandled += k % 4 == 3;
+        }
+        std::printf("damaged streams: %d decoded the same as liblj92 (%d from its encoder), %d left to it\n", handled,
+                    theirsHandled, declined);
+        CHECK(handled > 300 && theirsHandled > 80);
     }
 
     // A buffer too small: 0, and nothing past it

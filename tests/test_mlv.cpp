@@ -59,6 +59,15 @@ static void TestPacking() {
             for (size_t k = bytes; k < got.size(); ++k) clean &= got[k] == 0xA5;
             if (!same || !clean) std::fprintf(stderr, "packing %d bits, %zu values: %s\n", bpp, n, same ? "past the end" : "differs");
             CHECK(same && clean);
+            // and back (the NEON form at every depth on arm64), from a buffer of just those bytes
+            std::vector<uint8_t> exact(ref);
+            std::vector<uint16_t> back(n + 16, 0xBEEF);
+            unpackBits(exact.data(), n, bpp, back.data());
+            bool right = true;
+            for (size_t i = 0; i < n; ++i) right &= back[i] == (v[i] & ((1u << bpp) - 1));
+            for (size_t i = n; i < back.size(); ++i) right &= back[i] == 0xBEEF;
+            if (!right) std::fprintf(stderr, "unpacking %d bits, %zu values: wrong\n", bpp, n);
+            CHECK(right);
         }
     }
     // ML's 14-bit layout (raw_pixblock_14, as MLVRaw Lab's unpacker reads it): the first word holds

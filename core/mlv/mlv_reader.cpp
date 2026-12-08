@@ -3,6 +3,7 @@
 
 #include "htj2k/htj2k.h"
 #include "lj92.h"
+#include "lj92/lj92_decoder.h"
 #include "mlv/mlv_file.h"
 #include "mlv/mlv_writer.h"
 
@@ -255,6 +256,8 @@ bool Reader::readFrame(size_t index, std::vector<uint16_t>& out, std::string* er
         return true;
     }
     if (lj92) {
+        // ours where it handles the stream (the same values, faster), else liblj92's
+        if (mlvcam::lj92::decode(data.data(), data.size(), out.data(), n)) return true;
         ::lj92 dec = nullptr;
         int w = 0, h = 0, bits = 0, comps = 0;
         bool ok = lj92_open(&dec, data.data(), int(data.size()), &w, &h, &bits, &comps) == LJ92_ERROR_NONE;

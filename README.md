@@ -46,8 +46,12 @@ screen, the camera's automatic exposure).
   sensor of another CFA from one row and/or column in, as MLV-App takes every frame as RGGB);
   stills keep the whole frame and the sensor's CFA. Files go to `DCIM/MLVCam` on the phone or on
   a USB drive (below).
-- `third_party/liblj92`: MLV-App's LJ92 library with MLVRaw Lab's fixes: the decoder the reader and
-  the tests use (MIT).
+- `core/lj92/lj92_decoder.h`: the reader's LJ92 decoder, for the streams MLVs hold (one table,
+  predictor 1 or 6): up to three samples a table lookup, then each row's prediction (NEON on
+  arm64). Its values are liblj92's, value for value (damaged frames too); other streams go to
+  liblj92.
+- `third_party/liblj92`: MLV-App's LJ92 library with MLVRaw Lab's fixes: the decoder for the
+  streams ours leaves, and the tests' reference (MIT).
 
 ## Building and testing
 
@@ -94,8 +98,10 @@ tags, opcodes and every value back (LibRaw reads them too). The tests also pass 
 
 The tests write recordings at 10, 12, 14 and 16 bits, split and not, with and without sound, in
 both metadata forms, uncompressed and LJ92 in both layouts, and read every pixel, sound block and
-metadata record back; the encoder's streams are decoded by liblj92's original decoder (MLV-App's)
-and its fast one (MLVRaw Lab's), noise, flat, extreme, cropped and photo-like frames.
+metadata record back; the encoder's streams are decoded by liblj92's original decoder (MLV-App's),
+its fast one (MLVRaw Lab's) and ours, noise, flat, extreme, cropped and photo-like frames; ours
+gives liblj92's values on 600 damaged streams too (changed bytes, cut short, markers in the data;
+streams of liblj92's own encoder among them).
 
 Checked against Magic Lantern's own `mlv_dump` (built from `modules/raw_video/mlv_rec` for the
 host): it reads the files, split ones too, without an error; its DNGs of the frames (with
@@ -192,9 +198,11 @@ upright as the phone was held (`core/play/render.h`, tested on the desktop: a gr
 grey at its brightness, clipped highlights white). Decoder threads (six on the Pixel) decode and
 render the frames just ahead of the playhead, a presenter shows each at its time: play, pause, a
 frame back or on, seek. Slower than the recording when decoding can't keep up, never out of
-order. On the Pixel a 4080 x 2286 LJ92 recording plays at its 24 fps, ~90 ms a frame a decoder
-(about 68 fps' worth). Stills open through Android's DNG decoder. Not yet: sound, full size when
-paused.
+order. On the Pixel a 4080 x 3070 LJ92 recording plays at its 30 fps, ~80 ms a frame a decoder
+(reading, decoding, the picture). A frame of the phone's (4 bits a pixel) decodes in ~17 ms on
+the big core (liblj92: ~40), unpacked at 10 bits in ~1.4 ms (was ~13); the picture, ~31-60 ms,
+is now the larger part (`doc/SPEED.md`). Stills open through Android's DNG decoder. Not yet:
+sound, full size when paused.
 
 ### HTJ2K
 
