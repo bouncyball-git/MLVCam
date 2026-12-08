@@ -148,6 +148,31 @@ both ways; on the desktop (i7-1165G7, no NEON) 16.6 ms a frame against 36.7. In 
 at its 29.7 fps, ~80 ms a frame a decoder thread (reading, decoding, the picture). The picture
 (`renderHalf`, 31-60 ms) is now the larger part; HTJ2K decoding (OpenJPH, 95-128 ms) is unchanged.
 
+## Playback: the picture
+
+`renderHalf` (`core/play/render.cpp`) works a band of 16 cell rows at a time:
+- **Gains once a row:** the shading map's gain for each cell and CFA position, the white
+  balance in it: the map down between its two rows first, then along the row, one multiply-add
+  per cell between two map columns (they were 12 lerps a cell).
+- **The colour in NEON**, 8 cells at a time: black, gain, the clip at white, the matrix (times
+  4096, the curve's steps: a power of two, the same values), the clamp; the sRGB curve's three
+  lookups a pixel stay scalar (no gather in NEON).
+- **The turn after:** at 90 and 270 degrees each cell column is a picture row; the band's 16
+  rows go there together, 4 x 4 blocks transposed in registers (each pixel was written to its
+  own picture row: a cache line a pixel).
+
+The picture is the first one's (`test_play` against it: exact on the desktop; on the phone 1 value
+in 350 000 a level off, the multiply-adds' rounding).
+
+| ms a frame (GHz), 4080 x 3072 to 1536 x 2040, map 17 x 13, turned 90 | little (cpu 0) | middle (cpu 4) | big (cpu 7) |
+|---|---|---|---|
+| before | 256 (1.9) | 59.1 (2.6) | 31.2 (3.1) |
+| now | 79 (1.7) | 17.1 (2.6) | 12.1 (3.0) |
+
+Now ~55% the colour loop, ~20% the curve's lookups, ~10% the gains, the rest the turn. In the app
+a 4080 x 1706 recording at 60 fps plays at its 59.4 fps, 36 ms a frame a decoder thread (reading,
+decoding, the picture).
+
 ## Where the time goes inside (simpleperf)
 
 `simpleperf record -e cpu-clock:u ./stagebench --cpus 4 --only "<stage>"` on the phone:
@@ -176,7 +201,7 @@ at its 29.7 fps, ~80 ms a frame a decoder thread (reading, decoding, the picture
 | HTJ2K: our curve into OpenJPH's lines | no (a table per value) |
 | OpenJPH's wavelet transform | mostly yes |
 | OpenJPH's block coder and decoder | no (it has SSE/AVX2/AVX-512/WASM versions, none for ARM) |
-| the picture's main loop | no (a table per value, the turn's switch) |
+| the picture's main loop | no (a table per value, the turn's switch); now NEON by hand |
 | liblj92's decoder | no (ours: its prediction NEON by hand) |
 
 ## So: what NEON work pays
@@ -196,8 +221,7 @@ Recording:
 
 Playback (todo 5):
 
-5. **The picture**: ~45-60 ms a frame, scalar. NEON (or the GPU) for the matrix and the curve, the
-   turn done outside the inner loop.
+5. **The picture**: done, above: 12-17 ms a frame on the fast cores (was 31-60).
 6. **LJ92 decoding**: done, above: ~1.5 to 2.3 times as fast as liblj92's.
 7. **Unpacking**: done (NEON, ~9 times as fast). HTJ2K decoding: OpenJPH's block decoder (it has
    SSSE3, AVX2 and WASM versions to port from).
