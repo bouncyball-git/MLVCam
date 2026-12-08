@@ -750,7 +750,8 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     i.startUnixSeconds = int64_t(std::time(nullptr));
     i.software = camera_.software;
     i.metaForm = o.nativeMeta ? MetaForm::Native : MetaForm::Debg;
-    if (sound_.running()) {
+    recSound_ = sound_.running() && soundWanted_;
+    if (recSound_) {
         i.audioChannels = sound_.channels();
         i.audioRate = sound_.rate();
         i.audioBits = 16;
@@ -780,16 +781,16 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     return true;
 }
 
-bool Camera::setSound(bool on, std::string* error) {
-    soundWanted_ = on;
-    if (!on) {
-        if (!recording_) sound_.stop();   // (a recording keeps its sound to its end)
+bool Camera::setSound(bool record, bool listen, std::string* error) {
+    soundWanted_ = record;   // (a recording keeps its sound, or its silence, to its end)
+    if (!record && !listen) {
+        if (!recording_) sound_.stop();
         return true;
     }
     if (sound_.running()) return true;
     return sound_.start(48000, 2, timestampClock_,
                         [this](const int16_t* pcm, size_t frames, int64_t timeNs) {
-                            if (!recording_) return;
+                            if (!recording_ || !recSound_) return;
                             std::lock_guard<std::mutex> lk(recMutex_);
                             if (recorder_) recorder_->pushSound(pcm, frames, timeNs);
                         },

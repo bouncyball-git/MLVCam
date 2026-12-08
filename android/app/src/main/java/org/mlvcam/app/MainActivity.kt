@@ -368,15 +368,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         else hud.setStatus(listOf(Seg("MLVCam needs the camera.")), emptyList(), "")
     }
 
-    // The microphone as the box says (asked for the first time it's on)
+    // Sound recorded as the box says (the microphone asked for the first time it's on); muted, the
+    // microphone stays on for the meter (if it may)
     private fun applySound() {
         val on = soundBox.isChecked
-        if (on && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        val may = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (on && !may) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
             return
         }
         worker.execute {
-            if (!Native.setSound(on)) {
+            if (!Native.setSound(on, may)) {
                 val e = Native.lastError()
                 ui.post { toast("Sound: $e") }
             }
@@ -957,6 +959,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         return w.toDouble() * h * fps * bpp / 8 / 1e6
     }
 
+    private var closedTicks = 0
+    private var shownOpen = false
+
     private fun showStatus() {
         val s = Status(Native.status())
         if (s.open && !manual && s.iso > 0) { lastIso = s.iso; lastExposureNs = s.exposureNs }
@@ -1024,7 +1029,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             if (s.stillsPending > 0) info.add(Seg("still…", "rec"))
             // the details
             add(more, String.format(Locale.US, "RAW %dx%d %d-bit", s.rawWidth, s.rawHeight, s.bits))
-            if (s.soundChannels > 0) add(more, String.format(Locale.US, "   sound %s%s", if (s.soundChannels == 2) "stereo" else "mono",
+            if (s.soundChannels > 0 && soundBox.isChecked) add(more, String.format(Locale.US, "   sound %s%s", if (s.soundChannels == 2) "stereo" else "mono",
                 if (s.soundOverruns > 0) ", lost ${s.soundOverruns}×" else ""), if (s.soundOverruns > 0) Look.WARN else null)
             if (s.recording) {
                 val mbps = if (s.recordSeconds > 0) s.bytes / s.recordSeconds / 1e6 else 0.0
@@ -1034,7 +1039,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     s.stagingSize, s.encodeMs, capacity, s.withoutMeta))
             }
         }
-        hud.setStatus(line, info, more)
+        // (the camera reopening for a new choice: the balloons kept as they were, not "closed" a
+        // moment; closed for longer than 3 s, said)
+        if (s.open) { closedTicks = 0; shownOpen = true }
+        if (s.open || !shownOpen || ++closedTicks > 12) hud.setStatus(line, info, more)
         hud.setSound(s.soundChannels, s.soundOverruns > 0)
         val still = Native.lastStill()
         if (still.isNotEmpty() && still != lastStillShown) {

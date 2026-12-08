@@ -136,14 +136,16 @@ camera/microphone indicator.
 
 - Along the top, centred, a balloon for each setting: the frame rate, shutter, ISO, exposure (AE
   auto, AE·L locked, M manual), the lens (0.5×, 1×, …), the format, the codec, the focus mode. A
-  tap opens its choices under it as a wheel: the chosen one in the centre band, the others fading
-  toward the ends; turned, it takes the choice it stops on; a tap on the centre closes it.
+  tap opens its choices under it as a wheel, no window round it: five of them, the chosen one in a
+  balloon at the centre (near the list's ends, at its place), the others fainter toward the ends;
+  turned, it takes the choice it stops on; a tap on the chosen one closes it.
   Each balloon is as wide as the widest it may say, so none changes size as values change.
 - Along the bottom, centred, a balloon for each part of the status: ● STBY in green
   (standby) or "● REC" and the timecode in red, the frame rate measured, MB/s, the space free and
   its minutes, where the lens is focused (⌖, in AF's state's colour); amber for what needs looking
   at. A tap shows the recording's details above them (the space: the files). The last balloon:
-  the mute button and the sound's meter, a bar a channel (a peak meter read each screen frame: up at
+  the mute button (muted: no sound recorded, the meter still showing the microphone) and the
+  sound's meter, a bar a channel (a peak meter read each screen frame: up at
   once, down 24 dB a second, the highest held 1.5 s).
 - In MF, between them at the right (portrait: the bottom), the focus arch: a band half a ring
   round, open to the edge, the lens's distance along it, dragged; the distance by the red marker.

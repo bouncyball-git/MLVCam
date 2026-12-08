@@ -551,8 +551,9 @@ class LevelMeter(context: Context) : View(context) {
 class Seg(val text: String, val key: String? = null, val color: Int? = null, val joined: Boolean = false, val newLine: Boolean = false,
           val samples: List<String> = emptyList())   // (its balloon as wide as the widest of these: its width fixed)
 
-// A drop-down's choices as a wheel: the chosen one at its centre, in a band; the others above and
-// below it, smaller and fading toward its ends. Turned (dragged or flung) it stops on a choice and
+// A drop-down's choices as a wheel, no window round it: five (or as many as there are), the chosen
+// one in a balloon at the centre (near the list's ends, the list stays and the balloon moves to its
+// place); the others smaller and fainter toward the wheel's ends. Turned (dragged or flung) it stops on a choice and
 // takes it (`chosen`); a tap on another turns it there; a tap on the centre's closes it (`done`).
 class Wheel(context: Context) : View(context) {
     var done: (() -> Unit)? = null
@@ -571,12 +572,12 @@ class Wheel(context: Context) : View(context) {
     private var dragged = false
     private var ticked = -1
     private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEB101216.toInt() }
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.EDGE; style = Paint.Style.STROKE; strokeWidth = dp(1f) }
-    private val band = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x24FFFFFF }
-    private val bandEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40FFFFFF; style = Paint.Style.STROKE; strokeWidth = dp(1f) }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Look.SANS; textAlign = Paint.Align.CENTER; fontFeatureSettings = "tnum" }
-    private val clip = android.graphics.Path()
+    private val band = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x8C000000.toInt() }
+    private val bandEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF; style = Paint.Style.STROKE; strokeWidth = dp(1f) }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Look.SANS; textAlign = Paint.Align.CENTER; fontFeatureSettings = "tnum"
+        setShadowLayer(dp(3f), 0f, dp(0.5f), 0xE6000000.toInt())   // (legible on the picture)
+    }
 
     fun set(items: List<String>, selection: Int, chosen: (Int) -> Unit, minWidth: Float) {
         this.items = items
@@ -596,39 +597,38 @@ class Wheel(context: Context) : View(context) {
         text.typeface = Look.SANS_BOLD
         val widest = items.maxOfOrNull { text.measureText(it) } ?: 0f
         val w = maxOf(dp(116f), widest + dp(52f), minW).toInt()
-        setMeasuredDimension(resolveSize(w, widthMeasureSpec), (rowH * rows).toInt())
+        setMeasuredDimension(resolveSize(w, widthMeasureSpec), (rowH * shown()).toInt())
     }
 
     private fun maxOffset() = max(0, items.size - 1) * rowH
+    private fun shown() = min(rows, max(1, items.size))
+    // the list's scroll: the chosen one at the centre, but the list's ends not past the wheel's
+    private fun view() = (offset - (shown() - 1) / 2 * rowH).coerceIn(0f, max(0, items.size - shown()) * rowH)
     private fun index() = (offset / rowH).roundToInt().coerceIn(0, max(0, items.size - 1))
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val r = dp(14f)
         val cy = h / 2
-        c.drawRoundRect(RectF(0f, 0f, w, h), r, r, bg)
-        val bandRect = RectF(dp(6f), cy - rowH / 2, w - dp(6f), cy + rowH / 2)
-        c.drawRoundRect(bandRect, dp(10f), dp(10f), band)
-        c.drawRoundRect(bandRect, dp(10f), dp(10f), bandEdge)
-        clip.reset()
-        clip.addRoundRect(RectF(0f, 0f, w, h), r, r, android.graphics.Path.Direction.CW)
-        c.save()
-        c.clipPath(clip)
-        val first = max(0, ((offset - cy) / rowH).toInt() - 1)
-        val last = min(items.size - 1, ((offset + cy) / rowH).toInt() + 1)
+        val v = view()
+        val by = offset - v + rowH / 2   // (the chosen one's place)
+        val bandRect = RectF(dp(4f), by - rowH / 2 + dp(1f), w - dp(4f), by + rowH / 2 - dp(1f))
+        c.drawRoundRect(bandRect, bandRect.height() / 2, bandRect.height() / 2, band)
+        c.drawRoundRect(bandRect, bandRect.height() / 2, bandRect.height() / 2, bandEdge)
+        val first = max(0, (v / rowH).toInt() - 1)
+        val last = min(items.size - 1, ((v + h) / rowH).toInt() + 1)
         for (k in first..last) {
-            val y = cy + k * rowH - offset
-            val d = (kotlin.math.abs(y - cy) / cy).coerceIn(0f, 1f)
-            val centre = kotlin.math.abs(y - cy) < rowH / 2
+            val y = k * rowH - v + rowH / 2
+            if (y < -rowH / 2 || y > h + rowH / 2) continue
+            // (d: from the wheel's centre, 0 .. 0.8 two rows off); the chosen one in full
+            val d = (kotlin.math.abs(y - cy) / max(cy, rowH)).coerceIn(0f, 1f)
+            val centre = kotlin.math.abs(y - by) < rowH / 2
             text.typeface = if (centre) Look.SANS_BOLD else Look.SANS
-            text.textSize = dp(14f) * (1 - 0.24f * d)
-            text.color = if (centre) Look.TEXT else 0xFFFFFFFF.toInt()
-            text.alpha = (255 * (1 - d) * (1 - d)).toInt().coerceIn(0, 255)
+            text.textSize = dp(14f) * (if (centre) 1f else 1 - 0.2f * d)
+            text.color = 0xFFFFFFFF.toInt()
+            text.alpha = if (centre) 255 else (255 * (1 - 0.6f * d)).toInt().coerceIn(0, 255)
             c.drawText(items[k], w / 2, y + text.textSize / 3, text)
         }
-        c.restore()
-        c.drawRoundRect(RectF(dp(0.5f), dp(0.5f), w - dp(0.5f), h - dp(0.5f)), r, r, edge)
     }
 
     // a light tick at each choice passed
@@ -707,7 +707,7 @@ class Wheel(context: Context) : View(context) {
                     turning = true
                     postInvalidateOnAnimation()
                 } else {
-                    val k = ((offset + e.y - height / 2f) / rowH).roundToInt()
+                    val k = ((view() + e.y) / rowH).toInt()
                     if (k == index()) done?.invoke()
                     else if (k in items.indices) turnTo(k)
                 }

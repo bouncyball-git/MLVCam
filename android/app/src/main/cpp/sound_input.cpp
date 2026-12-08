@@ -11,6 +11,12 @@
 
 namespace mlvcam::app {
 
+static int64_t Ns(clockid_t c) {
+    timespec ts;
+    clock_gettime(c, &ts);
+    return int64_t(ts.tv_sec) * 1'000'000'000 + ts.tv_nsec;
+}
+
 bool SoundInput::start(int rate, int channels, clockid_t clock, Sink sink, std::string* error) {
     stop();
     AAudioStreamBuilder* b = nullptr;
@@ -23,7 +29,8 @@ bool SoundInput::start(int rate, int channels, clockid_t clock, Sink sink, std::
     AAudioStreamBuilder_setSampleRate(b, rate);
     AAudioStreamBuilder_setChannelCount(b, channels);
     AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
-    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_NONE);   // (large buffers: recording, not live)
+    // (low latency: its sound in a few ms, where the ordinary path takes some 300; the meter's)
+    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
     AAudioStreamBuilder_setInputPreset(b, AAUDIO_INPUT_PRESET_CAMCORDER);
     AAudioStreamBuilder_setBufferCapacityInFrames(b, rate / 2);
     const aaudio_result_t r = AAudioStreamBuilder_openStream(b, &stream_);
@@ -33,6 +40,8 @@ bool SoundInput::start(int rate, int channels, clockid_t clock, Sink sink, std::
         if (error) *error = std::string("can't open the microphone: ") + AAudio_convertResultToText(r);
         return false;
     }
+    // (the buffer all it may hold: the thread late a while, nothing lost)
+    AAudioStream_setBufferSizeInFrames(stream_, AAudioStream_getBufferCapacityInFrames(stream_));
     rate_ = AAudioStream_getSampleRate(stream_);
     channels_ = AAudioStream_getChannelCount(stream_);
     if (AAudioStream_getFormat(stream_) != AAUDIO_FORMAT_PCM_I16 || channels_ < 1 || channels_ > 2) {
@@ -95,11 +104,13 @@ void SoundInput::Loop() {
             break;
         }
         if (n == 0) continue;
+        // (its times asked on CLOCK_MONOTONIC: the low-latency path gives them on it whatever is
+        // asked; to the camera's clock by the clocks' difference now)
         int64_t pos, t;
-        if (AAudioStream_getTimestamp(stream_, clock_, &pos, &t) == AAUDIO_OK) {
+        if (AAudioStream_getTimestamp(stream_, CLOCK_MONOTONIC, &pos, &t) == AAUDIO_OK) {
             haveRef = true;
             refPos = pos;
-            refTime = t;
+            refTime = t + (clock_ == CLOCK_MONOTONIC ? 0 : Ns(clock_) - Ns(CLOCK_MONOTONIC));
         }
         const int32_t x = AAudioStream_getXRunCount(stream_);
         if (x != xruns) {

@@ -31,7 +31,7 @@ object Native {
     // at the sensor's resolution (the recording stays whole); the factor applied (0: failed)
     @JvmStatic external fun setMagnify(factor: Float, x: Float, y: Float): Float
     // the microphone on or off (kept for the next open); false: lastError()
-    @JvmStatic external fun setSound(on: Boolean): Boolean
+    @JvmStatic external fun setSound(on: Boolean, listen: Boolean): Boolean   // (sound recorded; the microphone on for the meter)
     @JvmStatic external fun setDeviceRotation(degrees: Int)
 
     // playback (one recording at a time): open false: lastError()

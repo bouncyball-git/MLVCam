@@ -126,8 +126,9 @@ public:
     // The frame rate frames come at: manual exposure's exact one, else the AE range's
     int frameRate() const { return exposure_.mode == Exposure::kManual ? wantFps_ : fps_; }
 
-    // The microphone, with the camera (its sound in recordings; a level meter meanwhile)
-    bool setSound(bool on, std::string* error);
+    // The microphone, with the camera: on while `listen` (the meter) or `record` (its sound in
+    // recordings: muted, the meter still reads it)
+    bool setSound(bool record, bool listen, std::string* error);
 
     // The device's rotation, degrees clockwise from its natural orientation (OrientationEventListener's)
     void setDeviceRotation(int degrees) { deviceRotation_ = degrees; }
@@ -222,7 +223,8 @@ public:
     int soundMeter(double* db) { return sound_.takeMeterDb(db); }
 
 private:
-    bool soundWanted_ = false;
+    std::atomic<bool> soundWanted_{false};   // (sound in the next recording)
+    std::atomic<bool> recSound_{false};      // (in this one)
     std::atomic<int> deviceRotation_{0};
 
     // recording
