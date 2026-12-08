@@ -152,6 +152,99 @@ inline void Cell(const uint16_t* r0, const uint16_t* r1, const float* black, con
     i[2] = uint16_t(std::clamp(m[6] * R + m[7] * G + m[8] * B, 0.0f, 1.0f) * 4096);
 }
 
+// Each 2x2 cell's gain for each CFA position, a cell row at a time: the shading map's (down
+// between its two rows, then along: one multiply-add a cell between two map columns) times the
+// white balance scale; the scales alone without a map
+class CellGains {
+public:
+    CellGains(const Look& l, int cells) : l_(l), cw_(cells), shading_(!l.shading.empty()), gains_(size_t(4) * cells) {
+        for (int p = 0; p < 4; ++p) g[p] = gains_.data() + size_t(p) * cells;
+        if (!shading_) {
+            for (int p = 0; p < 4; ++p) std::fill_n(g[p], cells, l.scale[p]);
+            return;
+        }
+        // the map's columns for each cell: where each pair of columns' cells start, each cell's
+        // weight between them
+        segStart_.assign(size_t(l.mapWidth), cells);
+        fx_.resize(size_t(cells));
+        for (int x = cells - 1; x >= 0; --x) {
+            const double u = std::clamp(l.mapX0 + (x + 0.5) * l.mapDx, 0.0, double(l.mapWidth - 1));
+            const int j = std::min(int(u), l.mapWidth - 2);
+            fx_[size_t(x)] = float(u - j);
+            segStart_[size_t(j)] = x;
+        }
+        for (int j = l.mapWidth - 2; j >= 0; --j) segStart_[size_t(j)] = std::min(segStart_[size_t(j)], segStart_[size_t(j) + 1]);
+        col_.resize(size_t(l.mapWidth));
+    }
+    void row(int y) {
+        if (!shading_ || y == row_) return;
+        row_ = y;
+        const size_t plane = size_t(l_.mapWidth) * l_.mapHeight;
+        const double v = std::clamp(l_.mapY0 + (y + 0.5) * l_.mapDy, 0.0, double(l_.mapHeight - 1));
+        const int my = std::min(int(v), l_.mapHeight - 2);
+        const float fy = float(v - my);
+        float* c = col_.data();
+        for (int p = 0; p < 4; ++p) {
+            const float* s = l_.shading.data() + p * plane + size_t(my) * l_.mapWidth;
+            for (int j = 0; j < l_.mapWidth; ++j) c[j] = (s[j] + (s[l_.mapWidth + j] - s[j]) * fy) * l_.scale[p];
+            for (int j = 0; j + 1 < l_.mapWidth; ++j) {
+                const float c0 = c[j], d = c[j + 1] - c[j];
+                for (int x = segStart_[size_t(j)]; x < segStart_[size_t(j) + 1]; ++x) g[p][x] = c0 + d * fx_[size_t(x)];
+            }
+        }
+    }
+    float* g[4];
+
+private:
+    const Look& l_;
+    int cw_;
+    bool shading_;
+    std::vector<float> gains_, fx_, col_;
+    std::vector<int> segStart_;
+    int row_ = -1;
+};
+
+// A band of `rows` picture rows (from row y0 of a cw x ch picture, upright as stored) out, turned:
+// at 90 and 270 degrees a column becomes a row, the band's rows together in it (NEON: 4 x 4 blocks
+// transposed in registers)
+void PutBand(const uint32_t* b, int rows, int y0, int cw, int ch, int rotation, uint32_t* out, int outStride) {
+    if (rotation == 90 || rotation == 270) {
+        const bool cw90 = rotation == 90;
+        // (x, y) to (ch - 1 - y, x) at 90, to (y, cw - 1 - x) at 270
+        auto dest = [&](int x) { return cw90 ? out + size_t(x) * outStride + (ch - y0 - rows) : out + size_t(cw - 1 - x) * outStride + y0; };
+        int x = 0;
+#if defined(__aarch64__)
+        if (rows == kBand)
+            for (; x + 4 <= cw; x += 4)
+                for (int yy = 0; yy < rows; yy += 4) {
+                    uint32x4_t r[4];
+                    for (int k = 0; k < 4; ++k) r[k] = vld1q_u32(b + size_t(yy + k) * cw + x);
+                    if (cw90) std::swap(r[0], r[3]), std::swap(r[1], r[2]);   // (the rows reversed)
+                    const uint32x4_t t0 = vtrn1q_u32(r[0], r[1]), t1 = vtrn2q_u32(r[0], r[1]);
+                    const uint32x4_t t2 = vtrn1q_u32(r[2], r[3]), t3 = vtrn2q_u32(r[2], r[3]);
+                    const uint64x2_t u0 = vreinterpretq_u64_u32(t0), u1 = vreinterpretq_u64_u32(t1);
+                    const uint64x2_t u2 = vreinterpretq_u64_u32(t2), u3 = vreinterpretq_u64_u32(t3);
+                    const uint32x4_t col[4] = {vreinterpretq_u32_u64(vtrn1q_u64(u0, u2)), vreinterpretq_u32_u64(vtrn1q_u64(u1, u3)),
+                                               vreinterpretq_u32_u64(vtrn2q_u64(u0, u2)), vreinterpretq_u32_u64(vtrn2q_u64(u1, u3))};
+                    const int at = cw90 ? rows - 4 - yy : yy;
+                    for (int k = 0; k < 4; ++k) vst1q_u32(dest(x + k) + at, col[k]);
+                }
+#endif
+        for (; x < cw; ++x) {
+            uint32_t* d = dest(x);
+            for (int yy = 0; yy < rows; ++yy) d[cw90 ? rows - 1 - yy : yy] = b[size_t(yy) * cw + x];
+        }
+    } else if (rotation == 180) {   // (x, y) to (cw - 1 - x, ch - 1 - y)
+        for (int yy = 0; yy < rows; ++yy) {
+            uint32_t* d = out + size_t(ch - 1 - y0 - yy) * outStride;
+            const uint32_t* src = b + size_t(yy) * cw;
+            for (int x = 0; x < cw; ++x) d[cw - 1 - x] = src[x];
+        }
+    } else {
+        for (int yy = 0; yy < rows; ++yy) std::copy_n(b + size_t(yy) * cw, cw, out + size_t(y0 + yy) * outStride);
+    }
+}
+
 }  // namespace
 
 void renderHalf(const uint16_t* raw, int width, int height, const Look& l, uint32_t* out, int outStride) {
@@ -159,28 +252,8 @@ void renderHalf(const uint16_t* raw, int width, int height, const Look& l, uint3
     if (cw < 1 || ch < 1) return;
     const uint8_t* curve = SrgbCurve();
     const float* m = l.matrix;
-    const bool shading = !l.shading.empty();
-    const size_t plane = size_t(l.mapWidth) * l.mapHeight;
-    // the map's columns for each cell: where each pair of columns' cells start, and each cell's
-    // weight between them
-    std::vector<int> segStart;
-    std::vector<float> fx;
-    if (shading) {
-        segStart.assign(size_t(l.mapWidth), cw);
-        fx.resize(size_t(cw));
-        for (int x = cw - 1; x >= 0; --x) {
-            const double u = std::clamp(l.mapX0 + (x + 0.5) * l.mapDx, 0.0, double(l.mapWidth - 1));
-            const int j = std::min(int(u), l.mapWidth - 2);
-            fx[size_t(x)] = float(u - j);
-            segStart[size_t(j)] = x;
-        }
-        for (int j = l.mapWidth - 2; j >= 0; --j) segStart[size_t(j)] = std::min(segStart[size_t(j)], segStart[size_t(j) + 1]);
-    }
-    // per row: each cell's gain for each CFA position (the map's, times the white balance scale)
-    std::vector<float> gains(size_t(4) * cw);
-    float* gp[4] = {gains.data(), gains.data() + cw, gains.data() + 2 * cw, gains.data() + 3 * cw};
-    if (!shading)
-        for (int p = 0; p < 4; ++p) std::fill_n(gp[p], cw, l.scale[p]);
+    CellGains gains(l, cw);
+    float* const* gp = gains.g;
     std::vector<uint16_t> idx(size_t(3) * cw);
     uint16_t* ir = idx.data();
     uint16_t* ig = ir + cw;
@@ -193,24 +266,7 @@ void renderHalf(const uint16_t* raw, int width, int height, const Look& l, uint3
             const int y = y0 + yy;
             const uint16_t* r0 = raw + size_t(2 * y) * width;
             const uint16_t* r1 = r0 + width;
-            if (shading) {
-                const double v = std::clamp(l.mapY0 + (y + 0.5) * l.mapDy, 0.0, double(l.mapHeight - 1));
-                const int my = std::min(int(v), l.mapHeight - 2);
-                const float fy = float(v - my);
-                for (int p = 0; p < 4; ++p) {
-                    // the map's row here (down between its two rows), then along it, scaled
-                    const float* s = l.shading.data() + p * plane + size_t(my) * l.mapWidth;
-                    float col[64];
-                    float* c = l.mapWidth <= 64 ? col : nullptr;
-                    std::vector<float> big;
-                    if (!c) big.resize(size_t(l.mapWidth)), c = big.data();
-                    for (int j = 0; j < l.mapWidth; ++j) c[j] = (s[j] + (s[l.mapWidth + j] - s[j]) * fy) * l.scale[p];
-                    for (int j = 0; j + 1 < l.mapWidth; ++j) {
-                        const float c0 = c[j], d = c[j + 1] - c[j];
-                        for (int x = segStart[size_t(j)]; x < segStart[size_t(j) + 1]; ++x) gp[p][x] = c0 + d * fx[size_t(x)];
-                    }
-                }
-            }
+            gains.row(y);
             // each cell to the curve's indices
             int x = 0;
 #if defined(__aarch64__)
@@ -264,46 +320,85 @@ void renderHalf(const uint16_t* raw, int width, int height, const Look& l, uint3
             for (x = 0; x < cw; ++x)
                 row[x] = uint32_t(curve[ir[x]]) | uint32_t(curve[ig[x]]) << 8 | uint32_t(curve[ib[x]]) << 16 | 0xFF000000u;
         }
-        // the band out, turned: at 90 and 270 degrees a cell column becomes a picture row, a band's
-        // rows together in it (NEON: 4 x 4 blocks transposed in registers)
-        const uint32_t* b = band.data();
-        if (l.rotation == 90 || l.rotation == 270) {
-            const bool cw90 = l.rotation == 90;
-            // cell (x, y) to (ch - 1 - y, x) at 90, to (y, cw - 1 - x) at 270
-            auto dest = [&](int x) {
-                return cw90 ? out + size_t(x) * outStride + (ch - y0 - rows) : out + size_t(cw - 1 - x) * outStride + y0;
-            };
-            int x = 0;
-#if defined(__aarch64__)
-            if (rows == kBand)
-                for (; x + 4 <= cw; x += 4)
-                    for (int yy = 0; yy < rows; yy += 4) {
-                        uint32x4_t r[4];
-                        for (int k = 0; k < 4; ++k) r[k] = vld1q_u32(b + size_t(yy + k) * cw + x);
-                        if (cw90) std::swap(r[0], r[3]), std::swap(r[1], r[2]);   // (the rows reversed)
-                        const uint32x4_t t0 = vtrn1q_u32(r[0], r[1]), t1 = vtrn2q_u32(r[0], r[1]);
-                        const uint32x4_t t2 = vtrn1q_u32(r[2], r[3]), t3 = vtrn2q_u32(r[2], r[3]);
-                        const uint64x2_t u0 = vreinterpretq_u64_u32(t0), u1 = vreinterpretq_u64_u32(t1);
-                        const uint64x2_t u2 = vreinterpretq_u64_u32(t2), u3 = vreinterpretq_u64_u32(t3);
-                        const uint32x4_t col[4] = {vreinterpretq_u32_u64(vtrn1q_u64(u0, u2)), vreinterpretq_u32_u64(vtrn1q_u64(u1, u3)),
-                                                   vreinterpretq_u32_u64(vtrn2q_u64(u0, u2)), vreinterpretq_u32_u64(vtrn2q_u64(u1, u3))};
-                        const int at = cw90 ? rows - 4 - yy : yy;
-                        for (int k = 0; k < 4; ++k) vst1q_u32(dest(x + k) + at, col[k]);
-                    }
-#endif
-            for (; x < cw; ++x) {
-                uint32_t* d = dest(x);
-                for (int yy = 0; yy < rows; ++yy) d[cw90 ? rows - 1 - yy : yy] = b[size_t(yy) * cw + x];
-            }
-        } else if (l.rotation == 180) {   // cell (x, y) to (cw - 1 - x, ch - 1 - y)
-            for (int yy = 0; yy < rows; ++yy) {
-                uint32_t* d = out + size_t(ch - 1 - y0 - yy) * outStride;
-                const uint32_t* src = b + size_t(yy) * cw;
-                for (int x = 0; x < cw; ++x) d[cw - 1 - x] = src[x];
-            }
-        } else {
-            for (int yy = 0; yy < rows; ++yy) std::copy_n(b + size_t(yy) * cw, cw, out + size_t(y0 + yy) * outStride);
+        PutBand(band.data(), rows, y0, cw, ch, l.rotation, out, outStride);
+    }
+}
+
+void fullPictureSize(const Look& look, int width, int height, int* outWidth, int* outHeight) {
+    const bool turned = look.rotation == 90 || look.rotation == 270;
+    *outWidth = turned ? height : width;
+    *outHeight = turned ? width : height;
+}
+
+void renderFull(const uint16_t* raw, int width, int height, const Look& l, uint32_t* out, int outStride, int rowBegin, int rowEnd) {
+    const int w = width, h = height;
+    if (w < 2 || h < 2) return;
+    if (rowEnd < 0 || rowEnd > h) rowEnd = h;
+    rowBegin = std::clamp(rowBegin, 0, rowEnd);
+    const uint8_t* curve = SrgbCurve();
+    const float* m = l.matrix;
+    CellGains gains(l, w / 2);
+    // each stored row's values, black off and its gains on (its own CFA positions'): three at a
+    // time, the one above and below mirrored at the edges (the same colours two away)
+    std::vector<float> lines(size_t(3) * w);
+    auto mirror = [&](int y) { return y < 0 ? -y : y >= h ? 2 * h - 2 - y : y; };
+    auto linear = [&](int y, float* d) {
+        y = mirror(y);
+        gains.row(y / 2);
+        const uint16_t* r = raw + size_t(y) * w;
+        const int py = (y & 1) * 2;
+        const float b0 = l.black[py], b1 = l.black[py + 1];
+        const float* g0 = gains.g[py];
+        const float* g1 = gains.g[py + 1];
+        for (int x = 0; x + 1 < w; x += 2) {
+            d[x] = (r[x] - b0) * g0[x >> 1];
+            d[x + 1] = (r[x + 1] - b1) * g1[x >> 1];
         }
+    };
+    float* rows3[3] = {lines.data(), lines.data() + w, lines.data() + 2 * w};
+    int have = rowBegin - 2;   // (the row rows3[1] holds)
+    std::vector<uint32_t> band(size_t(kBand) * w);
+    for (int y0 = rowBegin; y0 < rowEnd; y0 += kBand) {
+        const int rows = std::min(kBand, rowEnd - y0);
+        for (int yy = 0; yy < rows; ++yy) {
+            const int y = y0 + yy;
+            if (have == y - 1) {   // (on a row: one new below)
+                std::swap(rows3[0], rows3[1]);
+                std::swap(rows3[1], rows3[2]);
+                linear(y + 1, rows3[2]);
+            } else {
+                linear(y - 1, rows3[0]);
+                linear(y, rows3[1]);
+                linear(y + 1, rows3[2]);
+            }
+            have = y;
+            const float* A = rows3[0];
+            const float* B = rows3[1];
+            const float* C = rows3[2];
+            uint32_t* dst = band.data() + size_t(yy) * w;
+            const bool blueRow = y & 1;
+            for (int x = 0; x < w; ++x) {
+                const int xm = x ? x - 1 : 1, xp = x + 1 < w ? x + 1 : w - 2;
+                float R, G, Bl;
+                const bool odd = x & 1;
+                if (!blueRow && !odd) {   // R
+                    R = B[x], G = 0.25f * (A[x] + C[x] + B[xm] + B[xp]), Bl = 0.25f * (A[xm] + A[xp] + C[xm] + C[xp]);
+                } else if (!blueRow) {   // G on an R row
+                    G = B[x], R = 0.5f * (B[xm] + B[xp]), Bl = 0.5f * (A[x] + C[x]);
+                } else if (!odd) {   // G on a B row
+                    G = B[x], R = 0.5f * (A[x] + C[x]), Bl = 0.5f * (B[xm] + B[xp]);
+                } else {   // B
+                    Bl = B[x], G = 0.25f * (A[x] + C[x] + B[xm] + B[xp]), R = 0.25f * (A[xm] + A[xp] + C[xm] + C[xp]);
+                }
+                // as renderHalf: clipped at white, the matrix, sRGB's curve
+                R = std::min(1.0f, R), G = std::min(1.0f, G), Bl = std::min(1.0f, Bl);
+                const int r = int(std::clamp(m[0] * R + m[1] * G + m[2] * Bl, 0.0f, 1.0f) * 4096);
+                const int gg = int(std::clamp(m[3] * R + m[4] * G + m[5] * Bl, 0.0f, 1.0f) * 4096);
+                const int b = int(std::clamp(m[6] * R + m[7] * G + m[8] * Bl, 0.0f, 1.0f) * 4096);
+                dst[x] = uint32_t(curve[r]) | uint32_t(curve[gg]) << 8 | uint32_t(curve[b]) << 16 | 0xFF000000u;
+            }
+        }
+        PutBand(band.data(), rows, y0, w, h, l.rotation, out, outStride);
     }
 }
 

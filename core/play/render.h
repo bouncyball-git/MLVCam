@@ -33,4 +33,11 @@ void pictureSize(const Look& look, int width, int height, int* outWidth, int* ou
 // `raw`: width x height values (RGGB); `out`: RGBA8888 (R in the lowest byte), `outStride` pixels a row
 void renderHalf(const uint16_t* raw, int width, int height, const Look& look, uint32_t* out, int outStride);
 
+// The picture at full size (a paused frame's): each pixel's other two colours from its
+// neighbours (bilinear), then as renderHalf. Its size: width x height, turned. Stored rows
+// rowBegin .. rowEnd (-1: the last) only: several threads, a range each.
+void fullPictureSize(const Look& look, int width, int height, int* outWidth, int* outHeight);
+void renderFull(const uint16_t* raw, int width, int height, const Look& look, uint32_t* out, int outStride, int rowBegin = 0,
+                int rowEnd = -1);
+
 }  // namespace mlvcam::play

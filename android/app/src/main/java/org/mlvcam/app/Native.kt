@@ -35,7 +35,8 @@ object Native {
     @JvmStatic external fun setDeviceRotation(degrees: Int)
 
     // playback (one recording at a time): open false: lastError()
-    @JvmStatic external fun playerOpen(path: String): Boolean
+    // `opener`: a drive's (each file by name, to read), else null: by path
+    @JvmStatic external fun playerOpen(path: String, opener: FileOpener?): Boolean
     @JvmStatic external fun playerClose()
     // {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}
     @JvmStatic external fun playerInfo(): DoubleArray

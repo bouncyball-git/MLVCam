@@ -1,18 +1,26 @@
 // Plays a recording (half size, its frames' own white balance and lens shading, upright: native
-// Player) or shows a still (Android's DNG decoder): play / pause, a frame back or on, seek.
+// Player; with its sound, in sync; paused, the frame at full size) or shows a still (Android's DNG
+// decoder): play / pause, a frame back or on, seek; pinch to zoom, drag to look around, a double
+// tap for fit or 1:1 (full-size pixels), a tap for the controls.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.app.Activity
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.GestureDetector
 import android.view.Gravity
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -25,7 +33,7 @@ import android.widget.TextView
 import java.io.File
 import java.util.Locale
 
-class PlayerActivity : Activity(), SurfaceHolder.Callback {
+class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var frame: AspectFrame
     private lateinit var info: TextView
@@ -37,18 +45,30 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback {
     private var frames = 0
     private var fps = 30.0
     private var seeking = false
+    private lateinit var view: TextureView
+    private var surface: Surface? = null
+    private var fullWidth = 0    // the picture at full size (paused): for 1:1
+    // zoom: the content scaled by `scale` (1: fits) and moved by (tx, ty), always covering the view
+    private val zoom = Matrix()
+    private var scale = 1f
+    private var tx = 0f
+    private var ty = 0f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val path = intent.getStringExtra("path") ?: return finish()
-        val file = File(path)
+        // a file by path, or a drive's document (opened through the drive's tree)
+        val path = intent.getStringExtra("path")
+        val tree = intent.getStringExtra("tree")?.let { Uri.parse(it) }
+        val doc = intent.getStringExtra("doc")?.let { Uri.parse(it) }
+        val name = path?.let { File(it).name } ?: intent.getStringExtra("name") ?: return finish()
+        if (path == null && (tree == null || doc == null)) return finish()
         val root = FrameLayout(this)
         root.setBackgroundColor(0xFF000000.toInt())
         frame = AspectFrame(this)
         root.addView(frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         info = TextView(this).apply {
             setBackgroundColor(0x80000000.toInt()); setTextColor(0xFFFFFFFF.toInt()); textSize = 12f
-            typeface = android.graphics.Typeface.MONOSPACE; setPadding(16, 12, 16, 12); text = file.name
+            typeface = android.graphics.Typeface.MONOSPACE; setPadding(16, 12, 16, 12); text = name
         }
         root.addView(info, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         setContentView(root)
@@ -62,11 +82,13 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback {
             insets
         }
 
-        if (file.extension.equals("DNG", true)) return showStill(file)
+        if (name.uppercase(Locale.US).endsWith(".DNG")) return showStill(name, path, doc)
 
-        // a recording: its surface, the controls; opened on a thread (a long one is scanned)
-        val surface = SurfaceView(this)
-        frame.addView(surface, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // a recording: its view (any buffer size scaled to it, zoomed), the controls; opened on a
+        // thread (a long one is scanned)
+        view = TextureView(this)
+        view.surfaceTextureListener = this
+        frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0x80000000.toInt()); setPadding(16, 8, 16, 8) }
         seek = SeekBar(this)
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -85,14 +107,31 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback {
         row.addView(button("+1") { Native.playerStep(1) })
         controls.addView(row)
         root.addView(controls, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        frame.setOnClickListener { controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        val scaler = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(d: ScaleGestureDetector): Boolean { zoomTo(scale * d.scaleFactor, d.focusX, d.focusY); return true }
+        })
+        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean {   // fit, or 1:1 with the full size's pixels
+                zoomTo(if (scale > 1.05f) 1f else oneToOne(), e.x, e.y)
+                return true
+            }
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+                tx -= dx; ty -= dy; applyZoom(); return true
+            }
+        })
+        view.setOnTouchListener { _, e -> scaler.onTouchEvent(e); if (!scaler.isInProgress) gestures.onTouchEvent(e); true }
 
         Thread {
-            val ok = Native.playerOpen(path)
+            val ok = if (path != null) Native.playerOpen(path, null) else Native.playerOpen(name, Drive(contentResolver, tree!!).reader())
             val e = if (ok) "" else Native.lastError()
             ui.post {
                 if (!ok) {
-                    info.text = "${file.name}\ncan't play: $e"
+                    info.text = "$name\ncan't play: $e"
                     return@post
                 }
                 opened = true
@@ -101,35 +140,37 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback {
                 frames = i[3].toInt()
                 fps = i[6]
                 seek.max = (frames - 1).coerceAtLeast(0)
-                info.text = String.format(Locale.US, "%s\n%dx%d %s, %d frames at %.3f fps%s\n%s", file.name, i[0].toInt(), i[1].toInt(),
+                info.text = String.format(Locale.US, "%s\n%dx%d %s, %d frames at %.3f fps%s\n%s", name, i[0].toInt(), i[1].toInt(),
                     codec, frames, fps, if (i[7] > 0) ", sound" else "", camera)
                 frame.setAspect(i[4].toInt(), i[5].toInt())
-                surface.holder.setFixedSize(i[4].toInt(), i[5].toInt())
-                surface.holder.addCallback(this)
-                if (surface.holder.surface?.isValid == true) Native.playerSurface(surface.holder.surface)
+                fullWidth = 2 * i[4].toInt()
+                surface?.let { Native.playerSurface(it) }
                 Native.playerSeek(0)
                 ui.post(tick)
             }
         }.start()
     }
 
-    // A still: Android's DNG decoder, scaled to the screen
-    private fun showStill(file: File) {
+    // A still: Android's DNG decoder, scaled to the screen (a file, or a drive's document)
+    private fun showStill(name: String, path: String?, doc: Uri?) {
         val image = ImageView(this)
         frame.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         Thread {
             val bitmap = try {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, i, _ ->
+                val source = if (path != null) ImageDecoder.createSource(File(path)) else ImageDecoder.createSource(contentResolver, doc!!)
+                ImageDecoder.decodeBitmap(source) { d, i, _ ->
                     val scale = maxOf(1, maxOf(i.size.width, i.size.height) / 2400)
                     d.setTargetSize(i.size.width / scale, i.size.height / scale)
                 }
             } catch (e: Exception) {
-                ui.post { info.text = "${file.name}\ncan't show: $e" }
+                ui.post { info.text = "$name\ncan't show: $e" }
                 return@Thread
             }
             // (the decoder leaves the DNG's Orientation to us)
             val degrees = try {
-                when (android.media.ExifInterface(file.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                val exif = if (path != null) android.media.ExifInterface(path)
+                           else contentResolver.openInputStream(doc!!)!!.use { android.media.ExifInterface(it) }
+                when (exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
                     android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
                     android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
                     android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
@@ -141,7 +182,7 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback {
             ui.post {
                 frame.setAspect(upright.width, upright.height)
                 image.setImageBitmap(upright)
-                info.text = "${file.name}\n${bitmap.width}x${bitmap.height} (Android's DNG rendering)"
+                info.text = "$name\n${bitmap.width}x${bitmap.height} (Android's DNG rendering)"
             }
         }.start()
     }
@@ -151,6 +192,29 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback {
         val playing = v[1] != 0.0
         val shownFps = v[2]
         val decodeMs = v[3]
+        val full = v.size > 4 && v[4] != 0.0
+    }
+
+    private fun oneToOne() = maxOf(2f, fullWidth.toFloat() / maxOf(1, view.width))
+    private fun maxScale() = maxOf(4f, 4 * oneToOne())
+
+    // to `s` (clamped), the point (fx, fy) of the view staying where it is
+    private fun zoomTo(s: Float, fx: Float, fy: Float) {
+        val n = s.coerceIn(1f, maxScale())
+        tx = fx - (fx - tx) * n / scale
+        ty = fy - (fy - ty) * n / scale
+        scale = n
+        applyZoom()
+    }
+
+    private fun applyZoom() {
+        val w = view.width.toFloat()
+        val h = view.height.toFloat()
+        tx = tx.coerceIn(w - w * scale, 0f)
+        ty = ty.coerceIn(h - h * scale, 0f)
+        zoom.setScale(scale, scale)
+        zoom.postTranslate(tx, ty)
+        view.setTransform(zoom)
     }
 
     private val tick = object : Runnable {
@@ -160,14 +224,24 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback {
             playButton.text = if (s.playing) "❚❚" else "▶"
             fun t(f: Int) = (f / fps).let { String.format(Locale.US, "%d:%05.2f", (it / 60).toInt(), it % 60) }
             time.text = String.format(Locale.US, "%s / %s  %d/%d  %s  %.0f ms", t(s.frame), t(frames - 1), s.frame + 1, frames,
-                if (s.playing) String.format(Locale.US, "%.1f fps", s.shownFps) else "paused", s.decodeMs)
+                if (s.playing) String.format(Locale.US, "%.1f fps", s.shownFps) else if (s.full) "paused, full size" else "paused", s.decodeMs)
             ui.postDelayed(this, 100)
         }
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) { if (opened) Native.playerSurface(holder.surface) }
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-    override fun surfaceDestroyed(holder: SurfaceHolder) { if (opened) Native.playerSurface(null) }
+    override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+        val s = Surface(st)
+        surface = s
+        if (opened) Native.playerSurface(s)
+    }
+    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) { applyZoom() }
+    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+        if (opened) Native.playerSurface(null)
+        surface?.release()
+        surface = null
+        return true
+    }
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
 
     override fun onPause() {
         if (opened) Native.playerPlay(false)

@@ -52,11 +52,16 @@ Reader::~Reader() {
 }
 
 bool Reader::open(const std::string& mlvPath, std::string* error, bool mlvAppStrict) {
+    return open(mlvPath, [](const std::string& p) { return ::open(p.c_str(), O_RDONLY | O_CLOEXEC); }, error, mlvAppStrict);
+}
+
+bool Reader::open(const std::string& mlvPath, const std::function<int(const std::string&)>& openFile, std::string* error,
+                  bool mlvAppStrict) {
     path_ = mlvPath;
     strict_ = mlvAppStrict;
     for (uint16_t n = 0; n <= 100; ++n) {
         const std::string p = FileSink::chunkPath(mlvPath, n);
-        const int fd = ::open(p.c_str(), O_RDONLY | O_CLOEXEC);
+        const int fd = openFile(p);
         if (fd < 0) {
             if (n == 0) {
                 if (error) *error = "can't open " + p;

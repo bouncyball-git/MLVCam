@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <map>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,10 @@ public:
     ~Reader();
     // `mlvAppStrict`: blocks MLV-App doesn't know are errors; else MLVCam's own (PCAM, PFRM) are read
     bool open(const std::string& mlvPath, std::string* error, bool mlvAppStrict = true);
+    // The same, each file (the .MLV's name, then its .M00, .M01...) opened by `openFile`: a
+    // descriptor to read, the reader's to close, or -1 (none: a document's on a drive, say)
+    bool open(const std::string& mlvName, const std::function<int(const std::string& name)>& openFile, std::string* error,
+              bool mlvAppStrict = true);
 
     const mlv_file_hdr_t& mlvi() const { return mlvi_; }
     const mlv_rawi_hdr_t& rawi() const { return rawi_; }

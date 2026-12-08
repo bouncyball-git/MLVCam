@@ -289,12 +289,21 @@ std::unique_ptr<mlvcam::app::Player> gPlayer;
 }  // namespace
 
 // Opens a recording. False: lastError()
-JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jclass, jstring path) {
+// `opener` (org.mlvcam.app.FileOpener, a drive's: each file by name, to read) or null: by path
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jclass, jstring path, jobject opener) {
     std::lock_guard<std::mutex> lk(gPlayerMutex);
     gPlayer.reset();
     auto p = std::make_unique<mlvcam::app::Player>();
     std::string err;
-    if (!p->open(Str(env, path), &err)) return Fail(err);
+    std::function<int(const std::string&)> openFile;
+    if (opener) {
+        mlvcam::app::FileOpener o = Opener(env, opener);
+        openFile = [o](const std::string& name) {
+            const size_t slash = name.find_last_of('/');
+            return o(slash == std::string::npos ? name : name.substr(slash + 1), nullptr);   // (by its name in the folder)
+        };
+    }
+    if (!p->open(Str(env, path), &err, openFile)) return Fail(err);
     gPlayer = std::move(p);
     return JNI_TRUE;
 }
@@ -347,9 +356,9 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerStatus(JNIEnv* e
     std::lock_guard<std::mutex> lk(gPlayerMutex);
     mlvcam::app::Player::Status s;
     if (gPlayer) s = gPlayer->status();
-    const jdouble v[4] = {double(s.frame), double(s.playing), s.shownFps, s.decodeMs};
-    jdoubleArray a = env->NewDoubleArray(4);
-    env->SetDoubleArrayRegion(a, 0, 4, v);
+    const jdouble v[5] = {double(s.frame), double(s.playing), s.shownFps, s.decodeMs, double(s.full)};
+    jdoubleArray a = env->NewDoubleArray(5);
+    env->SetDoubleArrayRegion(a, 0, 5, v);
     return a;
 }
 

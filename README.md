@@ -201,20 +201,32 @@ nothing to correct; mlv_dump extracts it whole.
 
 ### Playback
 
-"files" lists the recordings and stills in DCIM/MLVCam on the phone and on drives mounted as a
-path (not yet: a drive reached only through the document picker), newest first. A recording
-plays half size (each 2x2 cell one pixel: no demosaicing), as the camera saw it: black and white
-levels, each frame's lens shading map and white balance, the camera's forward matrix to sRGB,
-upright as the phone was held (`core/play/render.h`, tested on the desktop: a grey card comes out
-grey at its brightness, clipped highlights white). Decoder threads (six on the Pixel) decode and
-render the frames just ahead of the playhead, a presenter shows each at its time: play, pause, a
-frame back or on, seek. Slower than the recording when decoding can't keep up, never out of
-order. On the Pixel a 4080 x 3070 LJ92 recording plays at its 30 fps, ~80 ms a frame a decoder
-(reading, decoding, the picture). A frame of the phone's (4 bits a pixel) decodes in ~17 ms on
-the big core (liblj92: ~40), unpacked at 10 bits in ~1.4 ms (was ~13), its picture made in
-12-17 ms on the fast cores (was 31-60: bands of rows, NEON, turned in 4 x 4 blocks;
-`doc/SPEED.md`). A 4080 x 1706 recording at 60 fps plays at its rate, ~36 ms a frame a decoder. Stills open through Android's DNG decoder. Not yet:
-sound, full size when paused.
+"files" lists the recordings and stills in DCIM/MLVCam on the phone, on drives mounted as a path
+and on the USB drive granted through the document picker (read through its documents: the reader
+opens the .MLV and its .M00, .M01... by name), newest first. A recording plays half size (each 2x2
+cell one pixel: no demosaicing), as the camera saw it: black and white levels, each frame's lens
+shading map and white balance, the camera's forward matrix to sRGB, upright as the phone was held
+(`core/play/render.h`, tested on the desktop: a grey card comes out grey at its brightness,
+clipped highlights white). Decoder threads (six on the Pixel) decode and render the frames just
+ahead of the playhead, a presenter shows each at its time: play, pause, a frame back or on, seek.
+
+With sound, the sound plays (AAudio, fed from the AUDF blocks by a thread of its own) and the
+pictures follow its clock: each frame at its capture time against the sample being heard (the
+stream's timestamps), one decoded too late skipped. Played back on the Pixel the pictures keep
+within 8 ms of the sound (most within 0.3), through pauses. Without sound: at the recording's
+rate, slower when decoding can't keep up, never out of order.
+
+Paused, the frame is made again at full size (`renderFull`: each pixel's other colours from its
+neighbours, bilinear, then as the half picture; four threads, ~60-80 ms a 4080 x 1706 frame) and
+shown so. Pinch to zoom, drag to look around, a double tap for fit or 1:1 with the full size's
+pixels, a tap for the controls.
+
+On the Pixel a 4080 x 3070 LJ92 recording plays at its 30 fps, ~80 ms a frame a decoder (reading,
+decoding, the picture). A frame of the phone's (4 bits a pixel) decodes in ~17 ms on the big core
+(liblj92: ~40), unpacked at 10 bits in ~1.4 ms (was ~13), its picture made in 12-17 ms on the fast
+cores (was 31-60: bands of rows, NEON, turned in 4 x 4 blocks; `doc/SPEED.md`). A 4080 x 1706
+recording at 60 fps plays at its rate, ~36 ms a frame a decoder. Stills open through Android's DNG
+decoder.
 
 ### No HTJ2K
 

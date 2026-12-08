@@ -207,7 +207,7 @@ int main(int argc, char** argv) {
         };
         std::vector<uint16_t> out(n), small(n / 4);
         std::vector<uint8_t> bytes(n * 4), ring(lj.size());
-        std::vector<uint32_t> picture(n / 4);
+        std::vector<uint32_t> picture(n / 4), fullPicture(n);   // (full: turned 90, h wide)
         const play::Look look = PlainLook(w, h, bits);
         int pw = 0, ph = 0;
         play::pictureSize(look, w, h, &pw, &ph);
@@ -237,6 +237,7 @@ int main(int argc, char** argv) {
              }},
             {"play: unpack bits", fb * (1 + bits / 16.0), [&] { unpackBits(packed.data(), n, bits, out.data()); }},
             {"play: picture (half)", fb * 1.5, [&] { play::renderHalf(frame.data(), w, h, look, picture.data(), pw); }},
+            {"play: picture (full)", fb * 3, [&] { play::renderFull(frame.data(), w, h, look, fullPicture.data(), h); }},
         };
         if (!onlyStage.empty())
             list.erase(std::remove_if(list.begin(), list.end(), [&](const Stage& s) { return !std::strstr(s.name, onlyStage.c_str()); }), list.end());

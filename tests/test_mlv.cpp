@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <fcntl.h>
 #include <cstring>
 #include <filesystem>
 #include <random>
@@ -313,6 +314,23 @@ int main(int argc, char** argv) {
     TestRecording(dir, MetaForm::Debg, 0, true, 10, 1, 0.5);           // lossy LJ92 ("fine")
     TestRecording(dir, MetaForm::Debg, 0, false, 12, 2, 1.0);          // lossy LJ92 ("small"), MLV-App's
     TestLj92Limit();
+    // A split recording opened through a callback (as a drive's documents are): each file asked for
+    // by name, the same frames as by path
+    {
+        const std::string path = dir + "/T0_10_LJ2.MLV";
+        Reader byPath, byName;
+        std::string error;
+        std::vector<std::string> asked;
+        CHECK(byPath.open(path, &error));
+        CHECK(byName.open(path, [&](const std::string& name) {
+            asked.push_back(name);
+            return ::open(name.c_str(), O_RDONLY | O_CLOEXEC);
+        }, &error));
+        CHECK(byName.fileCount() == byPath.fileCount() && byName.frames().size() == byPath.frames().size());
+        CHECK(asked.size() == byPath.fileCount() + 1 && asked[0] == path && asked[1] == dir + "/T0_10_LJ2.M00");
+        std::vector<uint16_t> a, b;
+        CHECK(byPath.readFrame(7, a, &error) && byName.readFrame(7, b, &error) && a == b);
+    }
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

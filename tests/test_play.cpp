@@ -187,6 +187,62 @@ int main() {
     f.orientation = 270;
     CHECK(play::makeLook(turned, &f, W, H, 10).rotation == 0);
 
+    // Full size: a grey card grey, clipped white, turned as the half picture; each 2x2 block about
+    // the half picture's cell on a smooth frame; rows rendered in pieces (threads) the same
+    {
+        f = Frame();
+        l = play::makeLook(cam, &f, W, H, 10);
+        int fw = 0, fh = 0;
+        play::fullPictureSize(l, W, H, &fw, &fh);
+        CHECK(fw == W && fh == H);
+        std::vector<uint32_t> full(size_t(W) * H);
+        play::renderFull(Grey(0.18).data(), W, H, l, full.data(), W);
+        bool g = true;
+        for (uint32_t px : full)
+            for (int c = 0; c < 3; ++c) g = g && std::abs(C(px, c) - want) <= 2;
+        CHECK(g);
+        play::renderFull(clipped.data(), W, H, l, full.data(), W);
+        CHECK(C(full[0], 0) == 255 && C(full[0], 1) == 255 && C(full[0], 2) == 255);
+        // turned: the marked corner cell at the top right
+        play::Look lt = play::makeLook(turned, &f, W, H, 10);
+        play::fullPictureSize(lt, W, H, &fw, &fh);
+        CHECK(fw == H && fh == W);
+        std::vector<uint32_t> ft(size_t(fw) * fh);
+        play::renderFull(marked.data(), W, H, lt, ft.data(), fw);
+        CHECK(C(ft[size_t(fw - 1)], 1) == 255 && C(ft[0], 1) == 0);
+        // smooth: against the half picture
+        std::vector<uint16_t> smooth(size_t(W) * H);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) smooth[size_t(y) * W + x] = uint16_t(64 + (x / 2 * 7 + y / 2 * 5) % 600 / 3 + 200);
+        std::vector<uint32_t> half(size_t(W / 2) * (H / 2));
+        play::renderHalf(smooth.data(), W, H, l, half.data(), W / 2);
+        play::renderFull(smooth.data(), W, H, l, full.data(), W);
+        int worst = 0;
+        for (int y = 2; y < H / 2 - 2; ++y)   // (inside: the edges mirror)
+            for (int x = 2; x < W / 2 - 2; ++x)
+                for (int c = 0; c < 3; ++c) {
+                    int sum = 0;
+                    for (int k = 0; k < 4; ++k) sum += C(full[size_t(2 * y + k / 2) * W + 2 * x + k % 2], c);
+                    worst = std::max(worst, std::abs(sum / 4 - C(half[size_t(y) * (W / 2) + x], c)));
+                }
+        // (a few levels: the half picture's colours come each from one place in its cell, the full
+        // one's are interpolated where each pixel is; and means after the curve)
+        std::printf("full size against half: at most %d levels off (2x2 means)\n", worst);
+        CHECK(worst <= 4);
+        // in pieces: the same
+        for (int rotation : {0, 90, 180, 270}) {
+            play::Look lr = l;
+            lr.rotation = rotation;
+            play::fullPictureSize(lr, W, H, &fw, &fh);
+            std::vector<uint32_t> whole(size_t(fw) * fh), parts(size_t(fw) * fh, 0);
+            play::renderFull(smooth.data(), W, H, lr, whole.data(), fw);
+            play::renderFull(smooth.data(), W, H, lr, parts.data(), fw, 0, 17);
+            play::renderFull(smooth.data(), W, H, lr, parts.data(), fw, 17, 40);
+            play::renderFull(smooth.data(), W, H, lr, parts.data(), fw, 40, -1);
+            CHECK(whole == parts);
+        }
+    }
+
     // The same picture as the reference (within a level: the gains are worked out in another
     // order), every turn, sizes not a multiple of the NEON loop's 8 or the bands' 16, a map not
     // flat, values below black and past white, a wider output row

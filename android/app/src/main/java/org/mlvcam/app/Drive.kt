@@ -1,6 +1,6 @@
 // A USB drive's folder, granted once through the document picker. Android shows apps a USB drive
 // only so, never as a path (an SD card it may): its files are made as documents, each opened as a
-// descriptor the native writer writes to.
+// descriptor the native writer writes to; the player lists and reads them the same way.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
@@ -13,7 +13,8 @@ import android.provider.DocumentsContract.Document
 import android.system.Os
 import android.util.Log
 
-// Native's file opener: a new file by name, a detached descriptor (read and write) or -1
+// Native's file opener: a file by name, a detached descriptor or -1 (the writer's: a new file to
+// read and write; the reader's: one there to read)
 fun interface FileOpener {
     fun open(name: String): Int
 }
@@ -40,6 +41,58 @@ class Drive(private val cr: ContentResolver, val tree: Uri) : FileOpener {
         }
         folderId = id
         return id
+    }
+
+    // A document of the folder by its name (none made), or null
+    private fun find(parent: String, name: String, dir: Boolean): String? = try {
+        val kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
+        cr.query(kids, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE), null, null, null)?.use {
+            var found: String? = null
+            while (found == null && it.moveToNext())
+                if (it.getString(1) == name && (it.getString(2) == Document.MIME_TYPE_DIR) == dir) found = it.getString(0)
+            found
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    // The files' folder if it's there (none made)
+    private fun existingFolder(): String? {
+        if (!rootId.endsWith(":")) return rootId
+        val dcim = find(rootId, "DCIM", true) ?: return null
+        return find(dcim, "MLVCam", true)
+    }
+
+    class Doc(val name: String, val bytes: Long, val modified: Long, val uri: Uri)
+
+    // The files in its folder (as the player lists them)
+    fun files(): List<Doc> {
+        val folder = existingFolder() ?: return emptyList()
+        val found = mutableListOf<Doc>()
+        try {
+            val kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder)
+            val cols = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE,
+                Document.COLUMN_LAST_MODIFIED, Document.COLUMN_MIME_TYPE)
+            cr.query(kids, cols, null, null, null)?.use {
+                while (it.moveToNext())
+                    if (it.getString(4) != Document.MIME_TYPE_DIR)
+                        found.add(Doc(it.getString(1), it.getLong(2), it.getLong(3), DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(0))))
+            }
+        } catch (e: Exception) {
+            Log.w(MainActivity.TAG, "drive: can't list: $e")
+        }
+        return found
+    }
+
+    // The reader's opener: a file of the folder by name, to read
+    fun reader() = FileOpener { name ->
+        try {
+            val folder = existingFolder() ?: return@FileOpener -1
+            val id = find(folder, name, false) ?: return@FileOpener -1
+            cr.openFileDescriptor(DocumentsContract.buildDocumentUriUsingTree(tree, id), "r")?.detachFd() ?: -1
+        } catch (e: Exception) {
+            -1
+        }
     }
 
     private fun child(parent: String, name: String): String? {

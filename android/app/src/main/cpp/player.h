@@ -1,16 +1,21 @@
 // Plays an MLV recording onto a window: decoder threads decode and render the frames just ahead
-// of the playhead (play/render.h: half size), a presenter shows each one at its time. Slower than
-// the recording's rate when decoding can't keep up (status: the rate shown), never out of order.
+// of the playhead (play/render.h: half size), a presenter shows each one at its time. With sound
+// (player_audio.h) the pictures follow its clock, each at its frame's capture time (one late is
+// skipped: the sound goes on); without, slower than the recording's rate when decoding can't keep
+// up (status: the rate shown), never out of order. Paused, the frame shown is made again at full
+// size (renderFull, on several threads) and shown so.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_reader.h"
 #include "play/render.h"
+#include "player_audio.h"
 
 #include <android/native_window.h>
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -35,12 +40,14 @@ public:
         bool playing = false;
         double shownFps = 0;    // lately
         double decodeMs = 0;    // a frame, decoded and rendered, lately
+        bool full = false;      // the frame shown at full size
     };
 
     ~Player();
-    bool open(const std::string& path, std::string* error);
+    // `openFile`: each of the recording's files by name (a drive's documents), else by path
+    bool open(const std::string& path, std::string* error, const std::function<int(const std::string&)>& openFile = {});
     const Info& info() const { return info_; }
-    // (null: none; the last picture shown again on a new one)
+    // (null: none; the last picture shown again on a new one; the player keeps the reference)
     void setWindow(ANativeWindow* window);
     void play(bool on);
     void seek(int frame);
@@ -50,13 +57,21 @@ public:
 private:
     struct Picture {
         std::vector<uint32_t> rgba;
+        int width = 0, height = 0;
     };
+    void MakeFull(int frame);   // (a worker's, mutex_ not held)
     void Worker();
     void Presenter();
     bool Show(const Picture& p);   // (under mutex_)
+    void PresentWithSound(std::unique_lock<std::mutex>& lk);
+    int64_t SampleOf(int frame) const;   // a frame's sound sample (its capture time)
+    void StartSound();                   // (under mutex_: from target_)
 
     Reader reader_;
     Info info_;
+    PlayerAudio audio_;
+    bool sound_ = false;               // the sound plays (open)
+    std::vector<int64_t> frameUs_;     // each frame's capture time after the first's
     int64_t frameNs_ = 33'333'333;
     std::vector<std::thread> workers_;
     std::thread presenter_;
@@ -70,6 +85,12 @@ private:
     std::map<int, std::shared_ptr<Picture>> ready_;
     std::set<int> making_;
     std::shared_ptr<Picture> last_;
+    // paused: the shown frame at full size
+    int fullFrame_ = -1;               // the frame fullPicture_ is of
+    bool fullBusy_ = false, fullShown_ = false;
+    std::shared_ptr<Picture> fullPicture_;
+    int windowWidth_ = 0, windowHeight_ = 0;   // the window's buffers'
+    int fullWidth_ = 0, fullHeight_ = 0;
     ANativeWindow* window_ = nullptr;
     int64_t due_ = 0;
     // figures
