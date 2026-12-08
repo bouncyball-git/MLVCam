@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The preview (fixed: the activity stays portrait) and the controls' layer over it (Hud: turned
+     with the phone, laid out for portrait or landscape) -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent" android:layout_height="match_parent" android:background="#000000">
@@ -10,70 +12,7 @@
         <org.mlvcam.app.CropOverlay android:id="@+id/overlay" android:layout_width="match_parent" android:layout_height="match_parent" />
     </org.mlvcam.app.AspectFrame>
 
-    <TextView
-        android:id="@+id/status"
-        android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top"
-        android:padding="8dp" android:background="#80000000"
-        android:fontFamily="monospace" android:textColor="#FFFFFF" android:textSize="12sp" />
-
-    <LinearLayout
-        android:id="@+id/controls"
-        android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom"
-        android:orientation="vertical" android:background="#80000000" android:padding="10dp">
-
-        <!-- the camera and the recorded frame -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
-            android:gravity="center_vertical">
-            <Spinner android:id="@+id/camera" android:layout_width="0dp" android:layout_weight="1.25" android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF" />
-            <Spinner android:id="@+id/format" android:layout_width="0dp" android:layout_weight="1.75" android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF" />
-        </LinearLayout>
-
-        <!-- frame rate and exposure (ISO or shutter set: manual) -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
-            android:gravity="center_vertical">
-            <Spinner android:id="@+id/fps" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF" />
-            <Spinner android:id="@+id/iso" android:layout_width="0dp" android:layout_weight="1.3" android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF" />
-            <Spinner android:id="@+id/shutter" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF" />
-        </LinearLayout>
-
-        <!-- the codec; AE (and white balance) lock; stills' compression -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
-            android:gravity="center_vertical">
-            <Spinner android:id="@+id/codec" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF" />
-            <CheckBox android:id="@+id/lock" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="AE lock" android:textColor="#FFFFFF" />
-            <CheckBox android:id="@+id/stillLossless" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="6dp" android:text="DNG LJ" android:textColor="#FFFFFF" android:checked="true" />
-        </LinearLayout>
-
-        <!-- focus: AF-C / AF-S / MF; the lens's distance (set in MF); tap the picture: focus there, double tap: AF-C -->
-        <LinearLayout android:id="@+id/focusRow" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal" android:gravity="center_vertical">
-            <Spinner android:id="@+id/focus" android:layout_width="104dp" android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF" />
-            <SeekBar android:id="@+id/focusDistance" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content" android:max="1000" />
-            <TextView android:id="@+id/focusText" android:layout_width="72dp" android:layout_height="wrap_content"
-                android:gravity="end" android:fontFamily="monospace" android:textColor="#FFFFFF" android:textSize="13sp" />
-        </LinearLayout>
-
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
-            android:gravity="center" android:layout_marginTop="8dp">
-            <Button android:id="@+id/files" android:layout_width="64dp" android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp" android:minWidth="0dp" android:text="files" />
-            <ImageButton android:id="@+id/still" android:layout_width="56dp" android:layout_height="56dp"
-                android:background="@drawable/still_button" android:contentDescription="still" />
-            <View android:layout_width="24dp" android:layout_height="1dp" />
-            <ImageButton android:id="@+id/record" android:layout_width="76dp" android:layout_height="76dp"
-                android:background="@drawable/rec_button" android:contentDescription="record" />
-            <CheckBox android:id="@+id/sound" android:layout_width="136dp" android:layout_height="wrap_content"
-                android:layout_marginStart="16dp" android:text="sound" android:textColor="#FFFFFF" />
-        </LinearLayout>
-    </LinearLayout>
+    <org.mlvcam.app.Hud
+        android:id="@+id/hud"
+        android:layout_width="match_parent" android:layout_height="match_parent" android:layout_gravity="center" />
 </FrameLayout>

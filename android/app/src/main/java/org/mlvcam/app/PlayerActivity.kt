@@ -32,8 +32,10 @@ import android.widget.SeekBar
 import android.widget.TextView
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
+    private fun dpi(v: Float) = (v * resources.displayMetrics.density).roundToInt()
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var frame: AspectFrame
     private lateinit var info: TextView
@@ -67,16 +69,19 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         frame = AspectFrame(this)
         root.addView(frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         info = TextView(this).apply {
-            setBackgroundColor(0x80000000.toInt()); setTextColor(0xFFFFFFFF.toInt()); textSize = 12f
-            typeface = android.graphics.Typeface.MONOSPACE; setPadding(16, 12, 16, 12); text = name
+            setTextColor(Look.TEXT); textSize = 11f; typeface = Look.MONO
+            setPadding(dpi(12f), dpi(8f), dpi(12f), dpi(8f)); text = name
+            background = panelDrawable(this, 14f)
         }
-        root.addView(info, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        root.addView(info, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
+            setMargins(info.dpi(12f), info.dpi(12f), info.dpi(12f), 0)
+        })
         setContentView(root)
         root.setOnApplyWindowInsetsListener { _, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                (info.layoutParams as ViewGroup.MarginLayoutParams).topMargin = b.top
-                if (::controls.isInitialized) (controls.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = b.bottom
+                (info.layoutParams as ViewGroup.MarginLayoutParams).topMargin = b.top + info.dpi(12f)
+                if (::controls.isInitialized) (controls.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = b.bottom + info.dpi(12f)
                 root.requestLayout()
             }
             insets
@@ -89,24 +94,41 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         view = TextureView(this)
         view.surfaceTextureListener = this
         frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0x80000000.toInt()); setPadding(16, 8, 16, 8) }
-        seek = SeekBar(this)
+        controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(10f), dpi(8f), dpi(10f), dpi(10f))
+            background = panelDrawable(this, 18f)
+        }
+        seek = SeekBar(this).apply {
+            progressTintList = android.content.res.ColorStateList.valueOf(Look.TEXT)
+            thumbTintList = android.content.res.ColorStateList.valueOf(Look.TEXT)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Look.DIM)
+        }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) Native.playerSeek(p) }
             override fun onStartTrackingTouch(s: SeekBar) { seeking = true; Native.playerPlay(false) }
             override fun onStopTrackingTouch(s: SeekBar) { seeking = false }
         })
         controls.addView(seek)
-        time = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); typeface = android.graphics.Typeface.MONOSPACE; textSize = 12f; gravity = Gravity.CENTER }
+        time = TextView(this).apply { setTextColor(Look.TEXT); typeface = Look.MONO; textSize = 11f; gravity = Gravity.CENTER; setPadding(0, 0, 0, dpi(6f)) }
         controls.addView(time)
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        fun button(label: String, f: () -> Unit) = Button(this).apply { text = label; minWidth = 0; setOnClickListener { f() } }
-        row.addView(button("−1") { Native.playerStep(-1) })
-        playButton = button("▶") { Native.playerPlay(Status(Native.playerStatus()).playing.not()) }
+        // transport: round frosted buttons, play the large one
+        fun button(label: String, size: Float, f: () -> Unit) = Button(this).apply {
+            text = label; minWidth = 0; minHeight = 0; minimumWidth = 0; minimumHeight = 0
+            setTextColor(Look.TEXT); textSize = if (size > 50f) 20f else 14f; typeface = Look.SANS; isAllCaps = false
+            background = panelDrawable(this, size / 2); stateListAnimator = null
+            setOnClickListener { f() }
+            layoutParams = LinearLayout.LayoutParams(dpi(size), dpi(size)).apply { setMargins(dpi(10f), 0, dpi(10f), 0) }
+        }
+        row.addView(button("−1", 46f) { Native.playerStep(-1) })
+        playButton = button("▶", 60f) { Native.playerPlay(Status(Native.playerStatus()).playing.not()) }
         row.addView(playButton)
-        row.addView(button("+1") { Native.playerStep(1) })
+        row.addView(button("+1", 46f) { Native.playerStep(1) })
         controls.addView(row)
-        root.addView(controls, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        root.addView(controls, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+            setMargins(dpi(12f), 0, dpi(12f), dpi(12f))
+        })
         val scaler = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: ScaleGestureDetector): Boolean { zoomTo(scale * d.scaleFactor, d.focusX, d.focusY); return true }
         })
@@ -224,8 +246,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             if (!seeking) seek.progress = s.frame
             playButton.text = if (s.playing) "❚❚" else "▶"
             fun t(f: Int) = (f / fps).let { String.format(Locale.US, "%d:%05.2f", (it / 60).toInt(), it % 60) }
-            time.text = String.format(Locale.US, "%s / %s  %d/%d  %s  %.0f ms", t(s.frame), t(frames - 1), s.frame + 1, frames,
-                if (s.playing) String.format(Locale.US, "%.1f fps", s.shownFps) else if (s.full) "paused, full size" else "paused", s.decodeMs)
+            time.text = String.format(Locale.US, "%s / %s  %d/%d  %s", t(s.frame), t(frames - 1), s.frame + 1, frames,
+                if (s.playing) String.format(Locale.US, "%.1f fps  %.0f ms", s.shownFps, s.decodeMs) else if (s.full) "paused · full size" else "paused")
             ui.postDelayed(this, 100)
         }
     }

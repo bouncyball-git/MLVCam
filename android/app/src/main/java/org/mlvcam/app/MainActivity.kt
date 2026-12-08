@@ -41,14 +41,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.ImageButton
-import android.widget.SeekBar
-import android.widget.Spinner
 import android.widget.TextView
-import android.widget.Toast
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -68,24 +63,24 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var overlay: CropOverlay
     private lateinit var statusText: TextView
     private lateinit var recordButton: ImageButton
-    private lateinit var codecSpinner: Spinner
+    private lateinit var hud: Hud
+    private lateinit var codecPill: Pill
     private var codec = 1   // CODECS' index: 0 uncompressed, 1 LJ92, 2 LJ92 fine, 3 LJ92 small
     private lateinit var soundBox: CheckBox
     private lateinit var losslessBox: CheckBox
     private lateinit var lockBox: CheckBox
-    private lateinit var cameraSpinner: Spinner
-    private lateinit var formatSpinner: Spinner
-    private lateinit var fpsSpinner: Spinner
-    private lateinit var isoSpinner: Spinner
-    private lateinit var shutterSpinner: Spinner
-    private lateinit var focusRow: View
-    private lateinit var focusSpinner: Spinner
-    private lateinit var focusBar: SeekBar
-    private lateinit var focusText: TextView
+    private lateinit var lensChips: Chips
+    private lateinit var formatPill: Pill
+    private lateinit var fpsPill: Pill
+    private lateinit var isoPill: Pill
+    private lateinit var shutterPill: Pill
+    private lateinit var focusChips: Chips
+    private lateinit var focusScale: FocusScale
     private lateinit var orientation: OrientationEventListener
 
     // the cameras with RAW output, and the chosen one's modes
     private var cameras = listOf<CameraChoice>()
+    private var forcedTurn: Int? = null
     private var cameraIndex = 0
     private var modes = CameraModes(emptyList(), emptyList(), 90, false, false, 100, 100, 0)
     private var format: Format? = null     // the recorded frame
@@ -131,27 +126,26 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         preview = findViewById(R.id.preview)
         previewFrame = findViewById(R.id.previewFrame)
         overlay = findViewById(R.id.overlay)
-        statusText = findViewById(R.id.status)
-        recordButton = findViewById(R.id.record)
-        codecSpinner = findViewById(R.id.codec)
-        soundBox = findViewById(R.id.sound)
-        losslessBox = findViewById(R.id.stillLossless)
-        lockBox = findViewById(R.id.lock)
-        cameraSpinner = findViewById(R.id.camera)
-        formatSpinner = findViewById(R.id.format)
-        fpsSpinner = findViewById(R.id.fps)
-        isoSpinner = findViewById(R.id.iso)
-        shutterSpinner = findViewById(R.id.shutter)
-        focusRow = findViewById(R.id.focusRow)
-        focusSpinner = findViewById(R.id.focus)
-        focusBar = findViewById(R.id.focusDistance)
-        focusText = findViewById(R.id.focusText)
+        hud = findViewById(R.id.hud)
+        statusText = hud.status
+        recordButton = hud.record
+        codecPill = hud.codec
+        soundBox = hud.sound
+        losslessBox = hud.dng
+        lockBox = hud.lock
+        lensChips = hud.lenses
+        formatPill = hud.format
+        fpsPill = hud.fps
+        isoPill = hud.iso
+        shutterPill = hud.shutter
+        focusChips = hud.focusModes
+        focusScale = hud.focus
 
         codec = prefs.getInt("codec", 1).coerceIn(0, CODECS.size - 1)
         losslessBox.isChecked = prefs.getBoolean("dngLossless", true)
-        codecSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, CODECS.map { it.label })
-        codecSpinner.setSelection(codec)
-        codecSpinner.onItemSelectedListener = onSelect { pos ->
+        codecPill.items = CODECS.map { it.label }
+        codecPill.setSelection(codec)
+        codecPill.onSelect = onSelect@{ pos ->
             codec = pos
             prefs.edit().putInt("codec", pos).apply()
         }
@@ -161,7 +155,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             prefs.edit().putBoolean("sound", on).apply()
             applySound()
         }
-        cameraSpinner.onItemSelectedListener = onSelect { pos ->
+        lensChips.onSelect = onSelect@{ pos ->
             if (pos != cameraIndex && pos < cameras.size && !recording) {
                 cameraIndex = pos
                 prefs.edit().putString("camera", cameras[pos].key).apply()
@@ -169,7 +163,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 reopen()
             }
         }
-        formatSpinner.onItemSelectedListener = onSelect { pos ->
+        formatPill.onSelect = onSelect@{ pos ->
             val f = modes.formats.getOrNull(pos)
             if (f != null && f != format && !recording) {
                 val output = f.raw != format?.raw
@@ -184,7 +178,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 }
             }
         }
-        fpsSpinner.onItemSelectedListener = onSelect { pos ->
+        fpsPill.onSelect = onSelect@{ pos ->
             val f = fpsChoices().getOrNull(pos)
             if (f != null && f != fps && !recording) {
                 fps = f
@@ -200,15 +194,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (!manual) { iso = 0; shutter = -1 }
         lockBox.isChecked = prefs.getBoolean("lock", false)
         lockBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("lock", on).apply(); applyExposure() }
-        shutterSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, listOf("auto") + SHUTTERS.map { it.first })
-        shutterSpinner.onItemSelectedListener = onSelect { pos ->
+        shutterPill.items = listOf("auto") + SHUTTERS.map { it.first }
+        shutterPill.onSelect = onSelect@{ pos ->
             val v = pos - 1
             if (v != shutter) {
                 if (v < 0) setExposure(0, -1)
                 else setExposure(if (iso > 0) iso else isoChoices.minByOrNull { abs(ln(it.toDouble() / lastIso.coerceAtLeast(1))) } ?: 100, v)
             }
         }
-        isoSpinner.onItemSelectedListener = onSelect { pos ->
+        isoPill.onSelect = onSelect@{ pos ->
             val v = if (pos == 0) 0 else isoChoices.getOrNull(pos - 1) ?: return@onSelect
             if (v != iso) {
                 if (v == 0) setExposure(0, -1)
@@ -220,20 +214,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         // there (AF-C: keeps to it; AF-S: once, then holds), a double tap: AF-C on the whole frame
         focusMode = prefs.getInt("focus", 0).coerceIn(0, 2)
         mfDiopters = prefs.getFloat("focusD", 0f)
-        focusSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, listOf("AF-C", "AF-S", "MF"))
-        focusSpinner.setSelection(focusMode)
-        focusSpinner.onItemSelectedListener = onSelect { pos -> if (pos != focusMode) setFocusMode(pos) }
-        focusBar.isEnabled = focusMode == 2
-        focusBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
-                if (!fromUser || focusMode != 2) return
+        focusChips.setSelection(focusMode)
+        focusChips.onSelect = onSelect@{ pos -> if (pos != focusMode) setFocusMode(pos) }
+        focusScale.isEnabled = focusMode == 2
+        focusScale.onChange = { p ->
+            if (focusMode == 2) {
                 mfDiopters = barToDiopters(p)
-                focusText.text = focusLabel(mfDiopters)
+                focusScale.valueText = focusLabel(mfDiopters)
                 applyFocus(false)
             }
-            override fun onStartTrackingTouch(s: SeekBar) {}
-            override fun onStopTrackingTouch(s: SeekBar) { prefs.edit().putFloat("focusD", mfDiopters).apply() }
-        })
+        }
+        focusScale.onRelease = { prefs.edit().putFloat("focusD", mfDiopters).apply() }
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapUp(e: MotionEvent): Boolean {
@@ -254,36 +245,32 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
         preview.holder.addCallback(this)
         recordButton.setOnClickListener { toggleRecording() }
-        findViewById<ImageButton>(R.id.still).setOnClickListener { takeStill() }
-        findViewById<View>(R.id.files).setOnClickListener {
+        hud.still.setOnClickListener { takeStill() }
+        hud.files.setOnClickListener {
             if (recording || saving) toast("Recording…") else startActivity(Intent(this, FilesActivity::class.java))
         }
         orientation = object : OrientationEventListener(this) {
             override fun onOrientationChanged(degrees: Int) {
-                if (degrees != ORIENTATION_UNKNOWN) Native.setDeviceRotation(degrees)
+                if (degrees == ORIENTATION_UNKNOWN) return
+                Native.setDeviceRotation(degrees)
+                if (forcedTurn == null) hud.turnFor(degrees)   // (the controls upright as the phone is held)
             }
         }
-        // edge to edge (Android 15+): the figures below the status bar, the buttons above the navigation bar
-        val controls = findViewById<View>(R.id.controls)
-        val controlsPadding = controls.paddingBottom
+        // edge to edge (Android 15+): the controls clear of the system bars and the cutout (the layer
+        // takes them, as turned)
         findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { _, insets ->
-            val top: Int
-            val bottom: Int
             if (Build.VERSION.SDK_INT >= 30) {
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                top = bars.top
-                bottom = bars.bottom
+                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                hud.setInsets(i.left, i.top, i.right, i.bottom)
             } else {
                 @Suppress("DEPRECATION")
-                top = insets.systemWindowInsetTop
-                @Suppress("DEPRECATION")
-                bottom = insets.systemWindowInsetBottom
+                hud.setInsets(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
             }
-            (statusText.layoutParams as ViewGroup.MarginLayoutParams).topMargin = top
-            statusText.requestLayout()
-            controls.setPadding(controls.paddingLeft, controls.paddingTop, controls.paddingRight, controlsPadding + bottom)
             insets
         }
+        // (debug: the layer turned as given, for screenshots: am start ... --ei turn 90)
+        forcedTurn = intent.getIntExtra("turn", 1).takeIf { (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && it in listOf(0, 90, -90) }
+        forcedTurn?.let { hud.turnTo(it) }
         cameras = findCameras(getSystemService(Context.CAMERA_SERVICE) as CameraManager)
         Log.i(TAG, "cameras: " + cameras.joinToString { "${it.label} (${it.key})" })
         if (cameras.isEmpty()) {
@@ -293,8 +280,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val saved = prefs.getString("camera", null)
         cameraIndex = cameras.indexOfFirst { it.key == saved }.takeIf { it >= 0 }
             ?: cameras.indexOfFirst { it.label.startsWith("1×") }.coerceAtLeast(0)
-        cameraSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, cameras.map { it.label })
-        cameraSpinner.setSelection(cameraIndex)
+        lensChips.items = cameras.map { it.label.substringBefore(' ') }
+        lensChips.setSelection(cameraIndex)
         loadModes()
         applyExposure()
     }
@@ -382,8 +369,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         modes = CameraModes.of(getSystemService(Context.CAMERA_SERVICE) as CameraManager, cam)
         val saved = prefs.getString("format", "")
         format = modes.formats.firstOrNull { it.key == saved } ?: modes.formats.firstOrNull()
-        formatSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, modes.formats.map { it.label })
-        formatSpinner.setSelection(modes.formats.indexOf(format).coerceAtLeast(0))
+        formatPill.items = modes.formats.map { it.label }
+        formatPill.setSelection(modes.formats.indexOf(format).coerceAtLeast(0))
         Log.i(TAG, "${cam.label}: " + modes.formats.joinToString { "${it.label} ≤${it.raw.maxFps}" })
         fillFps()
         fillIso()
@@ -401,15 +388,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val choices = fpsChoices()
         val saved = prefs.getInt("fps", 30)
         fps = choices.lastOrNull { it <= saved } ?: choices.first()
-        fpsSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, choices.map { "$it fps" })
-        fpsSpinner.setSelection(choices.indexOf(fps))
+        fpsPill.items = choices.map { "$it" }
+        fpsPill.setSelection(choices.indexOf(fps))
     }
 
     // ISO in third stops within the camera's range
     private fun fillIso() {
         isoChoices = ISOS.filter { it >= modes.isoMin && it <= modes.isoMax }.ifEmpty { listOf(100) }
         if (iso > 0) iso = isoChoices.minByOrNull { abs(it - iso) }!!
-        isoSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, listOf("ISO auto") + isoChoices.map { "ISO $it" })
+        isoPill.items = listOf("auto") + isoChoices.map { "$it" }
         showExposure()
     }
 
@@ -435,8 +422,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun showExposure() {
-        isoSpinner.setSelection(if (iso > 0) isoChoices.indexOf(iso) + 1 else 0)
-        shutterSpinner.setSelection(shutter + 1)
+        isoPill.setSelection(if (iso > 0) isoChoices.indexOf(iso) + 1 else 0)
+        shutterPill.setSelection(shutter + 1)
         lockBox.isEnabled = !manual && !recording
     }
 
@@ -526,15 +513,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         focusInfo = info
         magnify = 1f
         overlay.cropHidden = false
-        focusRow.visibility = if (info[0] > 0) View.VISIBLE else View.GONE
+        hud.focusShown = info[0] > 0
+        focusScale.ticks = focusTicks()
         focusPoint = null
         focusPointView = null
         overlay.showFocus(-1f, -1f)
         if (info[0] <= 0) return
         mfDiopters = mfDiopters.coerceIn(0f, info[1])
         if (focusMode == 2) {
-            focusBar.progress = dioptersToBar(mfDiopters)
-            focusText.text = focusLabel(mfDiopters)
+            focusScale.progress = dioptersToBar(mfDiopters)
+            focusScale.valueText = focusLabel(mfDiopters)
         }
         applyFocus(false)
     }
@@ -550,12 +538,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
         focusMode = mode
         prefs.edit().putInt("focus", mode).apply()
-        if (focusSpinner.selectedItemPosition != mode) focusSpinner.setSelection(mode)
-        focusBar.isEnabled = mode == 2
+        if (focusChips.selection != mode) focusChips.setSelection(mode)
+        focusScale.isEnabled = mode == 2
         if (mode == 2) {
-            focusBar.progress = dioptersToBar(mfDiopters)
-            focusText.text = focusLabel(mfDiopters)
-            focusText.setTextColor(0xFFFFFFFF.toInt())
+            focusScale.progress = dioptersToBar(mfDiopters)
+            focusScale.valueText = focusLabel(mfDiopters)
+            focusScale.valueColor = 0xFFFFFFFF.toInt()
         }
         applyFocus(mode == 1)
     }
@@ -609,6 +597,22 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     // The bar: the closest focus on the left, infinity on the right; diopters as the square of the
     // way from the right (fine steps far off, where most of the range is near)
+    // The scale's marks: distances (∞, 3 m ... the closest), or diopters if the lens isn't calibrated;
+    // none too close to the last
+    private fun focusTicks(): List<Pair<Int, String>> {
+        val max = focusInfo[1]
+        if (max <= 0) return emptyList()
+        val wanted = if (focusInfo[3] == 0f) listOf(0f, max / 4, max / 2, max).map { it to String.format(Locale.US, "%.1fD", it) }
+        else listOf(0f to "∞", 1 / 3f to "3m", 1 / 1.5f to "1.5m", 1f to "1m", 2f to "50", 3.33f to "30", 5f to "20", 10f to "10", 20f to "5", 50f to "2")
+            .filter { it.first <= max } + listOf(max to if (max >= 1) "${(100 / max).roundToInt()}" else String.format(Locale.US, "%.1fm", 1 / max))
+        val out = mutableListOf<Pair<Int, String>>()
+        for ((d, label) in wanted) {
+            val p = dioptersToBar(d)
+            if (out.none { abs(it.first - p) < 90 }) out.add(p to label)
+        }
+        return out
+    }
+
     private fun barToDiopters(p: Int): Float {
         val u = 1 - p / 1000f
         return focusInfo[1] * u * u
@@ -634,9 +638,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             else -> white                // scanning, inactive
         }
         // (MF too: where the lens is, as it follows the bar)
-        if (focusMode != 2) focusBar.progress = dioptersToBar(s.focusDiopters)
-        focusText.text = focusLabel(s.focusDiopters)
-        focusText.setTextColor(if (focusMode == 2) white else color)
+        if (focusMode != 2) focusScale.progress = dioptersToBar(s.focusDiopters)
+        focusScale.valueText = focusLabel(s.focusDiopters)
+        focusScale.valueColor = if (focusMode == 2) white else color
         if (focusPointView != null) showFocusBox(color)
     }
 
@@ -882,7 +886,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun setModeControls(on: Boolean) {
-        for (v in listOf<View>(cameraSpinner, formatSpinner, fpsSpinner, codecSpinner, soundBox)) v.isEnabled = on
+        for (v in listOf<View>(lensChips, formatPill, fpsPill, codecPill, soundBox)) v.isEnabled = on
         lockBox.isEnabled = on && !manual
     }
 
@@ -929,44 +933,64 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             Log.i(TAG, String.format(Locale.US, "rec %.0f s: %d written, %d dropped, %.0f MB, buffer %.0f MB, staging %d, encode %.1f ms",
                 s.recordSeconds, s.written, s.dropped, s.bytes / 1e6, s.ringUsed / 1048576.0, s.stagingUsed, s.encodeMs))
         showFocus(s)
-        val sb = StringBuilder()
+        // the status bar: what's recording or would be, as lines; red for recording, amber for
+        // what needs looking at, dim for the details
+        val sb = android.text.SpannableStringBuilder()
+        fun add(text: String, color: Int? = null, small: Boolean = false) {
+            val at = sb.length
+            sb.append(text)
+            if (color != null) sb.setSpan(android.text.style.ForegroundColorSpan(color), at, sb.length, 0)
+            if (small) sb.setSpan(android.text.style.RelativeSizeSpan(0.9f), at, sb.length, 0)
+        }
         if (!s.open) {
-            cameras.getOrNull(cameraIndex)?.let { sb.append("${it.label} closed") }
+            cameras.getOrNull(cameraIndex)?.let { add("${it.label} closed") }
         } else {
             val shutter = if (s.exposureNs > 0) "1/${(1e9 / s.exposureNs).toInt()}" else "-"
-            sb.append(String.format(Locale.US, "%s  RAW %dx%d %d-bit  %.1f/%d fps  %s ISO %d %s\n",
-                cameras.getOrNull(cameraIndex)?.label, s.rawWidth, s.rawHeight, s.bits, s.measuredFps, s.fps,
-                if (manual) "manual" else if (lockBox.isChecked) "locked" else "auto", s.iso, shutter))
-            if (magnify > 1) sb.append(String.format(Locale.US, "MAGNIFIED ×%.0f (the preview only; long press: whole)\n", magnify))
+            if (s.recording) {
+                val secs = s.recordSeconds.toInt()
+                add(String.format(Locale.US, "● REC %02d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60), Look.REC)
+            } else {
+                add("STBY", Look.DIM)
+            }
+            add(String.format(Locale.US, "  %.1f/%d fps  ISO %d %s %s\n", s.measuredFps, s.fps, s.iso, shutter,
+                if (manual) "M" else if (lockBox.isChecked) "L" else "A"))
             recordArea()?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)
-                sb.append(String.format(Locale.US, "MLV %dx%d %d-bit %s  ≈%.0f MB/s\n", a[0], a[1], s.bits, CODECS[codec].label, mbs))
+                add(String.format(Locale.US, "MLV %dx%d %d-bit %s ≈%.0f MB/s\n", a[0], a[1], s.bits, CODECS[codec].label, mbs))
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)
                 val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes
-                if (free >= 0)
-                    sb.append(String.format(Locale.US, "→ %s  %.1f GB free  ≈%d min\n", to.label,
-                        free / 1e9, (free / 1e6 / mbs / 60).toLong()))
+                if (free >= 0) {
+                    val minutes = (free / 1e6 / mbs / 60).toLong()
+                    add(String.format(Locale.US, "→ %s %.1f GB ≈%d min", to.label, free / 1e9, minutes), if (minutes < 2) Look.WARN else null)
+                    add(String.format(Locale.US, "  RAW %dx%d\n", s.rawWidth, s.rawHeight), Look.DIM, small = true)
+                }
             }
+            if (magnify > 1) add(String.format(Locale.US, "MAGNIFIED ×%.0f (the preview only; long press: whole)\n", magnify), Look.WARN)
             if (s.soundChannels > 0) {
-                val bars = ((s.soundDb + 60) / 3).toInt().coerceIn(0, 20)
-                sb.append(String.format(Locale.US, "sound %s %s %3.0f dB%s\n", if (s.soundChannels == 2) "stereo" else "mono",
-                    "█".repeat(bars) + "·".repeat(20 - bars), s.soundDb.coerceAtLeast(-60.0),
-                    if (s.soundOverruns > 0) "  lost ${s.soundOverruns}×" else ""))
+                val level = ((s.soundDb + 60) / 3).toInt().coerceIn(0, 20)
+                add(if (s.soundChannels == 2) "♪ stereo " else "♪ mono ")
+                add("█".repeat(level), if (s.soundDb > -3) Look.REC else if (s.soundDb > -12) Look.WARN else Look.GOOD)
+                add("·".repeat(20 - level), Look.DIM)
+                add(String.format(Locale.US, " %3.0f dB", s.soundDb.coerceAtLeast(-60.0)))
+                if (s.soundOverruns > 0) add("  lost ${s.soundOverruns}×", Look.WARN)
+                add("\n")
             }
             if (s.recording) {
-                val secs = s.recordSeconds.toInt()
                 val mbps = if (s.recordSeconds > 0) s.bytes / s.recordSeconds / 1e6 else 0.0
-                sb.append(String.format(Locale.US, "● REC %02d:%02d  %d frames  %d dropped  %.0f MB  %.0f MB/s\n",
-                    secs / 60, secs % 60, s.written, s.dropped, s.bytes / 1e6, mbps))
+                add(String.format(Locale.US, "%d frames  ", s.written))
+                add(String.format(Locale.US, "%d dropped", s.dropped), if (s.dropped > 0) Look.WARN else null)
+                add(String.format(Locale.US, "  %.0f MB  %.0f MB/s\n", s.bytes / 1e6, mbps))
                 val capacity = if (s.encodeMs > 0) s.encoders * 1000 / s.encodeMs else 0.0
-                sb.append(String.format(Locale.US, "buffer %.0f/%.0f MB  staging %d/%d  encode %.1f ms (≤%.0f fps)  no meta %d",
-                    s.ringUsed / 1048576.0, s.ringSize / 1048576.0, s.stagingUsed, s.stagingSize, s.encodeMs, capacity, s.withoutMeta))
+                add(String.format(Locale.US, "buffer %.0f/%.0f MB  staging %d/%d  encode %.1f ms (≤%.0f fps)  no meta %d",
+                    s.ringUsed / 1048576.0, s.ringSize / 1048576.0, s.stagingUsed, s.stagingSize, s.encodeMs, capacity, s.withoutMeta),
+                    if (s.ringUsed * 2 > s.ringSize) Look.WARN else Look.DIM, small = true)
             }
-            if (saving) sb.append("saving…\n")
-            if (s.stillsPending > 0) sb.append("still…")
+            if (saving) add("\nsaving…", Look.WARN)
+            if (s.stillsPending > 0) add("\nstill…")
         }
-        statusText.text = sb.toString().trimEnd()
+        while (sb.isNotEmpty() && sb[sb.length - 1] == '\n') sb.delete(sb.length - 1, sb.length)
+        statusText.text = sb
         val still = Native.lastStill()
         if (still.isNotEmpty() && still != lastStillShown) {
             lastStillShown = still
@@ -977,12 +1001,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (err.isNotEmpty()) toast(err)
     }
 
-    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
-
-    private fun onSelect(f: (Int) -> Unit) = object : AdapterView.OnItemSelectedListener {
-        override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) = f(pos)
-        override fun onNothingSelected(p: AdapterView<*>?) {}
-    }
+    private fun toast(text: String) = hud.message(text)   // (in the layer: upright as it is)
 
     companion object {
         const val TAG = "MLVCam"

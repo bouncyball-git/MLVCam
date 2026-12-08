@@ -124,6 +124,23 @@ Recordings and stills go to `DCIM/MLVCam` (on the phone `/sdcard/DCIM/MLVCam`; o
 phone's DCIM folder), into the media index as they are done. MLV isn't a media type Android
 knows, so writing it there takes "All files access", which the app asks for the first time.
 
+### The screen
+
+The preview, and over it one layer of controls (`android/.../Hud.kt`): upright as the phone is
+held, portrait or landscape. The activity itself stays portrait, so the preview and the camera
+session never restart (a recording goes on through a turn): only the layer turns, laid out for
+each (landscape: the status across the top, the lenses down the left, the settings along the
+bottom, the record button on the right with the focus distance as an arc around it; portrait:
+the status at the top, the rest at the bottom, the focus distance as a ruler). Frosted panels;
+the settings as pills (label and value) opening their choices in the layer, the lenses and AF
+modes as chips, the toggles (AE·WB lock, sound, DNG LJ92) light when on. The status: "● REC" and
+the timecode in red while recording, the frame rate, exposure (A auto, L locked, M manual), the
+format, codec and MB/s, the destination's space and minutes, the sound's level, and while
+recording the frames, drops and the buffer; amber for what needs looking at (drops, the buffer
+half full, under two minutes left, the magnifier on). Messages show in the layer too. (Debug
+builds: `am start -n org.mlvcam.app/.MainActivity --ei turn 90` or `-90` turns the layer, for
+screenshots.)
+
 ### Modes
 
 **Camera**: every lens with RAW output, as zoom and 35 mm equivalent (the Pixel: 0.5x 12mm, 1x
