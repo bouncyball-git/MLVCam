@@ -1502,7 +1502,8 @@ class MainActivity : Activity() {
                 val secs = s.recordSeconds.toInt()
                 info.add(Seg(String.format(Locale.US, "● REC %02d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60), "rec", Look.REC, samples = REC_W))
             } else {
-                info.add(Seg("● STBY", "rec", Look.GOOD, samples = REC_W))
+                // (the file's version when it's 2.1: in the room the recording's time takes)
+                info.add(Seg(if (mlv21) "● STBY · 2.1" else "● STBY", "rec", Look.GOOD, samples = REC_W))
             }
             // (the rate measured and the data rate: one balloon)
             val rate = String.format(Locale.US, "%.1f fps", s.measuredFps)
@@ -1536,8 +1537,7 @@ class MainActivity : Activity() {
             area?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)
                 line.add(Seg("${a[0]}×${a[1]}", "format", samples = listOf("8888×8888")))
-                line.add(Seg(CODECS[codec].label + if (mlv21) " · 2.1" else "", "codec",
-                    samples = CODECS.map { it.label + if (mlv21) " · 2.1" else "" }))
+                line.add(Seg(CODECS[codec].label, "codec", samples = CODECS.map { it.label }))
                 info.add(Seg(String.format(Locale.US, "%s · ≈%.0f MB/s", rate, mbs), "rec", samples = rateSample))
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)
