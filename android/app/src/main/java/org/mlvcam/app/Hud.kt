@@ -1489,8 +1489,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         turnTo(want)
     }
 
+    private var turning = false   // (a turn's fade under way)
+
+    // `turn` is where it's going, `rotation` where it is: a turn not done (its fade cancelled, or
+    // never run, the window hidden meanwhile) is done again, never taken as done
     fun turnTo(t: Int) {
-        if (t == turn) return
+        if (t == turn && (turning || rotation == t.toFloat())) return
         turn = t
         closePicker()
         fun apply() {
@@ -1498,18 +1502,28 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             landscape = t != 0
             requestLayout()
         }
-        // (not shown yet: at once; an animation there may never end, the turn lost)
-        if (!isAttachedToWindow || !isLaidOut) {
-            animate().cancel()
+        animate().cancel()
+        // (not shown: at once; an animation there may never end)
+        if (!isAttachedToWindow || !isLaidOut || windowVisibility != VISIBLE) {
+            turning = false
             alpha = 1f
             apply()
             return
         }
-        animate().cancel()
+        turning = true
         animate().alpha(0f).setDuration(90).withEndAction {
+            turning = false
+            if (turn != t) return@withEndAction
             apply()
             animate().alpha(1f).setDuration(140).start()
         }.start()
+        // (whatever became of the fade: turned and shown after half a second)
+        postDelayed({
+            if (turn != t) return@postDelayed
+            if (rotation != t.toFloat()) { animate().cancel(); apply() }
+            turning = false
+            alpha = 1f   // (the fade-in over by then: 230 ms at most)
+        }, 500)
     }
 
     fun setInsets(left: Int, top: Int, right: Int, bottom: Int) {

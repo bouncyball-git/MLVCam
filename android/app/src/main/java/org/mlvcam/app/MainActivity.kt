@@ -584,6 +584,8 @@ class MainActivity : Activity() {
         unregisterReceiver(mediaReceiver)
         resumed = false
         orientation.disable()
+        // (the debug turn, for my screenshots: for this time only; back, the phone's own)
+        if (forcedTurn != null) { forcedTurn = null; intent.removeExtra("turn") }
         ui.removeCallbacks(statusTick)
         stopPull()
         closeCamera()
