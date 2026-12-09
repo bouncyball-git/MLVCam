@@ -275,6 +275,7 @@ bool Camera::startPreview(ANativeWindow* preview, std::string* error) {
     }
     imageListener_.context = this;
     imageListener_.onImageAvailable = OnImage;
+    readerOpen_ = true;
     AImageReader_setImageListener(reader_, &imageListener_);
     AImageReader_getWindow(reader_, &rawWindow_);
     ANativeWindow_acquire(rawWindow_);
@@ -525,7 +526,15 @@ void Camera::CloseSession() {
     if (rawOutput_) ACaptureSessionOutput_free(rawOutput_), rawOutput_ = nullptr;
     if (previewOutput_) ACaptureSessionOutput_free(previewOutput_), previewOutput_ = nullptr;
     if (rawWindow_) ANativeWindow_release(rawWindow_), rawWindow_ = nullptr;
-    if (reader_) AImageReader_delete(reader_), reader_ = nullptr;   // (waits for its listener)
+    // The reader: its frames let go of first. (AImageReader_delete holds the reader's lock while
+    // it waits for its listener's thread to end; a frame's callback asking it for the frame then
+    // waits for that lock: both for ever. So none asks once it's closing, and none is asking now.)
+    if (reader_) {
+        readerOpen_ = false;
+        { std::lock_guard<std::mutex> lk(imageMutex_); }
+        AImageReader_delete(reader_);
+        reader_ = nullptr;
+    }
     if (preview_) ANativeWindow_release(preview_), preview_ = nullptr;
     std::lock_guard<std::mutex> lk(mutex_);
     for (auto& s : stills_)
@@ -537,9 +546,11 @@ void Camera::CloseSession() {
 
 void Camera::OnImage(void* self, AImageReader* reader) {
     auto* c = static_cast<Camera*>(self);
+    std::lock_guard<std::mutex> busy(c->imageMutex_);
+    if (!c->readerOpen_) return;   // (closing: see CloseSession)
     AImage* image = nullptr;
     // every frame (a recording takes each one; the reader has few buffers)
-    while (AImageReader_acquireNextImage(reader, &image) == AMEDIA_OK && image) {
+    while (c->readerOpen_ && AImageReader_acquireNextImage(reader, &image) == AMEDIA_OK && image) {
         int64_t ts = 0;
         uint8_t* data = nullptr;
         int len = 0, rowStride = 0;

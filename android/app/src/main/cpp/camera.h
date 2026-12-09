@@ -223,6 +223,9 @@ private:
     int mapW_ = 0, mapH_ = 0;   // the lens shading map's size (0: none)
     bool frontFacing_ = false;
     std::atomic<int64_t> sessionStartNs_{0};
+    // (the RAW reader's frames taken while it's open; held while a frame's callback runs)
+    std::atomic<bool> readerOpen_{false};
+    std::mutex imageMutex_;
     bool ois_ = true;
     std::atomic<bool> oisLogged_{false};
     std::atomic<int> oisResults_{0};
