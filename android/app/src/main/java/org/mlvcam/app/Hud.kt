@@ -913,6 +913,31 @@ class StillButton(context: Context) : View(context) {
 }
 
 // The mute button, by the sound's meter: a speaker; muted (activated), struck through
+// The player's balloon: a play triangle on glass (a tap: the file browser)
+class PlayBalloon(context: Context) : View(context) {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT }
+    private val path = android.graphics.Path()
+
+    init {
+        background = panelDrawable(this, 15f)
+        contentDescription = "Files and player"
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(40f), dpi(30f))
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val cx = width / 2f + dp(1.5f)   // (a triangle's look-centre: a little right of its box's)
+        val cy = height / 2f
+        val s = dp(6.5f)
+        path.reset()
+        path.moveTo(cx - s * 0.8f, cy - s)
+        path.lineTo(cx + s * 0.95f, cy)
+        path.lineTo(cx - s * 0.8f, cy + s)
+        path.close()
+        canvas.drawPath(path, paint)
+    }
+}
+
 class MuteButton(context: Context) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.FILL }
     private val wave = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.STROKE; strokeWidth = dp(1.5f); strokeCap = Paint.Cap.ROUND }
@@ -1278,6 +1303,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     private val bottomRow = Balloons(context, true)
     private val alerts = Balloons(context, true).apply { visibility = GONE }
     val mute = MuteButton(context)
+    val play = PlayBalloon(context)
     private val soundBalloon = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -1359,9 +1385,11 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         clipChildren = false
         focusModes.items = listOf("AF-C", "AF-S", "MF")
         soundBalloon.addView(mute, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
-        soundBalloon.addView(meter, LinearLayout.LayoutParams(dpi(84f), dpi(22f)))
+        soundBalloon.addView(meter, LinearLayout.LayoutParams(dpi(74f), dpi(22f)))
         for (v in listOf(focus, topRow, bottomRow, alerts, details, record, still)) addView(v)
-        bottomRow.addView(soundBalloon)   // (the status's last balloon)
+        bottomRow.addView(soundBalloon)   // (the status's last balloons: the sound's, the player's)
+        bottomRow.addView(play)
+        play.setOnClickListener { files.performClick() }
         mute.isActivated = !sound.isChecked
         meter.setOnClickListener { onMeter?.invoke() }
         soundBalloon.setOnClickListener { onMeter?.invoke() }
@@ -1406,8 +1434,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     }
 
     private fun fill(row: Balloons, segs: List<Seg>) {
-        // (the bottom row's last: the sound's balloon, kept)
-        val tail = if (row === bottomRow) 1 else 0
+        // (the bottom row's last: the sound's balloon and the player's, kept)
+        val tail = if (row === bottomRow) 2 else 0
         while (row.childCount - tail > segs.size) row.removeViewAt(segs.size)
         while (row.childCount - tail < segs.size) {
             row.addView(TextView(context).apply {

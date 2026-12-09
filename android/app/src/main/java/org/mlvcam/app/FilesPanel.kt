@@ -244,7 +244,8 @@ class FilesPanel(context: Context) : FrameLayout(context) {
 
     fun release() = loader.shutdownNow()
 
-    private class Row(val root: View, val image: ImageView, val badge: TextView, val name: TextView, val line1: TextView, val line2: TextView)
+    private class Row(val root: View, val image: ImageView, val badge: TextView, val name: TextView, val line1: TextView, val line2: TextView,
+                      val line3: TextView)
 
     private inner class Adapter : BaseAdapter() {
         override fun getCount() = shown.size
@@ -256,9 +257,11 @@ class FilesPanel(context: Context) : FrameLayout(context) {
             val it = shown[position]
             val f = facts[it.key]
             row.name.text = it.name
-            row.line1.text = describe(it, f)
-            row.line2.text = String.format(Locale.US, "%s · %s · %s", size(it.bytes),
-                SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(it.modified)), it.where)
+            // what it is; its picture, rate and size; when and where
+            val (kind, picture) = describe(it, f)
+            row.line1.text = kind
+            row.line2.text = (picture + size(it.bytes)).joinToString(" · ")
+            row.line3.text = String.format(Locale.US, "%s · %s", SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(it.modified)), it.where)
             val b = thumbs.get(it.key)
             row.image.setImageBitmap(b)
             if (b == null) load(it)
@@ -289,7 +292,7 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         frame.addView(badge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.BOTTOM).apply {
             setMargins(0, 0, dpx(3f), dpx(3f))
         })
-        root.addView(frame, LinearLayout.LayoutParams(dpx(120f), dpx(68f)))
+        root.addView(frame, LinearLayout.LayoutParams(dpx(128f), dpx(72f)))
         val texts = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dpx(10f), 0, 0, 0)
@@ -304,24 +307,28 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         }
         val name = text(14f, true, Look.TEXT)
         val line1 = text(11.5f, false, Look.TEXT)
-        val line2 = text(11.5f, false, Look.DIM)
+        val line2 = text(11.5f, false, Look.TEXT)
+        val line3 = text(11.5f, false, Look.DIM)
         texts.addView(name)
         texts.addView(line1)
         texts.addView(line2)
+        texts.addView(line3)
         root.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val row = Row(root, image, badge, name, line1, line2)
+        val row = Row(root, image, badge, name, line1, line2, line3)
         root.tag = row
         return root
     }
 
-    private fun describe(it: Library.Item, f: Library.Facts?): String {
-        if (!it.isMlv) return if (f != null && f.width > 0) "still · ${f.width}×${f.height}" else "still"
-        if (f == null) return "video"
+    // ("MLV 2.1 · LJ92 · sound", ["4080×3070", "24 fps"]): the length is on the picture
+    private fun describe(it: Library.Item, f: Library.Facts?): Pair<String, List<String>> {
+        val picture = if (f != null && f.width > 0) listOf("${f.width}×${f.height}") else emptyList()
+        if (!it.isMlv) return "DNG still" to picture
+        if (f == null) return "MLV" to picture
         val codec = when (f.codec) { 0 -> "uncompressed"; 1 -> "LJ92"; 2 -> "LJ92 lossy"; else -> "" }
         val fps = if (f.fps > 0) String.format(Locale.US, if (f.fps % 1.0 == 0.0) "%.0f fps" else "%.3f fps", f.fps) else ""
-        // (the length on the picture; the frames' count in the player)
-        return listOf("${f.width}×${f.height}", fps, codec, if (f.sound) "sound" else "")
-            .filter { s -> s.isNotEmpty() }.joinToString(" · ")
+        val mlv = if (f.version > 0) "MLV ${f.version / 10}.${f.version % 10}" else "MLV"
+        return listOf(mlv, codec, if (f.sound) "sound" else "").filter { s -> s.isNotEmpty() }.joinToString(" · ") to
+            (picture + fps).filter { s -> s.isNotEmpty() }
     }
 
     private fun duration(s: Double): String {

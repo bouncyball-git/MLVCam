@@ -1619,7 +1619,7 @@ class MainActivity : Activity() {
                     // (as wide as "888 GB ≈888 min": a terabyte and more in TB, a thousand minutes and more in hours)
                     val space = if (free >= 1e12) String.format(Locale.US, "%.1f TB", free / 1e12) else String.format(Locale.US, "%.0f GB", free / 1e9)
                     val time = if (minutes >= 1000) "≈${minutes / 60} h" else "≈$minutes min"
-                    info.add(Seg("$where $space $time", "files", if (minutes < 2) Look.WARN else null,
+                    info.add(Seg("$where $space $time", "rec", if (minutes < 2) Look.WARN else null,
                         samples = listOf("$where 888 GB ≈888 min")))
                 }
             }

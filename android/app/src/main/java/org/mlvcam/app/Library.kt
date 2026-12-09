@@ -28,7 +28,7 @@ object Library {
 
     // What a thumbnail says besides its picture
     class Facts(val width: Int, val height: Int, val frames: Int = 0, val fps: Double = 0.0, val sound: Boolean = false,
-                val codec: Int = -1)
+                val codec: Int = -1, val version: Int = 0)   // (version: MLV's × 10, 21 for 2.1; 0 unknown)
     class Thumb(val bitmap: Bitmap?, val facts: Facts?)
 
     fun scan(context: Context): List<Item> {
@@ -92,8 +92,9 @@ object Library {
         if (png.exists() && txt.exists()) {
             val b = android.graphics.BitmapFactory.decodeFile(png.path)
             val f = txt.readText().trim().split(' ')
-            if (b != null && f.size >= 6)
-                return Thumb(b, Facts(f[0].toInt(), f[1].toInt(), f[2].toInt(), f[3].toDouble(), f[4] == "1", f[5].toInt()))
+            // (an older cache's, without the version: made again)
+            if (b != null && f.size >= 7)
+                return Thumb(b, Facts(f[0].toInt(), f[1].toInt(), f[2].toInt(), f[3].toDouble(), f[4] == "1", f[5].toInt(), f[6].toInt()))
         }
         val made = try {
             if (item.isMlv) mlvThumb(context, item, side) else dngThumb(context, item, side)
@@ -103,7 +104,7 @@ object Library {
         try {
             png.outputStream().use { made.bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val f = made.facts!!
-            txt.writeText("${f.width} ${f.height} ${f.frames} ${f.fps} ${if (f.sound) 1 else 0} ${f.codec}")
+            txt.writeText("${f.width} ${f.height} ${f.frames} ${f.fps} ${if (f.sound) 1 else 0} ${f.codec} ${f.version}")
         } catch (_: Exception) {
         }
         return made
@@ -117,8 +118,8 @@ object Library {
         val w = a[0]
         val h = a[1]
         if (w <= 0 || h <= 0) return null
-        val b = Bitmap.createBitmap(a, 8, w, w, h, Bitmap.Config.ARGB_8888)
-        return Thumb(b, Facts(a[5], a[6], a[2], a[3] / 1000.0, a[4] != 0, a[7]))
+        val b = Bitmap.createBitmap(a, 9, w, w, h, Bitmap.Config.ARGB_8888)
+        return Thumb(b, Facts(a[5], a[6], a[2], a[3] / 1000.0, a[4] != 0, a[7], a[8]))
     }
 
     private fun dngThumb(context: Context, item: Item, side: Int): Thumb? {

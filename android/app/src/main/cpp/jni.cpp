@@ -449,7 +449,8 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jc
 
 // A recording's first frame, small (its longer side at most `maxSide`), and what it is, for the
 // file browser: {width, height, frames, fps x 1000, sound, raw width, raw height, codec (0
-// uncompressed, 1 LJ92, 2 LJ92 lossy)} then width x height ARGB pixels; null: lastError(). Any
+// uncompressed, 1 LJ92, 2 LJ92 lossy), MLV version x 10 (MLVI's "v2.1": 21)} then width x height
+// ARGB pixels; null: lastError(). Any
 // thread; no player's state.
 JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_mlvThumb(JNIEnv* env, jclass, jstring path, jobject opener, jint maxSide) {
     mlvcam::Reader reader;
@@ -479,12 +480,16 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_mlvThumb(JNIEnv* env, jcl
     // (down to maxSide: each pixel the mean of its box)
     const int k = std::max(1, (std::max(pw, ph) + maxSide - 1) / std::max(1, int(maxSide)));
     const int tw = pw / k, th = ph / k;
-    const int head = 8;
+    const int head = 9;
+    // (MLVI's version, "vM.N": M * 10 + N; 0 unknown)
+    const char* vs = reinterpret_cast<const char*>(mlvi.versionString);
+    const int version = vs[0] == 'v' && vs[1] >= '0' && vs[1] <= '9' && vs[2] == '.' && vs[3] >= '0' && vs[3] <= '9'
+                            ? (vs[1] - '0') * 10 + (vs[3] - '0') : 0;
     std::vector<jint> out(size_t(head) + size_t(tw) * th);
     const double fps = mlvi.sourceFpsDenom ? double(mlvi.sourceFpsNom) / mlvi.sourceFpsDenom : 0;
     const int codec = (mlvi.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92) ? (reader.curve().empty() ? 1 : 2) : 0;
     const jint hv[head] = {tw, th, jint(reader.frames().size()), jint(fps * 1000 + 0.5),
-                           jint(reader.hasWavi() && !reader.audio().empty()), w, h, codec};
+                           jint(reader.hasWavi() && !reader.audio().empty()), w, h, codec, version};
     std::copy(hv, hv + head, out.begin());
     for (int y = 0; y < th; ++y)
         for (int x = 0; x < tw; ++x) {
