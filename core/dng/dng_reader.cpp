@@ -124,21 +124,13 @@ bool GainMaps(const uint8_t* p, size_t n, uint32_t cfa, PhoneFrame& f) {
     return true;
 }
 
-}  // namespace
-
-bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* error) {
-    auto fail = [&](const char* what) {
-        if (error) *error = what;
-        return false;
-    };
-    if (size < 8 || data[0] != 'I' || data[1] != 'I' || Le<uint16_t>(data + 2) != 42) return fail("not a little-endian TIFF");
-    const uint32_t ifd = Le<uint32_t>(data + 4);
-    if (ifd + 2 > size) return fail("no IFD0");
-    const uint16_t n = Le<uint16_t>(data + ifd);
-    if (ifd + 2 + size_t(n) * 12 > size) return fail("IFD0 cut short");
-    std::map<uint16_t, Entry> tags;
+// A directory's entries (little-endian), by tag; false if it runs past the end
+bool ReadIfd(const uint8_t* data, size_t size, uint32_t at, std::map<uint16_t, Entry>& tags) {
+    if (size_t(at) + 2 > size) return false;
+    const uint16_t n = Le<uint16_t>(data + at);
+    if (size_t(at) + 2 + size_t(n) * 12 > size) return false;
     for (uint16_t i = 0; i < n; ++i) {
-        const uint8_t* p = data + ifd + 2 + size_t(i) * 12;
+        const uint8_t* p = data + at + 2 + size_t(i) * 12;
         Entry e;
         e.type = Le<uint16_t>(p + 2);
         e.count = Le<uint32_t>(p + 4);
@@ -148,11 +140,30 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
             e.data = p + 8;
         } else {
             const uint32_t off = Le<uint32_t>(p + 8);
-            if (off > size || bytes > size - off) return fail("a tag past the end");
+            if (off > size || bytes > size - off) return false;
             e.data = data + off;
         }
         tags[Le<uint16_t>(p)] = e;
     }
+    return true;
+}
+
+std::string Text(const std::map<uint16_t, Entry>& tags, uint16_t tag) {
+    auto it = tags.find(tag);
+    if (it == tags.end() || it->second.type != kAscii) return {};
+    return std::string(reinterpret_cast<const char*>(it->second.data), strnlen(reinterpret_cast<const char*>(it->second.data), it->second.count));
+}
+
+}  // namespace
+
+bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* error, bool pixels) {
+    auto fail = [&](const char* what) {
+        if (error) *error = what;
+        return false;
+    };
+    if (size < 8 || data[0] != 'I' || data[1] != 'I' || Le<uint16_t>(data + 2) != 42) return fail("not a little-endian TIFF");
+    std::map<uint16_t, Entry> tags;
+    if (!ReadIfd(data, size, Le<uint32_t>(data + 4), tags)) return fail("IFD0 cut short");
     auto num = [&](uint16_t tag, double fallback = 0) {
         auto it = tags.find(tag);
         return it == tags.end() ? fallback : Value(it->second, 0);
@@ -179,8 +190,11 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
     out.width = w;
     out.height = h;
     out.bits = bits;
-    out.raw.assign(size_t(w) * h, 0);
-    if (compression == 7) {
+    out.compression = compression;
+    if (compression != 7 && compression != 1) return fail("a compression not read here");
+    if (!pixels) {
+        out.raw.clear();
+    } else if (out.raw.assign(size_t(w) * h, 0); compression == 7) {
         lj92::StreamInfo si;
         if (!lj92::streamInfo(image, length, &si) || size_t(si.width) * si.components != size_t(w) || si.height != h)
             return fail("a lossless JPEG not read here");
@@ -236,6 +250,20 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
         for (uint32_t i = 0; i < 3; ++i) f.asShotNeutral[i] = RationalAt(it->second, i);
     if (auto it = tags.find(51009); it != tags.end() && it->second.type == kUndefined)
         GainMaps(it->second.data, it->second.count, cfa, f);   // (a list not read: no shading, still shown)
+    out.make = Text(tags, 271);
+    out.model = Text(tags, 272);
+    out.software = Text(tags, 305);
+    out.dateTime = Text(tags, 306);
+    if (auto it = tags.find(34665); it != tags.end()) {
+        std::map<uint16_t, Entry> exif;
+        if (ReadIfd(data, size, uint32_t(Value(it->second, 0)), exif)) {
+            auto at = [&](uint16_t tag) { auto e = exif.find(tag); return e == exif.end() ? 0.0 : Value(e->second, 0); };
+            out.exposureTime = at(33434);
+            out.fNumber = at(33437);
+            out.iso = int(at(34855));
+            out.focalLength = at(37386);
+        }
+    }
     switch (int(num(274, 1))) {
         case 6: out.rotation = 90; break;
         case 3: out.rotation = 180; break;

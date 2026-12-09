@@ -216,6 +216,16 @@ void Check(const std::string& dir, int bits, uint32_t cfa, bool lossless, size_t
     CHECK(r.camera.flags == cam.flags && r.camera.illuminant1 == cam.illuminant1 && r.camera.illuminant2 == cam.illuminant2);
     CHECK((r.frame.flags & PhoneFrame::kShading) == (fr.flags & PhoneFrame::kShading));
     CHECK(r.frame.mapWidth == fr.mapWidth && r.frame.mapHeight == fr.mapHeight && r.frame.shading == fr.shading);
+    // the file's information: names, compression, EXIF's exposure
+    CHECK(r.compression == (lossless ? 7 : 1));
+    CHECK(r.make == (cam.manufacturer.empty() ? "Android" : cam.manufacturer) && r.software == cam.software);
+    CHECK(r.dateTime.size() == 19);
+    CHECK(fr.iso <= 0 || r.iso == fr.iso);
+    CHECK(fr.exposureTime <= 0 || std::fabs(r.exposureTime - fr.exposureTime / 1e9) < fr.exposureTime / 1e9 * 0.02);
+    // the tags only: the same, no pixels
+    dng::RawStill t;
+    CHECK(dng::readStill(f.data(), f.size(), t, &error, false));
+    CHECK(t.raw.empty() && t.width == w && t.iso == r.iso && t.frame.white == r.frame.white);
 }
 
 }  // namespace

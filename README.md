@@ -361,12 +361,15 @@ pixels, a tap shows or hides the controls (playing, they fade after 3 s untouche
 
 The player has the recorder's look, the whole screen, turning with the phone. Along the top the
 file's balloons: its name, MLV version, size, rate, codec, sound, and last its state ("playing 24.0
-fps", "paused · full size", with the zoom when zoomed: "· 1:1", "· 2.5×"). Along the bottom, over a shade rising from the edge: the
+fps", "paused · full size", with the zoom when zoomed: "· 1:1", "· 2.5×"), then ✕ to close. Along the bottom, over a shade rising from the edge: the
 timecode (HH:MM:SS:FF), the frame of how many, the length; the timeline (ticks each second, or 5,
 10... when they crowd; dragged anywhere along it, it scrubs, a bubble with the timecode over the
 handle, and playing goes on from where it let go); the transport: loop, the clip before, to the
 start, a frame back, play / pause (a white disc in a ring; at the end, it plays from the start), a
-frame on, to the end, the clip after (the browser's order), ✕. Fitted (not zoomed), a swipe left
+frame on, to the end, the clip after (the browser's order), ⓘ: the file's information as a modal
+(a recording's: files, format, size, bits, codec, frames, rate, length, sound, the phone's camera
+record, colour, the first frame's exposure and focus, the blocks; a still's: size, bits,
+compression, camera, EXIF's exposure, colour; for both its size, date and place). Fitted (not zoomed), a swipe left
 or right goes to the clip after or before, stills too: the picture follows the finger, and let go
 past a quarter of the screen, or flung, it goes; else it springs back (held back where there's
 none that way). Small and centred (no wider than 560

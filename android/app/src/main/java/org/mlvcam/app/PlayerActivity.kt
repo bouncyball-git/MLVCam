@@ -1,12 +1,12 @@
 // Plays a recording (half size, its frames' own white balance and lens shading, upright: native
 // Player; with its sound, in sync; paused, the frame at full size) or shows a still (MLVCam's own
 // developed as a paused frame; any other by Android's DNG decoder), in the recorder's look: the
-// file's balloons along the top (name, MLV version, frame, rate, codec, sound; last the state:
-// playing or paused, the zoom), the timeline, timecode and transport along the bottom (loop; the
+// file's balloons along the top (name, MLV version, frame, rate, codec, sound; the state: playing
+// or paused, the zoom; last ✕), the timeline, timecode and transport along the bottom (loop; the
 // clip before, to the start, a frame back, play / pause, a frame on, to the end, the clip after,
-// the browser's order; ✕). Fitted, a swipe left or right goes to the clip after or before. Pinch
-// to zoom, drag to look around, a double tap for fit or 1:1 (full-size pixels), a tap shows or
-// hides the controls; playing, they fade after a while.
+// the browser's order; ⓘ: the file's information as a modal). Fitted, a swipe left or right goes
+// to the clip after or before. Pinch to zoom, drag to look around, a double tap for fit or 1:1
+// (full-size pixels), a tap shows or hides the controls; playing, they fade after a while.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
@@ -48,7 +48,10 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private lateinit var bottom: LinearLayout
     private lateinit var stateBalloon: TextView   // (the last of the top's: playing or paused, the zoom)
     private val loop by lazy { IconButton(this, Glyph.LOOP, 30f).apply { isToggle = true } }
-    private val close by lazy { IconButton(this, Glyph.CLOSE, 30f).apply { setOnClickListener { finish() } } }
+    private val info by lazy { IconButton(this, Glyph.INFO, 30f).apply { setOnClickListener { openInfo() } } }
+    // (✕: the last of the top's balloons)
+    private val closeBalloon by lazy { balloon("✕").apply { setOnClickListener { finish() }; contentDescription = "close" } }
+    private var self: Library.Item? = null   // (this file as the browser lists it: its size, date, place)
     private val prev by lazy { IconButton(this, Glyph.PREV, 30f) }
     private val next by lazy { IconButton(this, Glyph.NEXT, 30f) }
     private lateinit var timeline: TimelineBar
@@ -209,6 +212,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         balloons.removeAllViews()
         for ((t, color) in items) balloons.addView(balloon(t, color))
         if (!isStill && opened) balloons.addView(stateBalloon)
+        (closeBalloon.parent as? ViewGroup)?.removeView(closeBalloon)
+        balloons.addView(closeBalloon)
     }
 
     private fun buildBottom() {
@@ -262,9 +267,9 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             bottom.addView(times)
             bottom.addView(timeline)
             row.addView(loop); gap(12f); row.addView(prev); gap(6f); row.addView(start); gap(4f); row.addView(back); gap(8f)
-            row.addView(playButton); gap(8f); row.addView(fwd); gap(4f); row.addView(end); gap(6f); row.addView(next); gap(12f); row.addView(close)
+            row.addView(playButton); gap(8f); row.addView(fwd); gap(4f); row.addView(end); gap(6f); row.addView(next); gap(12f); row.addView(info)
         } else {
-            row.addView(prev); gap(24f); row.addView(next); gap(24f); row.addView(close)
+            row.addView(prev); gap(24f); row.addView(next); gap(24f); row.addView(info)
         }
         bottom.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
@@ -295,6 +300,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             ui.post {
                 if (k < 0) return@post
                 neighboursKnown = true
+                self = all[k]
                 before = all.getOrNull(k - 1)   // (newer)
                 after = all.getOrNull(k + 1)    // (older)
                 prev.isEnabled = before != null
@@ -371,6 +377,56 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             if (way != 0 && target == null) " (none that way${if (!neighboursKnown) ": not known yet" else ""})" else "")
         if (target != null) frame.animate().translationX(way * root.width.toFloat()).setDuration(140).withEndAction { go(target) }.start()
         else frame.animate().translationX(0f).setDuration(180).start()
+    }
+
+    // --- the file's information, as a modal (ⓘ): the file's place, size and date, then what its
+    // headers and metadata say (Native.fileInfo) ---
+
+    private var infoPanel: InfoPanel? = null
+    private var infoBack: Any? = null   // (the OnBackInvokedCallback while it's open, API 33+)
+
+    private fun openInfo() {
+        if (infoPanel != null) return
+        val name = intent.getStringExtra("path")?.let { File(it).name } ?: intent.getStringExtra("name") ?: return
+        val panel = InfoPanel(this).apply { setTitle(name); setText("#File\nReading\t…"); onClose = { closeInfo() } }
+        infoPanel = panel
+        root.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        panel.alpha = 0f
+        panel.animate().alpha(1f).setDuration(150).start()
+        if (Build.VERSION.SDK_INT >= 33) {
+            val cb = android.window.OnBackInvokedCallback { closeInfo() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+            infoBack = cb
+        }
+        val path = intent.getStringExtra("path")
+        val tree = intent.getStringExtra("tree")?.let { Uri.parse(it) }
+        val item = self
+        Thread {
+            val native = Native.fileInfo(path ?: name, if (path == null && tree != null) Drive(contentResolver, tree).reader() else null)
+            val file = StringBuilder("#File\n")
+            file.append("Name\t$name\n")
+            if (item != null) {
+                val parts = if (item.files.size > 1) " in ${item.files.size} files" else ""
+                file.append(String.format(Locale.US, "Size\t%.1f MB%s\n", item.bytes / 1e6, parts))
+                file.append("Modified\t" + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date(item.modified)) + "\n")
+                file.append("Where\t${item.where}\n")
+            }
+            if (path != null) file.append("Folder\t${File(path).parent}\n")
+            ui.post { if (infoPanel === panel) panel.setText(file.toString() + native) }
+        }.start()
+    }
+
+    private fun closeInfo() {
+        val panel = infoPanel ?: return
+        infoPanel = null
+        if (Build.VERSION.SDK_INT >= 33) (infoBack as? android.window.OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        infoBack = null
+        panel.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(panel) }.start()
+    }
+
+    @Deprecated("Back: the info first")
+    override fun onBackPressed() {
+        if (infoPanel != null) closeInfo() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     // --- showing and hiding the controls (playing: they fade after 3 s untouched) ---

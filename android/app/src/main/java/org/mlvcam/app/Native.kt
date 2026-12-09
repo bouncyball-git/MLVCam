@@ -63,6 +63,8 @@ object Native {
     // bitmap of that size (ARGB_8888). `opener`: a drive's.
     @JvmStatic external fun stillOpen(path: String, opener: FileOpener?): IntArray?
     @JvmStatic external fun stillRender(bitmap: android.graphics.Bitmap): Boolean
+    // A recording's or a still's information: lines "#Section" and "label\tvalue"
+    @JvmStatic external fun fileInfo(path: String, opener: FileOpener?): String
     @JvmStatic external fun playerText(): String   // codec, camera and MLVI's version ("v2.0"), a line each
     @JvmStatic external fun playerSurface(surface: Surface?)
     @JvmStatic external fun playerPlay(on: Boolean)

@@ -19,6 +19,9 @@
 #include <vector>
 #include <mutex>
 #include <thread>
+#include <cctype>
+#include <cstdarg>
+#include <cstdio>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -526,9 +529,11 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_mlvThumb(JNIEnv* env, jcl
 // MLVCam's own still (a DNG it wrote), read for the player's renderer: {width, height} of its
 // picture at full size, upright (null: not one of ours, or unreadable: Android's decoder then).
 // Kept for stillRender. `opener`: a drive's (the file by its name in the folder).
+namespace {
 std::mutex gStillMutex;
 std::unique_ptr<mlvcam::dng::RawStill> gStill;
 mlvcam::play::Look gStillLook;
+}  // namespace
 
 JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillOpen(JNIEnv* env, jclass, jstring path, jobject opener) {
     const std::string p = Str(env, path);
@@ -600,6 +605,180 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, j
     for (auto& t : parts) t.join();
     AndroidBitmap_unlockPixels(env, bitmap);
     return JNI_TRUE;
+}
+
+// --- a file's information, for the player's info panel: lines "#Section" and "label\tvalue" ---
+
+namespace {
+
+
+std::string Fmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
+std::string Fmt(const char* f, ...) {
+    char b[256];
+    va_list a;
+    va_start(a, f);
+    std::vsnprintf(b, sizeof b, f, a);
+    va_end(a);
+    return b;
+}
+
+std::string Exposure(double seconds) {
+    if (seconds <= 0) return "";
+    if (seconds < 1) return Fmt("1/%.0f s (%.2f ms)", 1 / seconds, seconds * 1000);
+    return Fmt("%.1f s", seconds);
+}
+
+std::string Focus(float diopters) { return diopters > 0 ? Fmt("%.2f m (%.2f dpt)", 1 / diopters, diopters) : "infinity"; }
+
+// the camera's record and a frame's (MLVCam's PCAM / PFRM, or a still's tags)
+void PhoneLines(std::string& o, const mlvcam::PhoneCamera& c, const mlvcam::PhoneFrame* f, bool clip) {
+    auto line = [&](const std::string& k, const std::string& v) { if (!v.empty()) o += k + "\t" + v + "\n"; };
+    if (clip) {
+        o += "#Camera\n";
+        line("Phone", (c.manufacturer + " " + c.model));
+        line("Camera", c.cameraId);
+        line("Facing", c.lensFacing == 0 ? "back" : c.lensFacing == 1 ? "front" : "external");   // (PCAM's: 0 back, 1 front)
+        line("Lens", (c.focalLength > 0 ? Fmt("%.2f mm", c.focalLength) : "") + (c.aperture > 0 ? Fmt(" f/%.2f", c.aperture) : ""));
+        if (c.sensorSize[0] > 0) line("Sensor", Fmt("%.2f × %.2f mm", c.sensorSize[0], c.sensorSize[1]));
+        line("Active array", Fmt("%d × %d", c.activeArray[2] - c.activeArray[0], c.activeArray[3] - c.activeArray[1]));
+        line("Recorded area", Fmt("%d, %d to %d, %d", c.recordedArea[0], c.recordedArea[1], c.recordedArea[2], c.recordedArea[3]));
+        if (c.binX > 1 || c.binY > 1) line("Binning", Fmt("%d × %d", c.binX, c.binY));
+        line("Sensor turned", Fmt("%d°", c.sensorOrientation));
+        line("Software", c.software);
+    }
+    o += "#Colour\n";
+    line("Illuminants", Fmt("%d", c.illuminant1) + ((c.flags & mlvcam::PhoneCamera::kIlluminant2) ? Fmt(", %d", c.illuminant2) : ""));
+    line("Matrices", std::string("colour") + ((c.flags & mlvcam::PhoneCamera::kForward) ? ", forward" : "") +
+                         ((c.flags & mlvcam::PhoneCamera::kCalibration) ? ", calibration" : ""));
+    if (!f) return;
+    const double n[3] = {f->asShotNeutral[0].value(), f->asShotNeutral[1].value(), f->asShotNeutral[2].value()};
+    line("As-shot neutral", Fmt("%.3f  %.3f  %.3f", n[0], n[1], n[2]));
+    if (n[0] > 0 && n[2] > 0) line("White balance", Fmt("≈ %.0f K", mlvcam::color::kelvinOf(c, n)));
+    line("Black", Fmt("%.1f  %.1f  %.1f  %.1f", f->black[0], f->black[1], f->black[2], f->black[3]));
+    line("White", Fmt("%.0f", f->white));
+    line("Shading map", (f->flags & mlvcam::PhoneFrame::kShading) ? Fmt("%d × %d", f->mapWidth, f->mapHeight) : "none");
+    if (f->flags & mlvcam::PhoneFrame::kNoise) line("Noise profile", "yes");
+    if (clip) {
+        o += "#First frame\n";
+        if (f->iso > 0) line("ISO", Fmt("%d", f->iso));
+        line("Shutter", Exposure(f->exposureTime / 1e9));
+        if (f->frameDuration > 0) line("Frame time", Fmt("%.2f ms", f->frameDuration / 1e6));
+        line("Focus", Focus(f->focusDistance));
+        if (f->focalLength > 0) line("Focal length", Fmt("%.2f mm", f->focalLength));
+        line("Held", Fmt("%d°", f->orientation));
+    }
+}
+
+}  // namespace
+
+JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_fileInfo(JNIEnv* env, jclass, jstring path, jobject opener) {
+    const std::string p = Str(env, path);
+    std::string err, o;
+    auto line = [&](const std::string& k, const std::string& v) { if (!v.empty()) o += k + "\t" + v + "\n"; };
+    std::string upper = p;
+    for (auto& ch : upper) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    const bool dng = upper.size() > 4 && upper.compare(upper.size() - 4, 4, ".DNG") == 0;
+    if (!dng) {
+        mlvcam::Reader r;
+        bool ok;
+        if (opener) {
+            mlvcam::app::FileOpener op = Opener(env, opener);
+            ok = r.open(p, [op](const std::string& name) {
+                const size_t slash = name.find_last_of('/');
+                return op(slash == std::string::npos ? name : name.substr(slash + 1), nullptr);
+            }, &err, false);
+        } else {
+            ok = r.open(p, &err, false);
+        }
+        if (!ok) return env->NewStringUTF(("#Error\nCan't read\t" + err + "\n").c_str());
+        const auto& m = r.mlvi();
+        const auto& ri = r.rawi();
+        const double fps = m.sourceFpsDenom ? double(m.sourceFpsNom) / m.sourceFpsDenom : 0;
+        const size_t frames = r.frames().size();
+        o += "#Recording\n";
+        line("Format", "MLV " + std::string(reinterpret_cast<const char*>(m.versionString), strnlen(reinterpret_cast<const char*>(m.versionString), 8)));
+        line("Files", Fmt("%zu", r.fileCount()) + (r.fileCount() > 1 ? Fmt(" (.MLV, .M00 to .M%02zu)", r.fileCount() - 2) : " (.MLV)"));
+        line("Written by", r.vers());
+        std::string flags;
+        if (m.fileFlags & MLV_FILE_FLAG_DROPPED_FRAMES) flags += "frames dropped; ";
+        if (m.fileFlags & MLV_FILE_FLAG_STOPPED_BY_ERROR) flags += "stopped by an error; ";
+        if (m.fileFlags & MLV_FILE_FLAG_OUT_OF_ORDER) flags += "out of order; ";
+        line("Flags", flags.empty() ? "none" : flags.substr(0, flags.size() - 2));
+        o += "#Video\n";
+        line("Size", Fmt("%d × %d", ri.xRes, ri.yRes));
+        // (the values' precision: the white level's; RAWI's for LJ92 is the container's, 14 or 16)
+        int valueBits = 0;
+        while (valueBits < 16 && (1 << valueBits) <= ri.raw_info.white_level) ++valueBits;
+        line("Bits", valueBits && valueBits != ri.raw_info.bits_per_pixel
+                         ? Fmt("%d (RAWI: %d, as MLV-App's LJ92 takes)", valueBits, ri.raw_info.bits_per_pixel)
+                         : Fmt("%d", ri.raw_info.bits_per_pixel));
+        line("Codec", (m.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92) ? (r.curve().empty() ? "LJ92 lossless" : "LJ92 lossy (CURV)") : "uncompressed");
+        line("Frames", Fmt("%zu", frames));
+        line("Rate", Fmt("%.3f fps (%u/%u)", fps, m.sourceFpsNom, m.sourceFpsDenom));
+        if (fps > 0) line("Length", Fmt("%.2f s", frames / fps));
+        line("Black, white", Fmt("%d, %d", ri.raw_info.black_level, ri.raw_info.white_level));
+        size_t without = 0;
+        for (const auto& fr : r.frames()) without += r.frameMeta(fr.number) == nullptr;
+        if (r.hasCamera()) line("Frames' metadata", without ? Fmt("%zu of %zu without", without, frames) : "every frame");
+        if (r.hasCamera())
+            line("Metadata blocks", Fmt("%d", r.metaDebgBlocks() + r.metaNativeBlocks()) +
+                                         (r.metaNativeBlocks() ? " native (PCAM, PFRM)" : " in DEBG"));
+        o += "#Sound\n";
+        if (r.hasWavi() && !r.audio().empty()) {
+            const auto& w = r.wavi();
+            line("Format", Fmt("%u Hz, %d bits, %s", w.samplingRate, w.bitsPerSample, w.channels == 1 ? "mono" : w.channels == 2 ? "stereo" : "channels"));
+            uint64_t bytes = 0;
+            for (const auto& a : r.audio()) bytes += a.size;
+            line("Blocks", Fmt("%zu", r.audio().size()));
+            if (w.bytesPerSecond) line("Length", Fmt("≈ %.2f s", double(bytes) / w.bytesPerSecond));
+        } else {
+            line("Sound", "none");
+        }
+        if (r.hasCamera()) PhoneLines(o, r.camera(), r.frameMetaNearest(r.frames().empty() ? 0 : r.frames()[0].number), true);
+        o += "#Blocks\n";
+        for (const auto& b : r.blockCounts()) line(b.type, Fmt("%u", b.count));
+    } else {
+        int fd;
+        if (opener) {
+            const size_t slash = p.find_last_of('/');
+            fd = Opener(env, opener)(slash == std::string::npos ? p : p.substr(slash + 1), &err);
+        } else {
+            fd = ::open(p.c_str(), O_RDONLY | O_CLOEXEC);
+        }
+        std::vector<uint8_t> file;
+        struct stat st{};
+        if (fd >= 0 && ::fstat(fd, &st) == 0 && st.st_size > 0 && st.st_size < (int64_t(1) << 31)) {
+            file.resize(size_t(st.st_size));
+            size_t done = 0;
+            while (done < file.size()) {
+                const ssize_t n = ::pread(fd, file.data() + done, file.size() - done, off_t(done));
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;
+                done += size_t(n);
+            }
+            file.resize(done);
+        }
+        if (fd >= 0) ::close(fd);
+        mlvcam::dng::RawStill s;
+        if (!mlvcam::dng::readStill(file.data(), file.size(), s, &err, false))
+            return env->NewStringUTF(("#Still\nRead by\tAndroid's decoder (" + err + ")\n").c_str());
+        o += "#Still\n";
+        line("Format", "DNG");
+        line("Size", Fmt("%d × %d", s.width, s.height));
+        line("Bits", Fmt("%d", s.bits));
+        line("Compression", s.compression == 7 ? "lossless JPEG (LJ92)" : "none");
+        line("Turned", Fmt("%d°", s.rotation));
+        line("Taken", s.dateTime);
+        line("Camera", s.make + " " + s.model);
+        line("Software", s.software);
+        o += "#Exposure\n";
+        if (s.iso > 0) line("ISO", Fmt("%d", s.iso));
+        line("Shutter", Exposure(s.exposureTime));
+        if (s.fNumber > 0) line("Aperture", Fmt("f/%.2f", s.fNumber));
+        if (s.focalLength > 0) line("Focal length", Fmt("%.2f mm", s.focalLength));
+        PhoneLines(o, s.camera, &s.frame, false);
+    }
+    return env->NewStringUTF(o.c_str());
 }
 
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerClose(JNIEnv*, jclass) {

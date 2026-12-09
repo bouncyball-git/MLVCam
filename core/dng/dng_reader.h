@@ -24,9 +24,14 @@ struct RawStill {
     PhoneCamera camera;
     PhoneFrame frame;
     int rotation = 0;            // degrees clockwise to be upright (TIFF Orientation)
+    // for the file's information
+    int compression = 0;         // TIFF's: 7 lossless JPEG, 1 none
+    std::string make, model, software, dateTime;
+    double exposureTime = 0, fNumber = 0, focalLength = 0;   // EXIF's (s, f/, mm; 0 none)
+    int iso = 0;
 };
 
-// False (and `error`) if it isn't a still read here
-bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* error);
+// False (and `error`) if it isn't a still read here. `pixels` false: the tags only (raw empty).
+bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* error, bool pixels = true);
 
 }  // namespace mlvcam::dng
