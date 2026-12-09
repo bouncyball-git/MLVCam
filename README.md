@@ -224,7 +224,7 @@ and B/G), either pair setting the other, applied as they move. A tap on the pict
 there and measures it, a pinch sizes it (3% to 60% of the frame's height; measured after): the raw frame's R, G and B in it (over black;
 cells near white left out; the lens's colour shading there undone by its map) set all four
 ("measured: R/G 0.439 · B/G 0.706 · ≈6835 K, tint -20"). Tap focus is off and its box hidden
-meanwhile. Until a white is set, auto ("Manual?").
+meanwhile. The balloon: "MWB 7540K"; until a white is set, auto ("MWB?").
 Temperature and tint come from the lens's own calibration (`core/color/white_balance.h`: its
 XYZ -> camera matrices weighted by 1/CCT between their illuminants, DNG's rule; the white on the
 Planckian locus, off it by the tint as Adobe's: 1 = 1/3000 across it in CIE 1960 uv; a white's

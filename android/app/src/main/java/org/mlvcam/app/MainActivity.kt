@@ -991,6 +991,9 @@ class MainActivity : Activity() {
         }
     }
 
+    // Manual's white's temperature, for its balloon (by the open lens's calibration; 0: none yet)
+    private fun manualKelvin() = Native.wbTemperature(wbR, wbB).getOrElse(0) { 0f }.roundToInt()
+
     // Manual's white (R/G, B/G), kept and set
     private fun setManualWhite(r: Float, b: Float) {
         wbR = r
@@ -1425,7 +1428,7 @@ class MainActivity : Activity() {
             // Manual's, not measured yet: auto's meanwhile)
             val k = (s.wbKelvin + 50) / 100 * 100
             line.add(Seg(when {
-                wbIndex == WB_MANUAL -> if (wbR > 0) "Manual" else "Manual?"
+                wbIndex == WB_MANUAL -> if (wbR > 0 && wbB > 0) manualKelvin().let { if (it > 0) "MWB ${it}K" else "MWB" } else "MWB?"
                 WBS[wbIndex].awbMode == 1 -> if (k > 0) "AWB ${k}K" else "AWB"
                 else -> WBS[wbIndex].label
             }, "wb", samples = listOf("AWB 88800K", "Fluorescent")))
