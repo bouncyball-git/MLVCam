@@ -366,7 +366,10 @@ timecode (HH:MM:SS:FF), the frame of how many, the length; the timeline (ticks e
 10... when they crowd; dragged anywhere along it, it scrubs, a bubble with the timecode over the
 handle, and playing goes on from where it let go); the transport: loop, the clip before, to the
 start, a frame back, play / pause (a white disc in a ring; at the end, it plays from the start), a
-frame on, to the end, the clip after (the browser's order), ✕. Small and centred (no wider than 560
+frame on, to the end, the clip after (the browser's order), ✕. Fitted (not zoomed), a swipe left
+or right goes to the clip after or before, stills too: the picture follows the finger, and let go
+past a quarter of the screen, or flung, it goes; else it springs back (held back where there's
+none that way). Small and centred (no wider than 560
 dp), as low as the screen allows.
 
 On the Pixel a 4080 x 3070 LJ92 recording plays at its 30 fps, ~80 ms a frame a decoder (reading,

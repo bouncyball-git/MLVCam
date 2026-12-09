@@ -1,10 +1,12 @@
 // Plays a recording (half size, its frames' own white balance and lens shading, upright: native
-// Player; with its sound, in sync; paused, the frame at full size) or shows a still (Android's DNG
-// decoder), in the recorder's look: the file's balloons along the top (name, MLV version, frame,
-// rate, codec, sound; last the state: playing or paused, the zoom), the timeline, timecode and
-// transport along the bottom (loop; the clip before, to the start, a frame back, play / pause, a
-// frame on, to the end, the clip after, the browser's order; ✕). Pinch to zoom, drag to look around, a double tap for fit or 1:1 (full-size
-// pixels), a tap shows or hides the controls; playing, they fade after a while.
+// Player; with its sound, in sync; paused, the frame at full size) or shows a still (MLVCam's own
+// developed as a paused frame; any other by Android's DNG decoder), in the recorder's look: the
+// file's balloons along the top (name, MLV version, frame, rate, codec, sound; last the state:
+// playing or paused, the zoom), the timeline, timecode and transport along the bottom (loop; the
+// clip before, to the start, a frame back, play / pause, a frame on, to the end, the clip after,
+// the browser's order; ✕). Fitted, a swipe left or right goes to the clip after or before. Pinch
+// to zoom, drag to look around, a double tap for fit or 1:1 (full-size pixels), a tap shows or
+// hides the controls; playing, they fade after a while.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
@@ -69,6 +71,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private var ty = 0f
     // the clips before and after this one (the browser's order: newest first)
     private var before: Library.Item? = null
+    private var neighboursKnown = false
     private var after: Library.Item? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,10 +126,17 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                 return true
             }
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+                if (swipeScroll(e1, e2)) return true   // (fitted: to the clip before or after)
                 tx -= dx; ty -= dy; applyZoom(); return true
             }
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float) = swipeFling(vx, vy)
         })
-        view.setOnTouchListener { _, e -> scaler.onTouchEvent(e); if (!scaler.isInProgress) gestures.onTouchEvent(e); true }
+        view.setOnTouchListener { _, e ->
+            scaler.onTouchEvent(e)
+            if (!scaler.isInProgress) gestures.onTouchEvent(e)
+            swipeTouch(e)
+            true
+        }
 
         Thread {
             val ok = if (path != null) Native.playerOpen(path, null) else Native.playerOpen(name, Drive(contentResolver, tree!!).reader())
@@ -284,6 +294,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             val k = all.indexOfFirst { it.name == name && (path == null || it.files.any { f -> f.absolutePath == path }) }
             ui.post {
                 if (k < 0) return@post
+                neighboursKnown = true
                 before = all.getOrNull(k - 1)   // (newer)
                 after = all.getOrNull(k + 1)    // (older)
                 prev.isEnabled = before != null
@@ -304,6 +315,62 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         startActivity(Library.playIntent(this, item))
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+
+    // --- a swipe to the clip before or after (fitted, not zoomed): the picture follows the finger
+    // (held back where there's none that way); let go past a quarter of the screen, or flung, it
+    // goes on out and the clip that way opens; else it springs back. Left: the next (older), as ›. ---
+
+    private var swiping = false
+    private var flung = 0   // (-1 to the left, 1 to the right)
+    private var downX = 0f
+    private var downY = 0f
+
+    // (after the detectors: where it went down; at the end, the decision from where it let go, not
+    // from the drags the detector reported: a quick swipe may bring few)
+    private fun swipeTouch(e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; flung = 0 }
+            MotionEvent.ACTION_UP -> endSwipe(e.rawX - downX, e.rawY - downY)
+            MotionEvent.ACTION_CANCEL -> endSwipe(0f, 0f)
+        }
+    }
+
+    private fun swipeScroll(e1: MotionEvent?, e2: MotionEvent): Boolean {
+        if (e1 == null || scale > 1.02f || e2.pointerCount > 1) return false
+        val dx = e2.rawX - e1.rawX   // (raw: the view moves with it)
+        val dy = e2.rawY - e1.rawY
+        if (!swiping && kotlin.math.abs(dx) > dpi(12f) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f) swiping = true
+        if (swiping) frame.translationX = dx * (if ((if (dx < 0) after else before) == null) 0.25f else 1f)
+        return swiping
+    }
+
+    private fun swipeFling(vx: Float, vy: Float): Boolean {
+        if (scale > 1.02f || kotlin.math.abs(vx) < dpi(500f) || kotlin.math.abs(vx) < kotlin.math.abs(vy)) return false
+        flung = if (vx < 0) -1 else 1
+        return true
+    }
+
+    private fun endSwipe(totalX: Float, totalY: Float) {
+        // (a fling counts only the way the finger went: a quick touch's speed can come out the other way)
+        val f = if (flung != 0 && (flung < 0) == (totalX < 0)) flung else 0
+        flung = 0
+        // (a quick one: flung, far enough and sideways, though no drag was reported)
+        val quick = f != 0 && scale <= 1.02f && kotlin.math.abs(totalX) > dpi(48f) && kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.5f
+        if (!swiping && !quick) return
+        swiping = false
+        val dx = if (frame.translationX != 0f) frame.translationX else totalX
+        val way = if (f != 0) f else if (kotlin.math.abs(dx) > root.width * 0.25f) (if (dx < 0) -1 else 1) else 0
+        val target = when {
+            way < 0 && dx <= 0 -> after
+            way > 0 && dx >= 0 -> before
+            else -> null
+        }
+        frame.animate().cancel()
+        android.util.Log.i("MLVCam", "swipe: ${totalX.toInt()} px, flung $f, way $way: ${target?.name ?: "back"}" +
+            if (way != 0 && target == null) " (none that way${if (!neighboursKnown) ": not known yet" else ""})" else "")
+        if (target != null) frame.animate().translationX(way * root.width.toFloat()).setDuration(140).withEndAction { go(target) }.start()
+        else frame.animate().translationX(0f).setDuration(180).start()
     }
 
     // --- showing and hiding the controls (playing: they fade after 3 s untouched) ---
@@ -354,7 +421,17 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun showStill(name: String, path: String?, doc: Uri?) {
         val image = ImageView(this)
         frame.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        image.setOnClickListener { toggleControls() }
+        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean { toggleControls(); return true }
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float) = swipeScroll(e1, e2)
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float) = swipeFling(vx, vy)
+        })
+        image.setOnTouchListener { _, e ->
+            gestures.onTouchEvent(e)
+            swipeTouch(e)
+            true
+        }
         val tree = intent.getStringExtra("tree")?.let { Uri.parse(it) }
         Thread {
             val t0 = System.nanoTime()
