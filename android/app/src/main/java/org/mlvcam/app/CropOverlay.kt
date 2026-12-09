@@ -101,7 +101,7 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
     override fun onDraw(canvas: Canvas) {
         if (pic.isEmpty) return
         if (focusX >= 0 && focusY >= 0) {
-            val half = minOf(pic.width(), pic.height()) / 12f   // (the camera's region: a sixth of the short side)
+            val half = minOf(pic.width(), pic.height()) / 24f   // (the camera's region: a twelfth of the short side)
             val cx = pic.left + focusX * pic.width()
             val cy = pic.top + focusY * pic.height()
             corners(canvas, cx - half, cy - half, cx + half, cy + half, half * 0.45f, focusBox)

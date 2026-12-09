@@ -72,7 +72,7 @@ data class Format(val raw: RawSize, val cropWidth: Int, val cropHeight: Int, val
 // A camera's RAW16 outputs (largest first) with their fastest frame rate, its fixed AE frame
 // rates, ISO range; `formats`: what can be recorded from them
 class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorOrientation: Int, val front: Boolean,
-                  val manual: Boolean, val isoMin: Int, val isoMax: Int, private val activeWidth: Int) {
+                  val manual: Boolean, val isoMin: Int, val isoMax: Int, private val activeWidth: Int, val ois: Boolean = false) {
 
     // Each output whole, at 16:9 and 2.39:1, and (not binned by the sensor) centred windows of
     // the usual sizes, pixel for pixel: the same frame twice (the same size, shape and field of
@@ -125,7 +125,9 @@ class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorO
             return CameraModes(sizes, fixed, get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90,
                 get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_FRONT,
                 caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR),
-                isoRange?.lower ?: 100, isoRange?.upper ?: 100, active)
+                isoRange?.lower ?: 100, isoRange?.upper ?: 100, active,
+                (get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION) ?: intArrayOf())
+                    .contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON))
         }
     }
 }

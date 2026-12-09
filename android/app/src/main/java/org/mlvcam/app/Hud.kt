@@ -759,6 +759,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val shutter = Pill(context, "SHUTTER")
     val iso = Pill(context, "ISO")
     val lock = Toggle(context, "AE·WB LOCK")
+    val ois = Toggle(context, "OIS")
     val codec = Pill(context, "CODEC")
     val sound = Toggle(context, "SOUND")
     val focusModes = Pill(context, "FOCUS")
@@ -770,7 +771,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     private val pills = mapOf("lens" to lenses, "format" to format, "fps" to fps, "shutter" to shutter, "iso" to iso,
         "codec" to codec, "focus" to focusModes)
     // (off and on, said as their drop-downs say them)
-    private val toggles = mapOf("lock" to Triple(lock, "AE·WB auto", "AE·WB locked"))
+    private val toggles = mapOf("lock" to Triple(lock, "AE·WB auto", "AE·WB locked"), "ois" to Triple(ois, "OIS off", "OIS on"))
 
     private val scrim = View(context).apply { visibility = GONE; setOnClickListener { closePicker() } }
     private val picker = Wheel(context).apply { visibility = GONE; done = { closePicker() } }

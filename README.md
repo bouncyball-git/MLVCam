@@ -221,11 +221,16 @@ at 60 fps).
 
 ### Focus
 
+**OIS**: the lens's optical stabilization on (the default) or off, where the lens has it (the
+Pixel's three back lenses); the camera's own result confirms it (the log: "OIS: asked ..., the
+result says ..."). Electronic stabilization stays off: it would crop and warp the picture, not the
+RAW frame.
+
 Apart from exposure, kept across lens switches: **AF-C** (continuous), **AF-S** (focuses once, then
 holds) or **MF** (the bar: the closest focus on the left, infinity on the right; it starts where
 AF had the lens). The distance beside it is the lens's, from the camera (green: in focus, red:
 not found). A tap on the picture focuses there (AF-C keeps to it, AF-S focuses on it once), shown
-by a box a sixth of the frame's short side, the region the camera measures; a double tap: AF-C on
+by a box a twelfth of the frame's short side, the region the camera measures; a double tap: AF-C on
 the whole frame. A long press magnifies the preview 4x about that point at the sensor's
 resolution (the camera's crop region, which RAW outputs don't take: a DNG taken magnified is the
 whole frame), holding auto exposure and white balance meanwhile (they'd measure the part shown

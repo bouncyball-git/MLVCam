@@ -23,6 +23,7 @@ std::string gError, gCameraError, gLastStill;
 std::atomic<int> gRotation{0};
 mlvcam::app::Exposure gExposure;   // (under gMutex)
 mlvcam::app::Focus gFocus;         // (under gMutex)
+bool gOis = true;                   // (under gMutex)
 bool gSound = false;                // (under gMutex)
 
 JavaVM* gVm = nullptr;
@@ -98,6 +99,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
     cam->setDeviceRotation(gRotation);
     cam->setExposure(gExposure, nullptr);   // (kept: applied as the preview starts)
+    cam->setStabilization(gOis, nullptr);
     gFocus.x = gFocus.y = -1;               // (a point of the last camera's: none)
     cam->setFocus(gFocus, false, nullptr);
     if (!cam->startPreview(window, &err)) return Fail(err);
@@ -109,6 +111,15 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_close(JNIEnv*, jclass) {
     std::lock_guard<std::mutex> lk(gMutex);
     gCamera.reset();
+}
+
+// The lens's optical stabilization on or off (kept for the next open). False: lastError()
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setStabilization(JNIEnv*, jclass, jboolean on) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    gOis = on;
+    if (!gCamera) return JNI_TRUE;
+    std::string err;
+    return gCamera->setStabilization(on, &err) ? JNI_TRUE : Fail(err);
 }
 
 // When the current session began, on the sensor timestamps' clock (0: none open)

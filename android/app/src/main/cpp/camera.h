@@ -127,6 +127,8 @@ public:
     int frameRate() const { return exposure_.mode == Exposure::kManual ? wantFps_ : fps_; }
 
     const std::string& cameraId() const { return id_; }
+    // The lens's optical stabilization (OIS) on or off (kept: applied as a session starts)
+    bool setStabilization(bool on, std::string* error);
     // When the current session began, on the sensor timestamps' clock: its frames are later, the
     // last session's earlier (the preview tells them apart by it)
     int64_t sessionStartNs() const { return sessionStartNs_; }
@@ -221,6 +223,10 @@ private:
     int mapW_ = 0, mapH_ = 0;   // the lens shading map's size (0: none)
     bool frontFacing_ = false;
     std::atomic<int64_t> sessionStartNs_{0};
+    bool ois_ = true;
+    std::atomic<bool> oisLogged_{false};
+    std::atomic<int> oisResults_{0};
+    void LogOis(const ACameraMetadata* r);
     clockid_t timestampClock_ = CLOCK_MONOTONIC;   // the sensor timestamps' (REALTIME: CLOCK_BOOTTIME)
     SoundInput sound_;
 

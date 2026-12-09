@@ -303,6 +303,10 @@ bool Camera::startPreview(ANativeWindow* preview, std::string* error) {
     const uint8_t shadingOn = ACAMERA_STATISTICS_LENS_SHADING_MAP_MODE_ON, stabOff = ACAMERA_CONTROL_VIDEO_STABILIZATION_MODE_OFF;
     ACaptureRequest_setEntry_u8(request_, ACAMERA_STATISTICS_LENS_SHADING_MAP_MODE, 1, &shadingOn);
     ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_VIDEO_STABILIZATION_MODE, 1, &stabOff);
+    const uint8_t ois = ois_ ? ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_ON : ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_OFF;
+    ACaptureRequest_setEntry_u8(request_, ACAMERA_LENS_OPTICAL_STABILIZATION_MODE, 1, &ois);
+    oisLogged_ = false;
+    oisResults_ = 0;
     ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, fpsRange_);
 
     sessionCallbacks_.context = this;
@@ -367,12 +371,12 @@ void Camera::SetFocusEntries(bool trigger) {
         const float d = std::clamp(f.diopters, 0.0f, focusInfo_.minimumDiopters);
         ACaptureRequest_setEntry_float(request_, ACAMERA_LENS_FOCUS_DISTANCE, 1, &d);
     }
-    // the point: a square a sixth of the frame's short side, in the requests' active array
+    // the point: a square a twelfth of the frame's short side, in the requests' active array
     if (f.mode != Focus::kManual && f.x >= 0 && f.y >= 0 && regionArray_[0] > 0 && rawW_ > 0 && rawH_ > 0) {
         const double aw = regionArray_[0], ah = regionArray_[1];
         double vx, vy, vw, vh;
         Shown(&vx, &vy, &vw, &vh);
-        const double cx = vx + f.x * vw, cy = vy + f.y * vh, half = std::min(vw, vh) / 12 / magnify_;   // (as shown)
+        const double cx = vx + f.x * vw, cy = vy + f.y * vh, half = std::min(vw, vh) / 24 / magnify_;   // (as shown)
         int32_t region[5] = {int32_t(std::max(0.0, cx - half)), int32_t(std::max(0.0, cy - half)), int32_t(std::min(aw - 1, cx + half)),
                              int32_t(std::min(ah - 1, cy + half)), 1000};
         ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AF_REGIONS, 5, region);
@@ -437,6 +441,16 @@ bool Camera::setFocus(const Focus& f, bool trigger, std::string* error) {
         LOGI("focus: %s, point %.2f,%.2f%s", f.mode == Focus::kManual ? "MF" : f.mode == Focus::kSingle ? "AF-S" : "AF-C", f.x, f.y,
              trigger ? ", triggered" : "");
     return true;
+}
+
+bool Camera::setStabilization(bool on, std::string* error) {
+    ois_ = on;
+    if (!request_) return true;   // (applied as the session starts)
+    const uint8_t ois = on ? ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_ON : ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_OFF;
+    ACaptureRequest_setEntry_u8(request_, ACAMERA_LENS_OPTICAL_STABILIZATION_MODE, 1, &ois);
+    oisLogged_ = false;
+    oisResults_ = 0;
+    return Repeat(error);
 }
 
 bool Camera::setExposure(const Exposure& e, std::string* error) {
@@ -623,10 +637,21 @@ PhoneFrame Camera::Stored(const PhoneFrame& in) const {
     return f;
 }
 
+// (once a session or a change, its 30th result on: the frames asked before it past; the lens's
+// stabilization as the camera says it did it)
+void Camera::LogOis(const ACameraMetadata* r) {
+    if (oisLogged_ || ++oisResults_ < 30) return;
+    oisLogged_ = true;
+    ACameraMetadata_const_entry e;
+    LOGI("OIS: asked %s, the result says %s", ois_ ? "on" : "off",
+         Entry(r, ACAMERA_LENS_OPTICAL_STABILIZATION_MODE, &e) ? (e.data.u8[0] ? "on" : "off") : "nothing");
+}
+
 void Camera::OnResult(void* self, ACameraCaptureSession*, ACaptureRequest*, const ACameraMetadata* result) {
     auto* c = static_cast<Camera*>(self);
     ACameraMetadata_const_entry e;
     if (Entry(result, ACAMERA_CONTROL_AF_STATE, &e)) c->afState_ = e.data.u8[0];
+    c->LogOis(result);
     c->Result(c->FrameOf(result));
 }
 
@@ -638,6 +663,7 @@ void Camera::OnLogicalResult(void* self, ACameraCaptureSession*, ACaptureRequest
         if (physicalIds[i] && c->physicalId_ == physicalIds[i]) mine = physicalResults[i];
     ACameraMetadata_const_entry e;
     if (Entry(mine, ACAMERA_CONTROL_AF_STATE, &e) || Entry(result, ACAMERA_CONTROL_AF_STATE, &e)) c->afState_ = e.data.u8[0];
+    c->LogOis(mine ? mine : result);
     c->Result(mine ? c->FrameOf(mine, result) : c->FrameOf(result));
 }
 

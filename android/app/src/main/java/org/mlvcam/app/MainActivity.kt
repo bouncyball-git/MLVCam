@@ -184,6 +184,13 @@ class MainActivity : Activity() {
         if (!manual) { iso = 0; shutter = -1 }
         lockBox.isChecked = prefs.getBoolean("lock", false)
         lockBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("lock", on).apply(); applyExposure() }
+        // the lens's optical stabilization (kept by the native side for each open)
+        hud.ois.isChecked = prefs.getBoolean("ois", true)
+        Native.setStabilization(hud.ois.isChecked)
+        hud.ois.setOnCheckedChangeListener { _, on ->
+            prefs.edit().putBoolean("ois", on).apply()
+            worker.execute { if (!Native.setStabilization(on)) ui.post { toast("OIS: ${Native.lastError()}") } }
+        }
         shutterPill.items = listOf("auto") + SHUTTERS.map { it.first }
         shutterPill.onSelect = onSelect@{ pos ->
             val v = pos - 1
@@ -1000,6 +1007,7 @@ class MainActivity : Activity() {
             line.add(Seg("ISO ${s.iso}", "iso", samples = listOf("ISO 88888")))
             line.add(Seg(if (manual) "M" else if (lockBox.isChecked) "AE·L" else "AE", "lock", samples = listOf("AE·L")))
             cameras.getOrNull(cameraIndex)?.let { line.add(Seg(it.label.substringBefore(' '), "lens", samples = cameras.map { c -> c.label.substringBefore(' ') })) }
+            if (modes.ois) line.add(Seg(if (hud.ois.isChecked) "OIS" else "OIS off", "ois", if (hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off")))
             area?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)
                 line.add(Seg("${a[0]}×${a[1]}", "format", samples = listOf("8888×8888")))
