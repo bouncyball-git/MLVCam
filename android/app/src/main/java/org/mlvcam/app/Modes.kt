@@ -81,9 +81,8 @@ data class Format(val raw: RawSize, val cropWidth: Int, val cropHeight: Int, val
 class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorOrientation: Int, val front: Boolean,
                   val manual: Boolean, val isoMin: Int, val isoMax: Int, private val activeWidth: Int, val ois: Boolean = false,
                   // ISO: the base (isoMin: gain 1) to the analog gain's top (above it the sensor's
-                  // digital gain alone: brighter numbers, no less noise, highlights clipped sooner);
-                  // auto's compensation: its range and step (EV)
-                  val isoAnalog: Int = isoMax, val aeCompMin: Int = 0, val aeCompStep: Float = 0f) {
+                  // digital gain alone: brighter numbers, no less noise, highlights clipped sooner)
+                  val isoAnalog: Int = isoMax) {
 
     // Each output whole, at 16:9 and 2.39:1, and (not binned by the sensor) centred windows of
     // the usual sizes, pixel for pixel: the same frame twice (the same size, shape and field of
@@ -145,9 +144,7 @@ class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorO
                 (get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION) ?: intArrayOf())
                     .contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON),
                 (get(CameraCharacteristics.SENSOR_MAX_ANALOG_SENSITIVITY) ?: isoRange?.upper ?: 100)
-                    .coerceIn(isoRange?.lower ?: 100, isoRange?.upper ?: 100),
-                get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)?.lower ?: 0,
-                get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat() ?: 0f)
+                    .coerceIn(isoRange?.lower ?: 100, isoRange?.upper ?: 100))
         }
     }
 }

@@ -21,9 +21,8 @@ object Native {
     @JvmStatic external fun stopRecording(): Boolean
     // (opener: the files made through it, by the path's names: a USB drive's)
     @JvmStatic external fun takeStill(path: String, lossless: Boolean, opener: FileOpener?): Boolean
-    // mode 0 auto, 1 locked, 2 manual (iso, exposureNs: 0 half the frame); auto's compensation (the
-    // camera's steps); kept for the next open
-    @JvmStatic external fun setExposure(mode: Int, iso: Int, exposureNs: Long, compensation: Int): Boolean
+    // mode 0 auto, 1 locked, 2 manual (iso, exposureNs: 0 half the frame); kept for the next open
+    @JvmStatic external fun setExposure(mode: Int, iso: Int, exposureNs: Long): Boolean
     // focus: mode 0 AF-C, 1 AF-S, 2 MF (diopters); the point (fractions of the frame as the sensor
     // sees it; negative: the whole frame); trigger: AF-S focuses now. Kept for the next open.
     @JvmStatic external fun setFocus(mode: Int, diopters: Float, x: Float, y: Float, trigger: Boolean): Boolean
@@ -101,4 +100,5 @@ class Status(v: DoubleArray) {
     val afState = v[29].toInt()           // CONTROL_AF_STATE: 4 focused and locked, 5 not focused, locked
     val lensMoving = v[30] != 0.0
     val wbKelvin = v.getOrElse(31) { 0.0 }.toInt()   // the white balance's temperature, lately (0: unknown)
+    val level = v.getOrElse(32) { 0.0 }              // the raw frames' mean over black, of white over black, lately
 }

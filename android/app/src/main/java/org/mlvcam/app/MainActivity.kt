@@ -102,9 +102,17 @@ class MainActivity : Activity() {
     private var shutter = -1               // SHUTTERS' index (0: 180 degrees); -1: auto
     private val manual get() = iso > 0 && shutter >= 0
     private var lastIso = 0                // the camera's, lately (manual takes them on)
-    private var aeCap = true               // auto's ISO kept to the analog gain's top (by its compensation)
-    private var aeComp = 0                 // (that compensation, the camera's steps; 0 or less)
-    private var aeCompAt = 0L
+    private var aeCap = true               // auto's ISO kept to the analog gain's top (capAe)
+    private var capHeld = false            // (auto over it: held there by us, AE off)
+    private var capIso = 0
+    private var capNs = 0L
+    private var capRefIso = 0              // (auto's, as it went over: its ISO, exposure, the frames' level)
+    private var capRefNs = 0L
+    private var capRefLevel = 0.0
+    private var capOver = 0                // (status ticks auto has been over it)
+    private var capSince = 0L
+    private var capLeftAt = 0L
+    private var capMargin = 1.19           // (how far under the top auto must come back to; doubled if it goes straight back over)
     private var lastExposureNs = 0L
     private var previewSize: Size? = null
     // focus: 0 AF-C, 1 AF-S, 2 MF; the point tapped (the sensor's fractions, the view's for its box;
@@ -306,7 +314,7 @@ class MainActivity : Activity() {
         isoPill.onAction = {
             aeCap = !aeCap
             prefs.edit().putBoolean("aeCap", aeCap).apply()
-            if (!aeCap && aeComp != 0) { aeComp = 0; applyExposure() }
+            if (!aeCap && capHeld) releaseCap()
         }
         isoPill.onSelect = onSelect@{ pos ->
             val v = if (pos == 0) 0 else isoChoices.getOrNull(pos - 1) ?: return@onSelect
@@ -625,6 +633,7 @@ class MainActivity : Activity() {
     // ISO in third stops within the camera's range, its base and the analog gain's top among them
     // (in place of a third stop within a sixth of a stop of them); marked so, and the digital ones
     private fun fillIso() {
+        if (capHeld) releaseCap()   // (another lens: its own top)
         val limits = listOf(modes.isoMin, modes.isoAnalog)
         isoChoices = (ISOS.filter { v -> v in modes.isoMin..modes.isoMax && limits.none { abs(ln(v.toDouble() / it)) < ln(2.0) / 6 } } + limits)
             .distinct().sorted()
@@ -640,23 +649,41 @@ class MainActivity : Activity() {
         else -> "$v"
     }
 
-    // Auto's ISO kept to the analog gain's top: its compensation down by the stops over it, up
-    // again (to 0) as the light comes back; a step a 0.6 s at most, as AE settles
+    // Auto's ISO kept to the analog gain's top: over it (half a second), AE off and the exposure
+    // held by us at the top, as long as auto's own allows up to the frame; the frames' level then
+    // says the light: back to auto as it would come under the top again (by a margin, doubled when
+    // it goes straight back over). The camera's own AE knows no top; its compensation doesn't
+    // hold it in the dark (the Pixel at 60 fps: ISO 1410 at -4 EV).
     private fun capAe(s: Status) {
-        if (!aeCap || manual || lockBox.isChecked || !s.open || s.iso <= 0 || modes.aeCompStep <= 0f) return
+        if (!aeCap || manual || !s.open) { if (capHeld) releaseCap(); return }
         val now = SystemClock.uptimeMillis()
-        if (now - aeCompAt < 600) return
-        val over = ln(s.iso.toDouble() / modes.isoAnalog) / ln(2.0)   // (stops over the top)
-        val ev = aeComp * modes.aeCompStep
-        val target = when {
-            over > 0.05 -> ev - over
-            aeComp < 0 && over < -0.2 -> minOf(0.0, ev - over)
-            else -> return
+        if (!capHeld) {
+            if (lockBox.isChecked || s.exposureNs <= 0 || s.iso <= modes.isoAnalog * 1.02) { capOver = 0; return }
+            if (++capOver < 2) return
+            capRefIso = s.iso
+            capRefNs = s.exposureNs
+            capRefLevel = s.level
+            capIso = modes.isoAnalog
+            // (auto's own may run a little past the frame in the dark: never less than it)
+            capNs = (capRefNs.toDouble() * capRefIso / capIso).toLong().coerceIn(capRefNs, maxOf(capRefNs, (1e9 / fps).toLong()))
+            capMargin = if (now - capLeftAt < 3000) (capMargin * 2).coerceAtMost(8.0) else 1.19
+            capHeld = true
+            capSince = now
+            applyExposure()
+            return
         }
-        val steps = (target / modes.aeCompStep).roundToInt().coerceIn(modes.aeCompMin, 0)
-        if (steps == aeComp) return
-        aeComp = steps
-        aeCompAt = now
+        if (lockBox.isChecked || now - capSince < 1000 || s.level <= 0) return
+        // (the light against when it went over, by the frames' level a unit of ISO and time; the
+        // ISO auto would take for it at our exposure)
+        val light = (s.level / (capIso.toDouble() * capNs)) / (maxOf(capRefLevel, 0.002) / (capRefIso.toDouble() * capRefNs))
+        val wanted = capRefIso * capRefNs / (light * capNs)
+        if (wanted < capIso / capMargin) releaseCap()
+    }
+
+    private fun releaseCap() {
+        capHeld = false
+        capOver = 0
+        capLeftAt = SystemClock.uptimeMillis()
         applyExposure()
     }
 
@@ -691,10 +718,13 @@ class MainActivity : Activity() {
         val mode = if (manual) 2 else if (lockBox.isChecked) 1 else 0
         val ns = if (shutter >= 0) SHUTTERS[shutter].second else 0L
         val isoValue = iso
-        if (mode == 2) aeComp = 0
-        val comp = aeComp
+        // (auto held at the analog top: ours, AE off, as locked or not)
+        val held = capHeld && aeCap && !manual
+        val m = if (held) 2 else mode
+        val isoSet = if (held) capIso else isoValue
+        val nsSet = if (held) capNs else ns
         worker.execute {
-            if (!Native.setExposure(mode, isoValue, ns, comp)) {
+            if (!Native.setExposure(m, isoSet, nsSet)) {
                 val e = Native.lastError()
                 ui.post { toast("Exposure: $e") }
             }
@@ -1472,9 +1502,9 @@ class MainActivity : Activity() {
             line.add(Seg(when {
                 manual -> "M"
                 lockBox.isChecked -> "AE·L"
-                aeComp < 0 -> String.format(Locale.US, "AE %.1f", aeComp * modes.aeCompStep)
+                capHeld -> "AE cap"
                 else -> "AE"
-            }, "lock", samples = listOf("AE·L", "AE -0.0")))
+            }, "lock", samples = listOf("AE·L", "AE cap")))
             // (auto: the temperature it has, to a hundred; a preset by its name; Kelvin's as set;
             // Manual's, not measured yet: auto's meanwhile)
             val k = (s.wbKelvin + 50) / 100 * 100

@@ -486,6 +486,23 @@ bool Camera::measureWhite(float size, float x, float y, float out[3], std::strin
 
 // (the frame's callback, under mutex_) the box's 2x2 cells from an R on: their R, G, B means over
 // black; a cell with a value near white left out
+// The frame's mean over black, of white over black: every 16th pixel of every 16th row (an even
+// step: all four colours, as they come)
+void Camera::Level(const uint16_t* px, size_t stride) {
+    double black = 0;
+    for (float b : blackPattern_) black += b;
+    black /= 4;
+    const double range = double(camera_.whiteLevel) - black;
+    if (range <= 0 || rawW_ < 32 || rawH_ < 32) return;
+    double sum = 0;
+    long n = 0;
+    for (int y = offY_; y < offY_ + rawH_; y += 16) {
+        const uint16_t* row = px + size_t(y) * stride;
+        for (int x = offX_ + (y / 16 & 1); x < offX_ + rawW_; x += 16) sum += row[x], ++n;
+    }
+    if (n) level_ = std::clamp((sum / n - black) / range, 0.0, 1.0);
+}
+
 void Camera::Measure(const uint16_t* px, size_t stride) {
     measureAsked_ = false;
     measureDone_ = true;
@@ -618,15 +635,13 @@ bool Camera::ApplyExposure(std::string* error) {
                 range[0] = r.first, range[1] = r.second;
         ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, range[1] ? 2 : 0, range[1] ? range : nullptr);
     } else {
-        const int32_t comp = e.compensation;
         ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AE_MODE, 1, &aeOn);
         ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AE_LOCK, 1, &lock);
-        ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_EXPOSURE_COMPENSATION, 1, &comp);
         ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, fpsRange_);
     }
     if (!Repeat(error)) return false;
-    LOGI("exposure: %s, ISO %d, %lld ns, %d fps, compensation %d", e.mode == Exposure::kManual ? "manual" : e.mode == Exposure::kLocked ? "locked" : "auto",
-         e.iso, (long long)e.exposureNs, frameRate(), e.compensation);
+    LOGI("exposure: %s, ISO %d, %lld ns, %d fps", e.mode == Exposure::kManual ? "manual" : e.mode == Exposure::kLocked ? "locked" : "auto",
+         e.iso, (long long)e.exposureNs, frameRate());
     return true;
 }
 
@@ -705,6 +720,7 @@ void Camera::OnImage(void* self, AImageReader* reader) {
                     c->Measure(px, stride);
                     c->stillCv_.notify_all();
                 }
+                if (c->levelCount_++ % 4 == 0) c->Level(px, stride);
                 c->frameTimes_.push_back(ts);
                 while (c->frameTimes_.size() > 31) c->frameTimes_.pop_front();
                 for (auto& s : c->stills_) {
@@ -1164,6 +1180,7 @@ Status Camera::status() {
     {
         std::lock_guard<std::mutex> lk(mutex_);
         if (frameTimes_.size() >= 2) s.measuredFps = (frameTimes_.size() - 1) * 1e9 / double(frameTimes_.back() - frameTimes_.front());
+        s.level = level_;
         if (!results_.empty()) {
             const PhoneFrame& f = results_.back();
             s.iso = f.iso, s.exposureNs = f.exposureTime;

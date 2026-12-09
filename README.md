@@ -217,10 +217,13 @@ exposure and auto white balance (focus is its own, below). ISO's choices: third 
 base (the lowest, gain 1: the most highlight room) and the top of its analog gain among them,
 marked ("22 base", "704 analog max"); above that, "digital": the sensor's digital gain alone,
 brighter numbers but no less noise and highlights clipped sooner (better: the analog top, raised
-afterwards). The ISO balloon turns amber over it. Auto keeps under it ("Cap 704: on", under auto
-in ISO's choices; on by default): over it, auto's exposure compensation goes down by as much (up
-to the camera's range: -4 EV on the Pixel), the balloon "AE -1.5"; it comes back to 0 as the light
-does. (The Pixel's own AE stops at the analog top already, in the dark: 705 on its main sensor.)
+afterwards). The ISO balloon turns amber over it. Auto is capped there ("Cap 704: on" under auto
+in ISO's choices; on by default): over it half a second, the app takes over, AE off, the ISO at
+the analog top and the exposure as long as auto's allows up to the frame ("AE cap"); the frames'
+mean level then says the light, and auto comes back as it would be under the top again (by a fifth
+of a stop, more if it goes straight back over). The camera's AE knows no top, and its compensation
+doesn't hold it in the dark: the Pixel at 24 fps stops at its analog top itself, but at 60 fps
+(1/60 the longest) its main sensor goes to ISO 1410 even at -4 EV. Off: the camera's AE alone.
 The limits as the Pixel 9 Pro XL gives them: main 22 to 704 (ISO 11277 digital), tele 49 to 1103,
 ultrawide 53 to 1194, front 54 to 1212.
 

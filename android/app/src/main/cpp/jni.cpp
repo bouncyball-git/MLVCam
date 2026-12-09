@@ -276,13 +276,11 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_takeStill(JNIEnv* env, jcl
 
 // Exposure: mode 0 auto, 1 locked, 2 manual (ISO, exposure ns: 0 half the frame); on the running
 // camera at once, and for its next opening (open() takes it from here)
-JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setExposure(JNIEnv*, jclass, jint mode, jint iso, jlong exposureNs,
-                                                                  jint compensation) {
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setExposure(JNIEnv*, jclass, jint mode, jint iso, jlong exposureNs) {
     std::lock_guard<std::mutex> lk(gMutex);
     gExposure.mode = mode;
     gExposure.iso = iso;
     gExposure.exposureNs = exposureNs;
-    gExposure.compensation = compensation;
     if (!gCamera) return JNI_TRUE;
     std::string err;
     return gCamera->setExposure(gExposure, &err) ? JNI_TRUE : Fail(err);
@@ -382,7 +380,7 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_status(JNIEnv* env, jc
                 double(s.rec.stagingSize), s.rec.encodeMs, s.recordSeconds, double(s.stillsPending),
                 double(s.sound ? s.soundChannels : 0), s.soundDb, double(s.soundOverruns),
                 double(s.rec.soundSilence + s.rec.soundSkipped), double(s.rec.soundCorrections), double(s.rec.encoders),
-                double(s.rec.failed), double(s.focusDiopters), double(s.afState), double(s.lensMoving), double(s.wbKelvin)};
+                double(s.rec.failed), double(s.focusDiopters), double(s.afState), double(s.lensMoving), double(s.wbKelvin), s.level};
         const std::string e = gCamera ? gCamera->takeError() : std::string();
         std::lock_guard<std::mutex> tl(gTextMutex);
         gLastStill = s.lastStill;

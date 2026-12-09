@@ -54,7 +54,6 @@ struct Exposure {
     int mode = kAuto;
     int iso = 100;
     int64_t exposureNs = 0;   // 0: half the frame (180 degrees)
-    int compensation = 0;     // auto's: CONTROL_AE_EXPOSURE_COMPENSATION, in the camera's steps
 };
 
 // White balance: the camera's own (CONTROL_AWB_MODE: 1 auto, 2 to 8 its presets), a colour
@@ -101,6 +100,7 @@ struct Status {
     double soundDb = -99;          // its peak since the last status
     uint64_t soundOverruns = 0;
     int wbKelvin = 0;              // the white balance's temperature, lately (the frames' neutral's; 0: unknown)
+    double level = 0;              // the raw frames' mean over black, of white over black, lately (0 to 1)
 };
 
 class Camera {
@@ -265,6 +265,9 @@ private:
     // (measureWhite's: asked, its box's side, the result; under mutex_)
     bool measureAsked_ = false, measureDone_ = false;
     float measureSize_ = 0.125f, measureX_ = 0.5f, measureY_ = 0.5f;
+    double level_ = 0;        // (the frames' mean, lately: Level, every fourth frame; under mutex_)
+    unsigned levelCount_ = 0;
+    void Level(const uint16_t* px, size_t stride);
     double measured_[3] = {0, 0, 0};
     void Measure(const uint16_t* px, size_t stride);
     std::atomic<bool> oisLogged_{false};
