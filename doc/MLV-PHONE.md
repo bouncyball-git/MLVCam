@@ -38,6 +38,57 @@ included; the bodies below say how long they are, so padding is never read as da
 ignores a record of a version newer than it knows, and the bytes after the fields it knows in a
 record of its own version. The header's timestamp is the recording's (microseconds from its start).
 
+## MLV v2.0 (compatible) and MLV v2.1
+
+**What MLV v2.0 says about blocks of one's own** (Magic Lantern's `mlv.h`, the only definition
+there is): nothing. A fixed list of block types, no rule for new ones, no names set aside. DEBG is
+"debug messages for development use, contains no production data", its `type` "for now 0 - text
+log". What readers do with a block type they don't know: mlv_dump and FFmpeg skip it by its size;
+MLV-App and MLVRaw Lab (before its v2.1 support) take it as damage and search for the next block
+they know. Every reader skips DEBG by its size. FFmpeg's probe opens a file only if its MLVI says
+"v2.0"; MLV-App doesn't look at the version (it prints it).
+
+So the two forms above are two versions of the format, said in MLVI's `versionString`:
+
+- **MLV v2.0, compatible** (the default): `"v2.0"`; the records in the DEBG form. Every MLV
+  reader opens the file; those that know the records read them.
+- **MLV v2.1**: `"v2.1"`; the records in the native form, PCAM and PFRM blocks of their own. The
+  version says the file has the two block types, so a reader knows them from the header on. A
+  reader of v2.0 only takes them as unknown blocks (MLV-App: damage, its search; FFmpeg won't
+  probe the file). A writer says "v2.1" only when the file has the records: one without them
+  stays "v2.0".
+- **A reader takes both forms whatever the version says.** A DEBG block is a record only if its
+  `type` is "PHON", its `length` at least 8 and within the block, and its first four bytes "PCAM"
+  or "PFRM"; any other DEBG block (Magic Lantern's text logs: `type` 0) is skipped.
+
+MLVRaw Lab reads both forms and writes either (its MLV export's "MLV 2.0 (compatible)" and "MLV
+2.1").
+
+### To do in MLVCam (planned 9 December 2026, not yet built)
+
+The form option exists (`MetaForm::Debg` / `Native`, `RecordingInfo::metaForm`, `mlv_synth
+--native`); the app passes `false` for it (`Native.startRecording(..., false, ...)` in
+MainActivity), and MLVI says "v2.0" in both forms.
+
+1. `core/mlv/mlv_blocks.h`: a second version string, `MLV_VERSION_STRING_PHONE "v2.1"`;
+   `versionString`'s comment: "v2.0"; "v2.1": PCAM and PFRM blocks.
+2. `core/mlv/mlv_writer.cpp` (`Writer::fileHeaders`, MLVI): "v2.1" when `metaForm == Native`, else
+   "v2.0". `mlv_writer.h`: `metaForm`'s comment "Native: an MLV v2.1 (PCAM, PFRM blocks); Debg:
+   v2.0".
+3. The app: a setting "MLV 2.1" (off by default: 2.0), kept in the prefs ("mlv21"), passed as
+   `nativeMeta`, disabled while recording (`setModeControls`). Its help: 2.1 keeps the phone
+   metadata in blocks of its own, which MLV-App and FFmpeg don't open well yet; 2.0 opens
+   everywhere.
+4. `core/mlv/mlv_reader.cpp`, strict mode ("as MLV-App takes it"): PCAM / PFRM in a "v2.1" file
+   still unknown to MLV-App, said so ("block 'PCAM' (MLV v2.1) unknown to MLV-App");
+   `tools/mlvcheck.cpp`: a v2.1 file read as with `--native` (its blocks let through, the version
+   printed), with a note that MLV-App doesn't know them yet. Today it says "BAD: ... block 'PCAM'
+   unknown to MLV-App" for a `mlv_synth --native` file.
+5. `tests/test_mlv.cpp` (TestRecording): `versionString` "v2.1" for `MetaForm::Native`, "v2.0"
+   for Debg.
+6. This document: the two forms' labels above ("DEBG form": MLV v2.0; "Native form": MLV v2.1),
+   and this list out once built.
+
 All numbers are little-endian. `srational` is an i32 numerator and an i32 denominator (Android's
 `Rational`, DNG's SRATIONAL). Matrices are 3x3, by rows. Strings are a u16 byte count and that
 many bytes of UTF-8, no terminator.
