@@ -62,7 +62,7 @@ struct Exposure {
 // frames' as-shot neutral that (the stills' and recordings')
 struct WhiteBalance {
     int awbMode = 1;
-    int kelvin = 0;
+    int kelvin = 0, tint = 0;   // (tint: Adobe's, + magenta)
     float neutralR = 0, neutralB = 0;
 };
 
@@ -147,6 +147,7 @@ public:
     // it). False: no frame, or too dark or clipped
     bool measureWhite(float size, float out[3], std::string* error);
     double kelvinOf(const float n[3]) const;   // (a neutral's temperature by this lens's calibration; 0: none)
+    const PhoneCamera& phoneCamera() const { return camera_; }   // (its calibration: set at open)
     // When the current session began, on the sensor timestamps' clock: its frames are later, the
     // last session's earlier (the preview tells them apart by it)
     int64_t sessionStartNs() const { return sessionStartNs_; }

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "camera.h"
+#include "color/white_balance.h"
 #include "player.h"
 
 #include <android/log.h>
@@ -25,6 +26,10 @@ mlvcam::app::Exposure gExposure;   // (under gMutex)
 mlvcam::app::Focus gFocus;         // (under gMutex)
 bool gOis = true;                   // (under gMutex)
 mlvcam::app::WhiteBalance gWb;      // (under gMutex)
+// the open lens's calibration, for white balance's sums (its own lock: a measure holds gMutex a while)
+std::mutex gCalibMutex;
+mlvcam::PhoneCamera gCalib;
+bool gCalibKnown = false;
 bool gSoundProcessed = false;       // (under gMutex)
 float gSoundGain = 0;               // (dB; under gMutex)
 int gSoundBits = 24;                // (under gMutex)
@@ -105,6 +110,11 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     cam->setExposure(gExposure, nullptr);   // (kept: applied as the preview starts)
     cam->setStabilization(gOis, nullptr);
     cam->setWhiteBalance(gWb, nullptr);
+    {
+        std::lock_guard<std::mutex> cl(gCalibMutex);
+        gCalib = cam->phoneCamera();
+        gCalibKnown = true;
+    }
     gFocus.x = gFocus.y = -1;               // (a point of the last camera's: none)
     cam->setFocus(gFocus, false, nullptr);
     if (!cam->startPreview(window, &err)) return Fail(err);
@@ -131,11 +141,12 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setStabilization(JNIEnv*, 
 
 // White balance: AWB mode (1 auto, 2-8 the camera's presets), or a temperature (kelvin > 0); kept
 // for the next open. False: lastError()
-JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setWhiteBalance(JNIEnv*, jclass, jint awbMode, jint kelvin, jfloat neutralR,
-                                                                      jfloat neutralB) {
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setWhiteBalance(JNIEnv*, jclass, jint awbMode, jint kelvin, jint tint,
+                                                                      jfloat neutralR, jfloat neutralB) {
     std::lock_guard<std::mutex> lk(gMutex);
     gWb.awbMode = awbMode;
     gWb.kelvin = kelvin;
+    gWb.tint = tint;
     gWb.neutralR = neutralR;
     gWb.neutralB = neutralB;
     if (!gCamera) return JNI_TRUE;
@@ -152,12 +163,37 @@ JNIEXPORT jfloatArray JNICALL Java_org_mlvcam_app_Native_measureWhite(JNIEnv* en
     if (!gCamera) Fail("no camera open");
     else if (!gCamera->measureWhite(size, n, &err)) Fail(err);
     else {
-        const float v[4] = {n[0], n[1], n[2], float(gCamera->kelvinOf(n))};
-        jfloatArray a = env->NewFloatArray(4);
-        env->SetFloatArrayRegion(a, 0, 4, v);
+        const double d[3] = {n[0], n[1], n[2]};
+        const auto t = mlvcam::color::temperatureOf(gCamera->phoneCamera(), d);
+        const float v[5] = {n[0], n[1], n[2], float(t.kelvin), float(t.tint)};
+        jfloatArray a = env->NewFloatArray(5);
+        env->SetFloatArrayRegion(a, 0, 5, v);
         return a;
     }
     return env->NewFloatArray(0);
+}
+
+// The open lens's neutral at a temperature and tint: {R/G, 1, B/G}; empty: no lens open yet
+JNIEXPORT jfloatArray JNICALL Java_org_mlvcam_app_Native_wbNeutral(JNIEnv* env, jclass, jfloat kelvin, jfloat tint) {
+    std::lock_guard<std::mutex> lk(gCalibMutex);
+    if (!gCalibKnown) return env->NewFloatArray(0);
+    const auto n = mlvcam::color::neutralAt(gCalib, kelvin, tint);
+    const float v[3] = {float(n[0]), 1, float(n[2])};
+    jfloatArray a = env->NewFloatArray(3);
+    env->SetFloatArrayRegion(a, 0, 3, v);
+    return a;
+}
+
+// A neutral's temperature and tint by the open lens's calibration: {K, tint}; empty: none
+JNIEXPORT jfloatArray JNICALL Java_org_mlvcam_app_Native_wbTemperature(JNIEnv* env, jclass, jfloat r, jfloat b) {
+    std::lock_guard<std::mutex> lk(gCalibMutex);
+    const double n[3] = {r, 1, b};
+    const auto t = gCalibKnown ? mlvcam::color::temperatureOf(gCalib, n) : mlvcam::color::Temperature{};
+    if (t.kelvin <= 0) return env->NewFloatArray(0);
+    const float v[2] = {float(t.kelvin), float(t.tint)};
+    jfloatArray a = env->NewFloatArray(2);
+    env->SetFloatArrayRegion(a, 0, 2, v);
+    return a;
 }
 
 // When the current session began, on the sensor timestamps' clock (0: none open)

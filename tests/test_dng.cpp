@@ -229,6 +229,19 @@ void WhiteBalance() {
         }
     }
     CHECK(ok);
+    // (off the locus: temperature and tint back; magenta: less green in the neutral's ratios)
+    for (double t : {2800.0, 5000.0, 9000.0})
+        for (double tint : {-40.0, -8.0, 12.0, 45.0}) {
+            const auto n = color::neutralAt(c, t, tint);
+            const auto back = color::temperatureOf(c, n.data());
+            if (!near(back.kelvin, t, t * 0.003) || !near(back.tint, tint, 0.3)) {
+                std::fprintf(stderr, "white balance: %.0f K tint %+.0f came back %.1f K tint %+.2f\n", t, tint, back.kelvin, back.tint);
+                ok = false;
+            }
+        }
+    CHECK(ok);
+    const auto magenta = color::neutralAt(c, 5000, 30), green = color::neutralAt(c, 5000, -30);
+    CHECK(magenta[0] > green[0] && magenta[2] > green[2]);   // (magenta light: R and B up against G)
     const auto warm = color::neutralAt(c, 3000), cool = color::neutralAt(c, 7500);
     CHECK(warm[1] == 1 && warm[0] / warm[2] > cool[0] / cool[2]);
     const double none[3] = {0, 1, 1};

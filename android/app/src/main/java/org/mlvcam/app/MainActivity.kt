@@ -87,7 +87,9 @@ class MainActivity : Activity() {
     private var freeRatio = 0f
     private var rawBits = 10   // (the camera's, lately: the data rate's estimate)
     private var wbIndex = 0    // WBS
-    private var wbKelvin = 5600            // Kelvin's
+    private var wbKelvin = 5600            // Kelvin's temperature and tint
+    private var wbTint = 0
+    private var lastAutoKelvin = 5600      // (auto's, lately: Manual's sliders start there)
     private var wbR = 0f                   // Manual's neutral measured (R/G, B/G; 0: none yet)
     private var wbB = 0f
     @Volatile private var wbQueued = false   // (the worker sets the latest, once)
@@ -253,6 +255,7 @@ class MainActivity : Activity() {
         val wbSaved = prefs.getString("wb", "Auto")
         wbIndex = WBS.indexOfFirst { it.label == wbSaved }.coerceAtLeast(0)
         wbKelvin = prefs.getInt("wbK", 5600)
+        wbTint = prefs.getInt("wbTint", 0)
         wbR = prefs.getFloat("wbR", 0f)
         wbB = prefs.getFloat("wbB", 0f)
         hud.wb.items = WBS.map { it.label }
@@ -268,23 +271,41 @@ class MainActivity : Activity() {
             }
         }
         hud.wb.onChosenTap = { pos -> if (pos == WB_KELVIN || pos == WB_MANUAL) openWbPanel(pos == WB_MANUAL) }
-        hud.wbPanel.onKelvin = { k ->
-            wbKelvin = k
-            prefs.edit().putInt("wbK", k).apply()
-            applyWb()
+        // Kelvin's temperature and tint; Manual's white by them, or by its gains (the other pair follows)
+        hud.wbPanel.onTempTint = { k, t ->
+            if (!hud.wbPanel.manual) {
+                wbKelvin = k
+                wbTint = t
+                prefs.edit().putInt("wbK", k).putInt("wbTint", t).apply()
+                applyWb()
+            } else {
+                val n = Native.wbNeutral(k.toFloat(), t.toFloat())
+                if (n.size >= 3) {
+                    setManualWhite(n[0], n[2])
+                    hud.wbPanel.setGains(1 / n[0], 1 / n[2])
+                    hud.wbPanel.setNote(measuredText(k.toFloat(), t.toFloat(), false))
+                }
+            }
+        }
+        hud.wbPanel.onGains = { gr, gb ->
+            setManualWhite(1 / gr, 1 / gb)
+            val t = Native.wbTemperature(wbR, wbB)
+            if (t.size >= 2) {
+                hud.wbPanel.setTempTint(t[0].roundToInt(), t[1].roundToInt())
+                hud.wbPanel.setNote(measuredText(t[0], t[1], false))
+            }
         }
         hud.wbPanel.onMeasure = {
             hud.wbPanel.setNote("measuring…")
             worker.execute {
                 val v = Native.measureWhite(MEASURE_SIZE)
-                val e = if (v.size < 4) Native.lastError() else ""
+                val e = if (v.size < 5) Native.lastError() else ""
                 ui.post {
-                    if (v.size < 4) return@post hud.wbPanel.setNote(e)
-                    wbR = v[0]
-                    wbB = v[2]
-                    prefs.edit().putFloat("wbR", wbR).putFloat("wbB", wbB).apply()
-                    applyWb()
-                    hud.wbPanel.setNote(measuredText(v[3]))
+                    if (v.size < 5) return@post hud.wbPanel.setNote(e)
+                    setManualWhite(v[0], v[2])
+                    hud.wbPanel.setGains(1 / v[0], 1 / v[2])
+                    hud.wbPanel.setTempTint(v[3].roundToInt(), v[4].roundToInt())
+                    hud.wbPanel.setNote(measuredText(v[3], v[4], true))
                 }
             }
         }
@@ -961,24 +982,45 @@ class MainActivity : Activity() {
             wbQueued = false
             val i = wbIndex
             val ok = when {
-                i == WB_KELVIN -> Native.setWhiteBalance(0, wbKelvin, 0f, 0f)
-                i == WB_MANUAL && wbR > 0 && wbB > 0 -> Native.setWhiteBalance(0, 0, wbR, wbB)
-                i == WB_MANUAL -> Native.setWhiteBalance(1, 0, 0f, 0f)   // (none measured yet: auto)
-                else -> Native.setWhiteBalance(WBS[i].awbMode, 0, 0f, 0f)
+                i == WB_KELVIN -> Native.setWhiteBalance(0, wbKelvin, wbTint, 0f, 0f)
+                i == WB_MANUAL && wbR > 0 && wbB > 0 -> Native.setWhiteBalance(0, 0, 0, wbR, wbB)
+                i == WB_MANUAL -> Native.setWhiteBalance(1, 0, 0, 0f, 0f)   // (none set yet: auto)
+                else -> Native.setWhiteBalance(WBS[i].awbMode, 0, 0, 0f, 0f)
             }
             if (!ok) ui.post { toast("WB: ${Native.lastError()}") }
         }
     }
 
-    private fun measuredText(k: Float) = String.format(Locale.US, "measured: R/G %.3f · B/G %.3f%s", wbR, wbB,
-        if (k > 0) String.format(Locale.US, " · ≈%d K", (k.toInt() + 50) / 100 * 100) else "")
+    // Manual's white (R/G, B/G), kept and set
+    private fun setManualWhite(r: Float, b: Float) {
+        wbR = r
+        wbB = b
+        prefs.edit().putFloat("wbR", r).putFloat("wbB", b).apply()
+        applyWb()
+    }
+
+    private fun measuredText(k: Float, t: Float, measured: Boolean) = String.format(Locale.US, "%s: R/G %.3f · B/G %.3f%s",
+        if (measured) "measured" else "white", wbR, wbB,
+        if (k > 0) String.format(Locale.US, " · ≈%d K, tint %+d", k.roundToInt(), t.roundToInt()) else "")
 
     private fun openWbPanel(manual: Boolean) {
         stopCropEdit()
         hud.openWb(manual)
-        hud.wbPanel.setKelvin(wbKelvin)
-        hud.wbPanel.setNote(if (wbR > 0) measuredText(0f) + "\nfill the box with white or grey to measure again"
-            else "fill the box with something white or grey, lit, then Measure")
+        if (!manual) {
+            hud.wbPanel.setTempTint(wbKelvin, wbTint)
+        } else if (wbR > 0 && wbB > 0) {
+            // (Manual's white: its gains, its temperature and tint)
+            hud.wbPanel.setGains(1 / wbR, 1 / wbB)
+            val t = Native.wbTemperature(wbR, wbB)
+            if (t.size >= 2) hud.wbPanel.setTempTint(t[0].roundToInt(), t[1].roundToInt())
+            hud.wbPanel.setNote(measuredText(t.getOrElse(0) { 0f }, t.getOrElse(1) { 0f }, false))
+        } else {
+            // (none yet: the sliders at auto's temperature, nothing set until one moves or Measure)
+            val n = Native.wbNeutral(lastAutoKelvin.toFloat(), 0f)
+            hud.wbPanel.setTempTint(lastAutoKelvin / 50 * 50, 0)
+            if (n.size >= 3) hud.wbPanel.setGains(1 / n[0], 1 / n[2])
+            hud.wbPanel.setNote("fill the box with something white or grey, lit, then Measure")
+        }
         overlay.measureSize = if (manual) MEASURE_SIZE else 0f
     }
 
@@ -1316,6 +1358,7 @@ class MainActivity : Activity() {
         val s = Status(Native.status())
         if (s.open && !manual && s.iso > 0) { lastIso = s.iso; lastExposureNs = s.exposureNs }
         if (s.bits > 0) rawBits = s.bits
+        if (s.wbKelvin > 0 && wbIndex != WB_KELVIN && wbIndex != WB_MANUAL) lastAutoKelvin = s.wbKelvin
         if (ticks % 4 == 0) updateFree()
         if (!s.recording && ticks % 8 == 0) checkDrive()
         if (!s.recording) ++ticks   // (recording: counted below)
@@ -1360,7 +1403,7 @@ class MainActivity : Activity() {
             // Manual's, not measured yet: auto's meanwhile)
             val k = (s.wbKelvin + 50) / 100 * 100
             line.add(Seg(when {
-                wbIndex == WB_KELVIN -> "${wbKelvin}K"
+                wbIndex == WB_KELVIN -> if (wbTint == 0) "${wbKelvin}K" else String.format(Locale.US, "%dK %+d", wbKelvin, wbTint)
                 wbIndex == WB_MANUAL -> if (wbR > 0) "Manual" else "Manual?"
                 WBS[wbIndex].awbMode == 1 -> if (k > 0) "AWB ${k}K" else "AWB"
                 else -> WBS[wbIndex].label

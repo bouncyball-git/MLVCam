@@ -619,27 +619,37 @@ class CropBar(context: Context) : LinearLayout(context) {
     }
 }
 
-// A white balance's panel, in the record buttons' place (the picture seen meanwhile): Kelvin, a
-// temperature by a slider (2000 to 10000 K by 50) and a few usual ones; Manual, the white of
-// something white or grey filling the box at the picture's centre, measured
+// A white balance's panel, in the record buttons' place (landscape: at the side; the picture seen
+// meanwhile). Kelvin: the temperature (2000 to 10000 K by 50) and tint (Adobe's, -50 green to +50
+// magenta), a few usual temperatures. Manual: the white's R and B gains (1 / its R/G, B/G) and its
+// temperature and tint, either pair setting the other; Measure: the white of something white or
+// grey filling the box at the picture's centre
 class WbPanel(context: Context) : LinearLayout(context) {
-    var onKelvin: ((Int) -> Unit)? = null
+    var onTempTint: ((Int, Int) -> Unit)? = null   // (moved by the user)
+    var onGains: ((Float, Float) -> Unit)? = null
     var onMeasure: (() -> Unit)? = null
     var done: (() -> Unit)? = null
     var manual = false
         private set
     private var kelvin = 5600
+    private var tint = 0
+    private var gainR = 2f
+    private var gainB = 1.5f
+    private val quickK = listOf(2800, 3200, 4300, 5600, 6500, 7500)
     private val title = panelTitle(context, "Kelvin")
-    private val slider = sliderRow(context, "Temp")
+    private val temp = sliderRow(context, "Temp")
+    private val tintRow = sliderRow(context, "Tint")
+    private val rRow = sliderRow(context, "R gain")
+    private val bRow = sliderRow(context, "B gain")
     private val quick = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dpi(2f), 0, dpi(4f)) }
-    private val quickChips = listOf(2800, 3200, 4300, 5600, 6500, 7500).map { k ->
+    private val quickChips = quickK.map { k ->
         TextView(context).apply {
             text = "$k"
             textSize = 11.5f
             gravity = Gravity.CENTER
             isSingleLine = true
             setPadding(0, dpi(6f), 0, dpi(6f))
-            setOnClickListener { setKelvin(k, true) }
+            setOnClickListener { kelvin = k; show(); onTempTint?.invoke(kelvin, tint) }
         }
     }
     private val note = TextView(context).apply {
@@ -661,20 +671,31 @@ class WbPanel(context: Context) : LinearLayout(context) {
         setOnClickListener { onMeasure?.invoke() }
     }
 
+    private fun listen(bar: android.widget.SeekBar, moved: (Int) -> Unit) =
+        bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: android.widget.SeekBar, p: Int, user: Boolean) { if (user) moved(p) }
+            override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+            override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+        })
+
     init {
         orientation = VERTICAL
         background = panelDrawable(this, 16f, 0xB3000000.toInt())
         setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(2f))
         isClickable = true
         addView(title)
-        slider.third.max = (10000 - 2000) / 50
-        slider.third.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(b: android.widget.SeekBar, p: Int, user: Boolean) { if (user) setKelvin(2000 + p * 50, true) }
-            override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
-            override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
-        })
-        slider.second.setOnClickListener { setKelvin(5600, true) }   // (a tap on the value: daylight)
-        addView(slider.first)
+        temp.third.max = (10000 - 2000) / 50
+        tintRow.third.max = 100
+        rRow.third.max = 350   // (gains 0.50 to 4.00)
+        bRow.third.max = 350
+        listen(temp.third) { kelvin = 2000 + it * 50; show(); onTempTint?.invoke(kelvin, tint) }
+        listen(tintRow.third) { tint = it - 50; show(); onTempTint?.invoke(kelvin, tint) }
+        listen(rRow.third) { gainR = 0.5f + it / 100f; show(); onGains?.invoke(gainR, gainB) }
+        listen(bRow.third) { gainB = 0.5f + it / 100f; show(); onGains?.invoke(gainR, gainB) }
+        // (a tap on a value: daylight, no tint)
+        temp.second.setOnClickListener { kelvin = 5600; show(); onTempTint?.invoke(kelvin, tint) }
+        tintRow.second.setOnClickListener { tint = 0; show(); onTempTint?.invoke(kelvin, tint) }
+        for (r in listOf(temp.first, tintRow.first, rRow.first, bRow.first)) addView(r)
         for (c in quickChips) quick.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(2f), 0, dpi(2f), 0) })
         addView(quick)
         addView(note)
@@ -682,30 +703,45 @@ class WbPanel(context: Context) : LinearLayout(context) {
         addView(panelDone(context) { done?.invoke() })
     }
 
-    fun show(manual: Boolean) {
+    fun open(manual: Boolean) {
         this.manual = manual
         title.text = if (manual) "Manual white balance" else "Kelvin"
-        slider.first.visibility = if (manual) GONE else VISIBLE
+        for (v in listOf(rRow.first, bRow.first, note, measure)) v.visibility = if (manual) VISIBLE else GONE
         quick.visibility = if (manual) GONE else VISIBLE
-        measure.visibility = if (manual) VISIBLE else GONE
-        note.visibility = if (manual) VISIBLE else GONE
+        show()
     }
 
-    fun setKelvin(k: Int, fromUser: Boolean = false) {
-        kelvin = k.coerceIn(2000, 10000)
-        slider.third.progress = (kelvin - 2000) / 50
-        slider.second.text = "$kelvin K"
+    // (from the activity: no callbacks)
+    fun setTempTint(k: Int, t: Int) {
+        kelvin = k
+        tint = t
+        show()
+    }
+
+    fun setGains(r: Float, b: Float) {
+        gainR = r
+        gainB = b
+        show()
+    }
+
+    fun setNote(t: String) { note.text = t }
+
+    private fun show() {
+        temp.third.progress = ((kelvin.coerceIn(2000, 10000) - 2000) / 50)
+        temp.second.text = "$kelvin K"
+        tintRow.third.progress = tint.coerceIn(-50, 50) + 50
+        tintRow.second.text = when { tint > 0 -> "+$tint M"; tint < 0 -> "−${-tint} G"; else -> "0" }
+        rRow.third.progress = ((gainR - 0.5f) * 100).roundToInt().coerceIn(0, 350)
+        rRow.second.text = String.format(java.util.Locale.US, "%.2f×", gainR)
+        bRow.third.progress = ((gainB - 0.5f) * 100).roundToInt().coerceIn(0, 350)
+        bRow.second.text = String.format(java.util.Locale.US, "%.2f×", gainB)
         quickChips.forEachIndexed { i, c ->
-            val on = listOf(2800, 3200, 4300, 5600, 6500, 7500)[i] == kelvin
+            val on = quickK[i] == kelvin
             c.typeface = if (on) Look.SANS_BOLD else Look.SANS
             c.setTextColor(if (on) Look.ON_TEXT else Look.TEXT)
             c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
         }
-        if (fromUser) onKelvin?.invoke(kelvin)
     }
-
-    // Manual's line: what was measured, or how to
-    fun setNote(t: String) { note.text = t }
 }
 
 // The sound's settings, a small panel at the centre (a tap on the meter): the microphone
@@ -1609,7 +1645,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     // A white balance's panel (Kelvin or Manual) in the record buttons' place
     fun openWb(manual: Boolean) {
         closePicker()
-        wbPanel.show(manual)
+        wbPanel.open(manual)
         wbPanel.visibility = VISIBLE
         requestLayout()
     }
@@ -1739,7 +1775,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         record.visibility = if (editing) INVISIBLE else VISIBLE
         still.visibility = if (editing) INVISIBLE else VISIBLE
         place(cropBar, (w - cropBar.measuredWidth) / 2, infoTop - gap - cropBar.measuredHeight)
-        place(wbPanel, (w - wbPanel.measuredWidth) / 2, infoTop - gap - wbPanel.measuredHeight)
+        // (landscape: at the side, the picture's middle seen)
+        if (landscape) place(wbPanel, left, max(statusBottom + gap, (statusBottom + infoTop - wbPanel.measuredHeight) / 2))
+        else place(wbPanel, (w - wbPanel.measuredWidth) / 2, infoTop - gap - wbPanel.measuredHeight)
 
         scrim.layout(0, 0, w, h)
         pickerAt?.let { a ->

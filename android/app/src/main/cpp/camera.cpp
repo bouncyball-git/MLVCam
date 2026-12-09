@@ -449,7 +449,7 @@ bool Camera::setWhiteBalance(const WhiteBalance& w, std::string* error) {
     wb_ = w;
     if (!session_) return true;   // (applied as the session starts)
     if (!ApplyExposure(error)) return false;
-    if (w.kelvin > 0) LOGI("white balance: %d K", w.kelvin);
+    if (w.kelvin > 0) LOGI("white balance: %d K, tint %+d", w.kelvin, w.tint);
     else if (w.neutralR > 0 && w.neutralB > 0) LOGI("white balance: measured, neutral %.3f 1 %.3f", w.neutralR, w.neutralB);
     else LOGI("white balance: AWB mode %d", w.awbMode);
     return true;
@@ -549,7 +549,7 @@ bool Camera::ApplyExposure(std::string* error) {
     // calibration's gains at it, the camera's colour transform lately (the preview's colours alone:
     // the raw frames carry the neutral)
     if (wb_.kelvin > 0 || (wb_.neutralR > 0 && wb_.neutralB > 0)) {
-        const auto n = wb_.kelvin > 0 ? color::neutralAt(camera_, wb_.kelvin)
+        const auto n = wb_.kelvin > 0 ? color::neutralAt(camera_, wb_.kelvin, wb_.tint)
                                       : std::array<double, 3>{wb_.neutralR, 1.0, wb_.neutralB};
         const float gains[4] = {float(1 / n[0]), 1, 1, float(1 / n[2])};
         // (the preview's colours: the lens's forward matrices at the temperature, else the camera's lately)

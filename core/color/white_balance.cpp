@@ -39,6 +39,25 @@ std::array<double, 2> planckXy(double t) {
     return {x, y};
 }
 
+std::array<double, 2> whiteXy(double kelvin, double tint) {
+    const auto xy = planckXy(kelvin);
+    if (tint == 0) return xy;
+    auto uv = [](std::array<double, 2> p) {
+        const double d = -2 * p[0] + 12 * p[1] + 3;
+        return std::array<double, 2>{4 * p[0] / d, 6 * p[1] / d};
+    };
+    // the locus's normal at the temperature (toward green: v up), Duv = -tint / 3000 along it
+    const double t = std::clamp(kelvin, 1700.0, 24000.0);
+    const auto a = uv(planckXy(t * 0.99)), b = uv(planckXy(t * 1.01)), p = uv(xy);
+    double nu = -(b[1] - a[1]), nv = b[0] - a[0];
+    if (nv < 0) nu = -nu, nv = -nv;
+    const double len = std::hypot(nu, nv);
+    const double duv = -tint / 3000;
+    const double u = p[0] + duv * nu / len, v = p[1] + duv * nv / len;
+    const double d = 2 * u - 8 * v + 4;
+    return {3 * u / d, 2 * v / d};
+}
+
 namespace {
 
 using M3 = std::array<double, 9>;
@@ -87,8 +106,8 @@ M3 XyzToCamera(const PhoneCamera& c, double kelvin) {
 
 }  // namespace
 
-std::array<double, 3> neutralAt(const PhoneCamera& camera, double kelvin) {
-    const auto [x, y] = planckXy(kelvin);
+std::array<double, 3> neutralAt(const PhoneCamera& camera, double kelvin, double tint) {
+    const auto [x, y] = whiteXy(kelvin, tint);
     const double xyz[3] = {x / y, 1, (1 - x - y) / y};
     const M3 m = XyzToCamera(camera, kelvin);
     std::array<double, 3> n{};
@@ -107,24 +126,37 @@ bool cameraToSrgb(const PhoneCamera& camera, double kelvin, double out[9]) {
     return true;
 }
 
-double kelvinOf(const PhoneCamera& camera, const double neutral[3]) {
-    if (!(neutral[0] > 0 && neutral[1] > 0 && neutral[2] > 0) || !Any(Of(camera.colorMatrix1))) return 0;
+Temperature temperatureOf(const PhoneCamera& camera, const double neutral[3]) {
+    if (!(neutral[0] > 0 && neutral[1] > 0 && neutral[2] > 0) || !Any(Of(camera.colorMatrix1))) return {};
     const double r = std::log(neutral[0] / neutral[1]), b = std::log(neutral[2] / neutral[1]);
-    // (the mireds from 1800 K to 15000 K, a step each, then halved about the nearest)
-    double best = 0, bestErr = 1e300;
-    auto at = [&](double mired) {
-        const auto n = neutralAt(camera, 1e6 / mired);
-        const double dr = std::log(n[0]) - r, db = std::log(n[2]) - b;
-        const double err = dr * dr + db * db;
-        if (err < bestErr) bestErr = err, best = mired;
+    auto residual = [&](double mired, double tint, double out[2]) {
+        const auto n = neutralAt(camera, 1e6 / mired, tint);
+        out[0] = std::log(n[0]) - r;
+        out[1] = std::log(n[2]) - b;
     };
-    for (double m = 1e6 / 15000; m <= 1e6 / 1800; m += 1) at(m);
-    for (double step = 0.5; step > 0.01; step /= 2) {
-        const double c = best;
-        at(c - step);
-        at(c + step);
+    // a start on the locus (the mireds from 1800 K to 15000 K, 5 apart: the nearest in R/G, B/G),
+    // then Newton's steps in mireds and tint together
+    const double lo = 1e6 / 15000, hi = 1e6 / 1800;
+    double m = lo, t = 0, best = 1e300, f[2];
+    for (double k = lo; k <= hi; k += 5) {
+        residual(k, 0, f);
+        const double e = f[0] * f[0] + f[1] * f[1];
+        if (e < best) best = e, m = k;
     }
-    return 1e6 / best;
+    for (int i = 0; i < 20; ++i) {
+        double f0[2], fm[2], ft[2];
+        residual(m, t, f0);
+        if (f0[0] * f0[0] + f0[1] * f0[1] < 1e-14) break;
+        residual(m + 0.5, t, fm);
+        residual(m, t + 0.5, ft);
+        const double a = (fm[0] - f0[0]) / 0.5, c = (ft[0] - f0[0]) / 0.5;
+        const double bb = (fm[1] - f0[1]) / 0.5, d = (ft[1] - f0[1]) / 0.5;
+        const double det = a * d - c * bb;
+        if (std::fabs(det) < 1e-18) break;
+        m = std::clamp(m - (d * f0[0] - c * f0[1]) / det, lo, hi);
+        t = std::clamp(t - (a * f0[1] - bb * f0[0]) / det, -150.0, 150.0);
+    }
+    return {1e6 / m, t};
 }
 
 }  // namespace mlvcam::color
