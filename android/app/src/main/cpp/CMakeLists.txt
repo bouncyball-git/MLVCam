@@ -14,4 +14,4 @@ add_library(mlvcam_jni SHARED camera.cpp jni.cpp player.cpp player_audio.cpp sou
 set(MLVCAM_VERSION "0.0.0" CACHE STRING "the app's version")
 target_compile_definitions(mlvcam_jni PRIVATE MLVCAM_VERSION="${MLVCAM_VERSION}")
 target_compile_options(mlvcam_jni PRIVATE -Wall -Wextra -Wno-unused-parameter)
-target_link_libraries(mlvcam_jni PRIVATE mlvcam_core camera2ndk mediandk aaudio android log)
+target_link_libraries(mlvcam_jni PRIVATE mlvcam_core camera2ndk mediandk aaudio android jnigraphics log)

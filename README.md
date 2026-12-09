@@ -373,8 +373,12 @@ On the Pixel a 4080 x 3070 LJ92 recording plays at its 30 fps, ~80 ms a frame a 
 decoding, the picture). A frame of the phone's (4 bits a pixel) decodes in ~17 ms on the big core
 (liblj92: ~40), unpacked at 10 bits in ~1.4 ms (was ~13), its picture made in 12-17 ms on the fast
 cores (was 31-60: bands of rows, NEON, turned in 4 x 4 blocks; `doc/SPEED.md`). A 4080 x 1706
-recording at 60 fps plays at its rate, ~36 ms a frame a decoder. Stills open through Android's DNG
-decoder.
+recording at 60 fps plays at its rate, ~36 ms a frame a decoder.
+
+Stills: MLVCam's own DNGs are read back (`core/dng/dng_reader.h`: IFD0's tags, the lossless JPEG
+or uncompressed strip, the GainMaps as the shading map) and made as a paused frame is, at full size
+(a 4032 x 3024 still: ~90 ms read, ~150 ms made on the desktop; Android's DNG decoder took 1.2 s on
+the Pixel). Any other DNG (another CFA, compression, byte order...) goes to Android's decoder.
 
 ### No HTJ2K
 

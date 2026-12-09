@@ -348,41 +348,58 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     // A still: Android's DNG decoder, scaled to the screen (a file, or a drive's document)
+    // A still: MLVCam's own developed as the player's frames (its colour, shading and white balance,
+    // full size: a fraction of Android's time), any other by Android's DNG decoder, scaled to the
+    // screen (a file, or a drive's document)
     private fun showStill(name: String, path: String?, doc: Uri?) {
         val image = ImageView(this)
         frame.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         image.setOnClickListener { toggleControls() }
+        val tree = intent.getStringExtra("tree")?.let { Uri.parse(it) }
         Thread {
-            val bitmap = try {
-                val source = if (path != null) ImageDecoder.createSource(File(path)) else ImageDecoder.createSource(contentResolver, doc!!)
-                ImageDecoder.decodeBitmap(source) { d, i, _ ->
-                    val scale = maxOf(1, maxOf(i.size.width, i.size.height) / 2400)
-                    d.setTargetSize(i.size.width / scale, i.size.height / scale)
-                }
-            } catch (e: Exception) {
-                ui.post { setBalloons(listOf(name to null, "can't show: $e" to Look.WARN)) }
-                return@Thread
+            val t0 = System.nanoTime()
+            val size = Native.stillOpen(path ?: name, if (path == null && tree != null) Drive(contentResolver, tree).reader() else null)
+            val ours = size?.let { s ->
+                val b = android.graphics.Bitmap.createBitmap(s[0], s[1], android.graphics.Bitmap.Config.ARGB_8888)
+                if (Native.stillRender(b)) b else null
             }
-            // (the decoder leaves the DNG's Orientation to us)
-            val degrees = try {
-                val exif = if (path != null) android.media.ExifInterface(path)
-                           else contentResolver.openInputStream(doc!!)!!.use { android.media.ExifInterface(it) }
-                when (exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
-                    android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
-                    android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
-                    android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
-                    else -> 0
-                }
-            } catch (e: Exception) { 0 }
-            val upright = if (degrees == 0) bitmap else android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height,
-                Matrix().apply { postRotate(degrees.toFloat()) }, true)
+            if (ours == null) android.util.Log.i("MLVCam", "still $name: Android's decoder (${Native.lastError()})")
+            val upright = ours ?: androidStill(name, path, doc) ?: return@Thread
+            android.util.Log.i("MLVCam", String.format(Locale.US, "still %s: %dx%d in %.0f ms (%s)", name, upright.width, upright.height,
+                (System.nanoTime() - t0) / 1e6, if (ours != null) "ours" else "Android's"))
             ui.post {
                 frame.setAspect(upright.width, upright.height)
                 image.setImageBitmap(upright)
-                setBalloons(listOf(name to null, "DNG still" to null, "${bitmap.width}×${bitmap.height}" to null,
-                    "Android's rendering" to Look.DIM))
+                setBalloons(listOf(name to null, "DNG still" to null, "${upright.width}×${upright.height}" to null) +
+                    (if (ours == null) listOf("Android's rendering" to Look.DIM) else emptyList()))
             }
         }.start()
+    }
+
+    // Android's DNG decoder (a DNG not of ours), turned upright (the decoder leaves Orientation to us)
+    private fun androidStill(name: String, path: String?, doc: Uri?): android.graphics.Bitmap? {
+        val bitmap = try {
+            val source = if (path != null) ImageDecoder.createSource(File(path)) else ImageDecoder.createSource(contentResolver, doc!!)
+            ImageDecoder.decodeBitmap(source) { d, i, _ ->
+                val scale = maxOf(1, maxOf(i.size.width, i.size.height) / 2400)
+                d.setTargetSize(i.size.width / scale, i.size.height / scale)
+            }
+        } catch (e: Exception) {
+            ui.post { setBalloons(listOf(name to null, "can't show: $e" to Look.WARN)) }
+            return null
+        }
+        val degrees = try {
+            val exif = if (path != null) android.media.ExifInterface(path)
+                       else contentResolver.openInputStream(doc!!)!!.use { android.media.ExifInterface(it) }
+            when (exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                else -> 0
+            }
+        } catch (e: Exception) { 0 }
+        return if (degrees == 0) bitmap else android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height,
+            Matrix().apply { postRotate(degrees.toFloat()) }, true)
     }
 
     private class Status(v: DoubleArray) {

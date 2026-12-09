@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "color/white_balance.h"
+#include "dng/dng_reader.h"
 #include "dng/dng_writer.h"
 #include "lj92.h"
 #include "mlv/mlv_blocks.h"
@@ -198,6 +199,23 @@ void Check(const std::string& dir, int bits, uint32_t cfa, bool lossless, size_t
     bool same = true;
     for (int y = 0; y < h && same; ++y) same = std::memcmp(&got[size_t(y) * w], &buf[size_t(y) * stride], size_t(w) * 2) == 0;
     CHECK(same);
+
+    // read back by dng_reader (the player's): RGGB only; the values, the metadata, the maps
+    dng::RawStill r;
+    const bool read = dng::readStill(f.data(), f.size(), r, &error);
+    CHECK(read == (cfa == MLV_CFA_RGGB));
+    if (!read) return;
+    CHECK(r.width == w && r.height == h && r.bits == bits && r.rotation == orientation);
+    same = true;
+    for (int y = 0; y < h && same; ++y) same = std::memcmp(&r.raw[size_t(y) * w], &buf[size_t(y) * stride], size_t(w) * 2) == 0;
+    CHECK(same);
+    for (int i = 0; i < 4; ++i) CHECK(std::fabs(r.frame.black[i] - fr.black[i]) < 0.01f);
+    CHECK(r.frame.white == fr.white);
+    for (int i = 0; i < 3; ++i) CHECK(r.frame.asShotNeutral[i] == fr.asShotNeutral[i]);
+    for (int i = 0; i < 9; ++i) CHECK(r.camera.colorMatrix1[i] == cam.colorMatrix1[i] && r.camera.forward1[i] == cam.forward1[i]);
+    CHECK(r.camera.flags == cam.flags && r.camera.illuminant1 == cam.illuminant1 && r.camera.illuminant2 == cam.illuminant2);
+    CHECK((r.frame.flags & PhoneFrame::kShading) == (fr.flags & PhoneFrame::kShading));
+    CHECK(r.frame.mapWidth == fr.mapWidth && r.frame.mapHeight == fr.mapHeight && r.frame.shading == fr.shading);
 }
 
 }  // namespace

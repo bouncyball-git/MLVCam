@@ -58,6 +58,11 @@ object Native {
     @JvmStatic external fun mlvThumb(path: String, opener: FileOpener?, maxSide: Int): IntArray?
     // {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}
     @JvmStatic external fun playerInfo(): DoubleArray
+    // MLVCam's own DNG still, developed as the player's frames (null: not one of ours, or
+    // unreadable): {width, height} of its picture at full size, upright; then stillRender into a
+    // bitmap of that size (ARGB_8888). `opener`: a drive's.
+    @JvmStatic external fun stillOpen(path: String, opener: FileOpener?): IntArray?
+    @JvmStatic external fun stillRender(bitmap: android.graphics.Bitmap): Boolean
     @JvmStatic external fun playerText(): String   // codec, camera and MLVI's version ("v2.0"), a line each
     @JvmStatic external fun playerSurface(surface: Surface?)
     @JvmStatic external fun playerPlay(on: Boolean)

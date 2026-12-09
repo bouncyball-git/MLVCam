@@ -25,6 +25,7 @@ add_library(mlvcam_core STATIC
   core/rec/bayer.cpp
   core/rec/sound.cpp
   core/dng/dng_writer.cpp
+  core/dng/dng_reader.cpp
   core/color/white_balance.cpp
 )
 find_package(Threads REQUIRED)
