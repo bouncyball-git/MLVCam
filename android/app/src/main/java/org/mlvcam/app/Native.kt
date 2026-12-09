@@ -36,7 +36,10 @@ object Native {
     @JvmStatic external fun setStabilization(on: Boolean): Boolean   // (the lens's OIS)
     @JvmStatic external fun sessionStart(): Long
     @JvmStatic external fun setSoundMode(processed: Boolean, gainDb: Float): Boolean   // (unprocessed or Google's; our gain)
-    @JvmStatic external fun setWhiteBalance(awbMode: Int, kelvin: Int): Boolean   // (AWB mode 1 auto, 2-8 presets; kelvin > 0: a temperature)
+    // (AWB mode 1 auto, 2-8 presets; kelvin > 0: a temperature; else neutralR, neutralB > 0: a neutral measured)
+    @JvmStatic external fun setWhiteBalance(awbMode: Int, kelvin: Int, neutralR: Float, neutralB: Float): Boolean
+    // the white of a box at the frame's centre (side: a fraction of its height): {R/G, 1, B/G, K}; empty: none (lastError())
+    @JvmStatic external fun measureWhite(size: Float): FloatArray
     @JvmStatic external fun setSoundBits(bits: Int)   // (16 or 24: the next recording's)   // (the current session's start, the sensor timestamps' clock)
     @JvmStatic external fun setDeviceRotation(degrees: Int)
 

@@ -233,6 +233,16 @@ void WhiteBalance() {
     CHECK(warm[1] == 1 && warm[0] / warm[2] > cool[0] / cool[2]);
     const double none[3] = {0, 1, 1};
     CHECK(color::kelvinOf(c, none) == 0);
+    // (forward matrices: sRGB's D65 primaries through them; none: refused)
+    double m[9];
+    CHECK(!color::cameraToSrgb(c, 5000, m));
+    const int fm[9] = {7976, 1351, 316, 2880, 7118, 2, 0, 0, 8251};   // (D50 XYZ of sRGB-like primaries)
+    for (int i = 0; i < 9; ++i) c.forward1[i] = c.forward2[i] = {fm[i], 10000};
+    c.flags |= PhoneCamera::kForward;
+    CHECK(color::cameraToSrgb(c, 5000, m));
+    // (a white-balanced white, (1, 1, 1), stays about white)
+    const double w0 = m[0] + m[1] + m[2], w1 = m[3] + m[4] + m[5], w2 = m[6] + m[7] + m[8];
+    CHECK(near(w0, 1, 0.03) && near(w1, 1, 0.03) && near(w2, 1, 0.03));
 }
 
 int main(int argc, char** argv) {

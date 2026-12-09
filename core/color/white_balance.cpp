@@ -61,13 +61,8 @@ bool Any(const M3& m) {
     return std::any_of(m.begin(), m.end(), [](double v) { return v != 0; });
 }
 
-// XYZ -> camera at `kelvin`: the calibration's matrices weighted by 1/CCT (one alone: it)
-M3 XyzToCamera(const PhoneCamera& c, double kelvin) {
-    M3 m1 = Of(c.colorMatrix1), m2 = Of(c.colorMatrix2);
-    if (c.flags & PhoneCamera::kCalibration) {
-        m1 = Mul(Of(c.calibration1), m1);
-        m2 = Mul(Of(c.calibration2), m2);
-    }
+// Two illuminants' matrices weighted by 1/CCT at `kelvin` (one alone: it)
+M3 Weighted(const PhoneCamera& c, M3 m1, M3 m2, double kelvin) {
     double t1 = illuminantKelvin(c.illuminant1), t2 = illuminantKelvin(c.illuminant2);
     if (!(c.flags & PhoneCamera::kIlluminant2) || !Any(m2) || t1 <= 0 || t2 <= 0 || t1 == t2) return m1;
     if (t1 > t2) {
@@ -78,6 +73,16 @@ M3 XyzToCamera(const PhoneCamera& c, double kelvin) {
     M3 m{};
     for (size_t i = 0; i < 9; ++i) m[i] = g * m1[i] + (1 - g) * m2[i];
     return m;
+}
+
+// XYZ -> camera at `kelvin`: the calibration's matrices (with CameraCalibration) weighted
+M3 XyzToCamera(const PhoneCamera& c, double kelvin) {
+    M3 m1 = Of(c.colorMatrix1), m2 = Of(c.colorMatrix2);
+    if (c.flags & PhoneCamera::kCalibration) {
+        m1 = Mul(Of(c.calibration1), m1);
+        m2 = Mul(Of(c.calibration2), m2);
+    }
+    return Weighted(c, m1, m2, kelvin);
 }
 
 }  // namespace
@@ -91,6 +96,15 @@ std::array<double, 3> neutralAt(const PhoneCamera& camera, double kelvin) {
         for (int k = 0; k < 3; ++k) n[size_t(r)] += m[size_t(r * 3 + k)] * xyz[k];
     if (n[1] <= 0) return {1, 1, 1};
     return {n[0] / n[1], 1, n[2] / n[1]};
+}
+
+bool cameraToSrgb(const PhoneCamera& camera, double kelvin, double out[9]) {
+    if (!(camera.flags & PhoneCamera::kForward) || !Any(Of(camera.forward1))) return false;
+    const M3 fm = Weighted(camera, Of(camera.forward1), Of(camera.forward2), kelvin);
+    const M3 srgb = {3.1338561, -1.6168667, -0.4906146, -0.9787684, 1.9161415, 0.0334540, 0.0719453, -0.2289914, 1.4052427};
+    const M3 m = Mul(srgb, fm);
+    std::copy(m.begin(), m.end(), out);
+    return true;
 }
 
 double kelvinOf(const PhoneCamera& camera, const double neutral[3]) {

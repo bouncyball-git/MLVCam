@@ -131,13 +131,33 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setStabilization(JNIEnv*, 
 
 // White balance: AWB mode (1 auto, 2-8 the camera's presets), or a temperature (kelvin > 0); kept
 // for the next open. False: lastError()
-JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setWhiteBalance(JNIEnv*, jclass, jint awbMode, jint kelvin) {
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setWhiteBalance(JNIEnv*, jclass, jint awbMode, jint kelvin, jfloat neutralR,
+                                                                      jfloat neutralB) {
     std::lock_guard<std::mutex> lk(gMutex);
     gWb.awbMode = awbMode;
     gWb.kelvin = kelvin;
+    gWb.neutralR = neutralR;
+    gWb.neutralB = neutralB;
     if (!gCamera) return JNI_TRUE;
     std::string err;
     return gCamera->setWhiteBalance(gWb, &err) ? JNI_TRUE : Fail(err);
+}
+
+// The white of a box at the frame's centre (its side a fraction of the height): {R/G, 1, B/G, its
+// temperature (K, 0: off the scale)}; empty: none (lastError())
+JNIEXPORT jfloatArray JNICALL Java_org_mlvcam_app_Native_measureWhite(JNIEnv* env, jclass, jfloat size) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    float n[3];
+    std::string err;
+    if (!gCamera) Fail("no camera open");
+    else if (!gCamera->measureWhite(size, n, &err)) Fail(err);
+    else {
+        const float v[4] = {n[0], n[1], n[2], float(gCamera->kelvinOf(n))};
+        jfloatArray a = env->NewFloatArray(4);
+        env->SetFloatArrayRegion(a, 0, 4, v);
+        return a;
+    }
+    return env->NewFloatArray(0);
 }
 
 // When the current session began, on the sensor timestamps' clock (0: none open)

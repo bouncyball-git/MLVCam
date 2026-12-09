@@ -112,6 +112,8 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
         if (rawW <= 0 || rawH <= 0) return
         coverW = rawW
         coverH = rawH
+        orient = sensorOrientation
+        mirrored = front
         val (ax, ay) = fromSensor(x.toFloat() / rawW, y.toFloat() / rawH, sensorOrientation, front)
         val (bx, by) = fromSensor((x + w).toFloat() / rawW, (y + h).toFloat() / rawH, sensorOrientation, front)
         val l = minOf(ax, bx)
@@ -407,9 +409,28 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
         canvas.drawLine(r, cy - m, r, cy + m, handle)
     }
 
+    // Manual white balance's box: a square at the raw frame's centre, its side `measureSize` of the
+    // frame's height (what Native.measureWhite averages)
+    var measureSize = 0f
+        set(v) { field = v; invalidate() }
+
+    private fun drawMeasure(canvas: Canvas) {
+        if (measureSize <= 0 || coverW <= 0) return
+        val hu = measureSize * coverH / coverW / 2
+        val hv = measureSize / 2
+        val (ax, ay) = fromSensor(0.5f - hu, 0.5f - hv, orient, mirrored)
+        val (bx, by) = fromSensor(0.5f + hu, 0.5f + hv, orient, mirrored)
+        val l = pic.left + minOf(ax, bx) * pic.width()
+        val r = pic.left + maxOf(ax, bx) * pic.width()
+        val t = pic.top + minOf(ay, by) * pic.height()
+        val b = pic.top + maxOf(ay, by) * pic.height()
+        canvas.drawRect(l, t, r, b, handle)
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (pic.isEmpty) return
         if (editing) return drawEdit(canvas)
+        drawMeasure(canvas)
         if (focusX >= 0 && focusY >= 0) {
             val half = minOf(pic.width(), pic.height()) / 24f   // (the camera's region: a twelfth of the short side)
             val cx = pic.left + focusX * pic.width()

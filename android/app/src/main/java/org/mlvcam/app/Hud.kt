@@ -99,6 +99,8 @@ class Pill(context: Context, val label: String) : TextView(context) {
     // choice is at the wheel's centre, and what does them
     var actions: (Int) -> List<String> = { emptyList() }
     var onAction: ((Int) -> Unit)? = null
+    // (the chosen one tapped again at the wheel's centre, which closes it)
+    var onChosenTap: ((Int) -> Unit)? = null
     // its width with its longest choice (what the layer keeps room for, as it changes)
     var widest = 0
         private set
@@ -615,6 +617,95 @@ class CropBar(context: Context) : LinearLayout(context) {
             c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
         }
     }
+}
+
+// A white balance's panel, in the record buttons' place (the picture seen meanwhile): Kelvin, a
+// temperature by a slider (2000 to 10000 K by 50) and a few usual ones; Manual, the white of
+// something white or grey filling the box at the picture's centre, measured
+class WbPanel(context: Context) : LinearLayout(context) {
+    var onKelvin: ((Int) -> Unit)? = null
+    var onMeasure: (() -> Unit)? = null
+    var done: (() -> Unit)? = null
+    var manual = false
+        private set
+    private var kelvin = 5600
+    private val title = panelTitle(context, "Kelvin")
+    private val slider = sliderRow(context, "Temp")
+    private val quick = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dpi(2f), 0, dpi(4f)) }
+    private val quickChips = listOf(2800, 3200, 4300, 5600, 6500, 7500).map { k ->
+        TextView(context).apply {
+            text = "$k"
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            setPadding(0, dpi(6f), 0, dpi(6f))
+            setOnClickListener { setKelvin(k, true) }
+        }
+    }
+    private val note = TextView(context).apply {
+        textSize = 11f
+        typeface = Look.SANS
+        fontFeatureSettings = "tnum"
+        setTextColor(Look.TEXT)
+        gravity = Gravity.CENTER
+        setPadding(0, dpi(2f), 0, dpi(4f))
+    }
+    private val measure = TextView(context).apply {
+        text = "Measure"
+        textSize = 12.5f
+        typeface = Look.SANS_BOLD
+        setTextColor(Look.ON_TEXT)
+        gravity = Gravity.CENTER
+        setPadding(dpi(18f), dpi(8f), dpi(18f), dpi(8f))
+        background = panelDrawable(this, 14f, Look.ON)
+        setOnClickListener { onMeasure?.invoke() }
+    }
+
+    init {
+        orientation = VERTICAL
+        background = panelDrawable(this, 16f, 0xB3000000.toInt())
+        setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(2f))
+        isClickable = true
+        addView(title)
+        slider.third.max = (10000 - 2000) / 50
+        slider.third.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: android.widget.SeekBar, p: Int, user: Boolean) { if (user) setKelvin(2000 + p * 50, true) }
+            override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+            override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+        })
+        slider.second.setOnClickListener { setKelvin(5600, true) }   // (a tap on the value: daylight)
+        addView(slider.first)
+        for (c in quickChips) quick.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(2f), 0, dpi(2f), 0) })
+        addView(quick)
+        addView(note)
+        addView(measure, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dpi(2f) })
+        addView(panelDone(context) { done?.invoke() })
+    }
+
+    fun show(manual: Boolean) {
+        this.manual = manual
+        title.text = if (manual) "Manual white balance" else "Kelvin"
+        slider.first.visibility = if (manual) GONE else VISIBLE
+        quick.visibility = if (manual) GONE else VISIBLE
+        measure.visibility = if (manual) VISIBLE else GONE
+        note.visibility = if (manual) VISIBLE else GONE
+    }
+
+    fun setKelvin(k: Int, fromUser: Boolean = false) {
+        kelvin = k.coerceIn(2000, 10000)
+        slider.third.progress = (kelvin - 2000) / 50
+        slider.second.text = "$kelvin K"
+        quickChips.forEachIndexed { i, c ->
+            val on = listOf(2800, 3200, 4300, 5600, 6500, 7500)[i] == kelvin
+            c.typeface = if (on) Look.SANS_BOLD else Look.SANS
+            c.setTextColor(if (on) Look.ON_TEXT else Look.TEXT)
+            c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
+        }
+        if (fromUser) onKelvin?.invoke(kelvin)
+    }
+
+    // Manual's line: what was measured, or how to
+    fun setNote(t: String) { note.text = t }
 }
 
 // The sound's settings, a small panel at the centre (a tap on the meter): the microphone
@@ -1179,6 +1270,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     private val scrim = View(context).apply { visibility = GONE; setOnClickListener { closePicker() } }
     private val picker = Wheel(context).apply { visibility = GONE; done = { closePicker() } }
+    val wbPanel = WbPanel(context).apply { visibility = GONE }
     private val pull = PullPanel(context).apply { visibility = GONE; done = { closePicker() } }
     private val soundPanel = SoundPanel(context).apply { visibility = GONE; done = { closePicker() } }
     val cropBar = CropBar(context).apply { visibility = GONE }
@@ -1230,6 +1322,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         addView(pull)
         addView(soundPanel)
         addView(cropBar)
+        addView(wbPanel)
         addView(note)
     }
 
@@ -1313,6 +1406,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 if (!p.isEnabled) { message("${p.label.lowercase()}: not now"); return }
                 if (p.items.isEmpty()) return
                 openPicker(p.label, p.items, p.selection, anchor, p.actions, { p.onAction?.invoke(it) }) { p.choose(it) }
+                picker.done = { closePicker(); p.onChosenTap?.invoke(p.selection) }
             }
             t != null -> {
                 val (box, off, on) = t
@@ -1447,6 +1541,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     private fun openPicker(title: String, items: List<String>, selection: Int, anchor: RectF,
                            actions: (Int) -> List<String> = { emptyList() }, act: ((Int) -> Unit)? = null, chosen: (Int) -> Unit) {
         pickerAt = anchor
+        picker.done = { closePicker() }
         picker.contentDescription = title
         picker.set(items, selection, chosen, anchor.width())
         // (the centre's choice's actions under the wheel, as it turns)
@@ -1511,6 +1606,20 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         requestLayout()
     }
 
+    // A white balance's panel (Kelvin or Manual) in the record buttons' place
+    fun openWb(manual: Boolean) {
+        closePicker()
+        wbPanel.show(manual)
+        wbPanel.visibility = VISIBLE
+        requestLayout()
+    }
+
+    fun closeWb() {
+        if (wbPanel.visibility == GONE) return
+        wbPanel.visibility = GONE
+        requestLayout()
+    }
+
     fun closeCrop() {
         if (cropBar.visibility == GONE) return
         cropBar.visibility = GONE
@@ -1555,6 +1664,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         pull.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
         soundPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
         cropBar.measure(MeasureSpec.makeMeasureSpec(min(dpi(360f), inner), MeasureSpec.EXACTLY), any)
+        wbPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(340f), inner), MeasureSpec.EXACTLY), any)
         extras.measure(MeasureSpec.makeMeasureSpec(picker.measuredWidth, MeasureSpec.EXACTLY), any)
     }
 
@@ -1624,11 +1734,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             place(record, (ox - recAt - record.measuredWidth / 2).toInt(), (oy - inward - record.measuredHeight / 2).toInt())
         }
         // (the dial: in MF alone; while a crop is edited, its bar in the buttons' place)
-        val editing = cropBar.visibility == VISIBLE
+        val editing = cropBar.visibility == VISIBLE || wbPanel.visibility == VISIBLE
         focus.visibility = if (focusShown && focus.isEnabled && !editing) VISIBLE else INVISIBLE
         record.visibility = if (editing) INVISIBLE else VISIBLE
         still.visibility = if (editing) INVISIBLE else VISIBLE
         place(cropBar, (w - cropBar.measuredWidth) / 2, infoTop - gap - cropBar.measuredHeight)
+        place(wbPanel, (w - wbPanel.measuredWidth) / 2, infoTop - gap - wbPanel.measuredHeight)
 
         scrim.layout(0, 0, w, h)
         pickerAt?.let { a ->

@@ -87,6 +87,10 @@ class MainActivity : Activity() {
     private var freeRatio = 0f
     private var rawBits = 10   // (the camera's, lately: the data rate's estimate)
     private var wbIndex = 0    // WBS
+    private var wbKelvin = 5600            // Kelvin's
+    private var wbR = 0f                   // Manual's neutral measured (R/G, B/G; 0: none yet)
+    private var wbB = 0f
+    @Volatile private var wbQueued = false   // (the worker sets the latest, once)
     private var fps = 30
     // exposure: auto (AE, AE lock as the box says) unless ISO and shutter are set: manual
     private var isoChoices = listOf(100)
@@ -245,18 +249,46 @@ class MainActivity : Activity() {
             worker.execute { if (!Native.setStabilization(on)) ui.post { toast("OIS: ${Native.lastError()}") } }
         }
         // white balance: the camera's auto or presets, or a temperature (kept by the native side for each open)
+        // (Kelvin and Manual: their panels, chosen or tapped again)
         val wbSaved = prefs.getString("wb", "Auto")
         wbIndex = WBS.indexOfFirst { it.label == wbSaved }.coerceAtLeast(0)
+        wbKelvin = prefs.getInt("wbK", 5600)
+        wbR = prefs.getFloat("wbR", 0f)
+        wbB = prefs.getFloat("wbB", 0f)
         hud.wb.items = WBS.map { it.label }
         hud.wb.setSelection(wbIndex)
-        WBS[wbIndex].let { Native.setWhiteBalance(it.awbMode, it.kelvin) }
+        applyWb()
         hud.wb.onSelect = { pos ->
-            WBS.getOrNull(pos)?.let { w ->
+            if (pos in WBS.indices) {
                 wbIndex = pos
-                prefs.edit().putString("wb", w.label).apply()
-                worker.execute { if (!Native.setWhiteBalance(w.awbMode, w.kelvin)) ui.post { toast("WB: ${Native.lastError()}") } }
+                prefs.edit().putString("wb", WBS[pos].label).apply()
+                applyWb()
+                if (pos == WB_KELVIN || pos == WB_MANUAL) openWbPanel(pos == WB_MANUAL)
+                else closeWbPanel()
             }
         }
+        hud.wb.onChosenTap = { pos -> if (pos == WB_KELVIN || pos == WB_MANUAL) openWbPanel(pos == WB_MANUAL) }
+        hud.wbPanel.onKelvin = { k ->
+            wbKelvin = k
+            prefs.edit().putInt("wbK", k).apply()
+            applyWb()
+        }
+        hud.wbPanel.onMeasure = {
+            hud.wbPanel.setNote("measuring…")
+            worker.execute {
+                val v = Native.measureWhite(MEASURE_SIZE)
+                val e = if (v.size < 4) Native.lastError() else ""
+                ui.post {
+                    if (v.size < 4) return@post hud.wbPanel.setNote(e)
+                    wbR = v[0]
+                    wbB = v[2]
+                    prefs.edit().putFloat("wbR", wbR).putFloat("wbB", wbB).apply()
+                    applyWb()
+                    hud.wbPanel.setNote(measuredText(v[3]))
+                }
+            }
+        }
+        hud.wbPanel.done = { closeWbPanel() }
         shutterPill.items = listOf("auto") + SHUTTERS.map { it.first }
         shutterPill.onSelect = onSelect@{ pos ->
             val v = pos - 1
@@ -919,6 +951,42 @@ class MainActivity : Activity() {
         return if (a[4] == 0) null else a
     }
 
+    // --- white balance ---
+
+    // The choice to the camera (a slider's many: the worker sets the latest, once)
+    private fun applyWb() {
+        if (wbQueued) return
+        wbQueued = true
+        worker.execute {
+            wbQueued = false
+            val i = wbIndex
+            val ok = when {
+                i == WB_KELVIN -> Native.setWhiteBalance(0, wbKelvin, 0f, 0f)
+                i == WB_MANUAL && wbR > 0 && wbB > 0 -> Native.setWhiteBalance(0, 0, wbR, wbB)
+                i == WB_MANUAL -> Native.setWhiteBalance(1, 0, 0f, 0f)   // (none measured yet: auto)
+                else -> Native.setWhiteBalance(WBS[i].awbMode, 0, 0f, 0f)
+            }
+            if (!ok) ui.post { toast("WB: ${Native.lastError()}") }
+        }
+    }
+
+    private fun measuredText(k: Float) = String.format(Locale.US, "measured: R/G %.3f · B/G %.3f%s", wbR, wbB,
+        if (k > 0) String.format(Locale.US, " · ≈%d K", (k.toInt() + 50) / 100 * 100) else "")
+
+    private fun openWbPanel(manual: Boolean) {
+        stopCropEdit()
+        hud.openWb(manual)
+        hud.wbPanel.setKelvin(wbKelvin)
+        hud.wbPanel.setNote(if (wbR > 0) measuredText(0f) + "\nfill the box with white or grey to measure again"
+            else "fill the box with something white or grey, lit, then Measure")
+        overlay.measureSize = if (manual) MEASURE_SIZE else 0f
+    }
+
+    private fun closeWbPanel() {
+        hud.closeWb()
+        overlay.measureSize = 0f
+    }
+
     // --- the free crop, full screen ---
 
     private fun freeKey() = cameras.getOrNull(cameraIndex)?.let { "free ${it.id}/${it.physicalId} ${size.width}x${size.height}" }
@@ -943,6 +1011,7 @@ class MainActivity : Activity() {
         if (recording) return hud.message("not while recording")
         val a = recordArea() ?: return hud.message("the camera isn't ready")
         if (magnify > 1) setMagnify(1f, 0.5f, 0.5f)
+        closeWbPanel()   // (its place the crop's bar's)
         overlay.startEdit(a[2], a[3], a[0], a[1], size.width, size.height, modes.sensorOrientation, modes.front)
         // (the shape kept as it was locked, if the frame has it still; else free: the frame not changed)
         if (freeRatio > 0 && kotlin.math.abs(a[0].toFloat() / a[1] - freeRatio) > 0.02f * freeRatio) freeRatio = 0f
@@ -1287,13 +1356,14 @@ class MainActivity : Activity() {
             line.add(Seg(shutter, "shutter", samples = listOf("1/8888")))
             line.add(Seg("ISO ${s.iso}", "iso", samples = listOf("ISO 88888")))
             line.add(Seg(if (manual) "M" else if (lockBox.isChecked) "AE·L" else "AE", "lock", samples = listOf("AE·L")))
-            // (auto: the temperature it has, to a hundred; a preset by its name; a temperature as set)
-            val w = WBS[wbIndex]
+            // (auto: the temperature it has, to a hundred; a preset by its name; Kelvin's as set;
+            // Manual's, not measured yet: auto's meanwhile)
             val k = (s.wbKelvin + 50) / 100 * 100
             line.add(Seg(when {
-                w.kelvin > 0 -> "${w.kelvin}K"
-                w.awbMode == 1 -> if (k > 0) "AWB ${k}K" else "AWB"
-                else -> w.label
+                wbIndex == WB_KELVIN -> "${wbKelvin}K"
+                wbIndex == WB_MANUAL -> if (wbR > 0) "Manual" else "Manual?"
+                WBS[wbIndex].awbMode == 1 -> if (k > 0) "AWB ${k}K" else "AWB"
+                else -> WBS[wbIndex].label
             }, "wb", samples = listOf("AWB 88800K", "Fluorescent")))
             // (the back ones by their zoom, the front ones whole: "front 18mm")
             fun lensText(c: CameraChoice) = if (c.label.startsWith("front")) c.label else c.label.substringBefore(' ')
@@ -1364,6 +1434,7 @@ class MainActivity : Activity() {
     companion object {
         const val TAG = "MLVCam"
         const val REQUEST_DRIVE = 3
+        const val MEASURE_SIZE = 0.125f   // (Manual WB's box: its side, of the frame's height)
     }
 }
 

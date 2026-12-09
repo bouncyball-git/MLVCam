@@ -449,8 +449,69 @@ bool Camera::setWhiteBalance(const WhiteBalance& w, std::string* error) {
     wb_ = w;
     if (!session_) return true;   // (applied as the session starts)
     if (!ApplyExposure(error)) return false;
-    LOGI("white balance: %s%d", w.kelvin > 0 ? "K " : "AWB mode ", w.kelvin > 0 ? w.kelvin : w.awbMode);
+    if (w.kelvin > 0) LOGI("white balance: %d K", w.kelvin);
+    else if (w.neutralR > 0 && w.neutralB > 0) LOGI("white balance: measured, neutral %.3f 1 %.3f", w.neutralR, w.neutralB);
+    else LOGI("white balance: AWB mode %d", w.awbMode);
     return true;
+}
+
+double Camera::kelvinOf(const float n[3]) const {
+    const double d[3] = {n[0], n[1], n[2]};
+    return color::kelvinOf(camera_, d);
+}
+
+bool Camera::measureWhite(float size, float out[3], std::string* error) {
+    std::unique_lock<std::mutex> lk(mutex_);
+    if (!session_) {
+        if (error) *error = "the camera isn't running";
+        return false;
+    }
+    measureSize_ = std::clamp(size, 0.02f, 1.0f);
+    measureAsked_ = true;
+    measureDone_ = false;
+    if (!stillCv_.wait_for(lk, std::chrono::seconds(2), [this] { return measureDone_; })) {
+        measureAsked_ = false;
+        if (error) *error = "no frame came";
+        return false;
+    }
+    if (measured_[0] <= 0) {
+        if (error) *error = "too dark or clipped: fill the box with something white or grey, lit";
+        return false;
+    }
+    for (int i = 0; i < 3; ++i) out[i] = float(measured_[i]);
+    return true;
+}
+
+// (the frame's callback, under mutex_) the box's 2x2 cells from an R on: their R, G, B means over
+// black; a cell with a value near white left out
+void Camera::Measure(const uint16_t* px, size_t stride) {
+    measureAsked_ = false;
+    measureDone_ = true;
+    measured_[0] = measured_[1] = measured_[2] = 0;
+    const int side = std::max(8, int(rawH_ * measureSize_)) / 2 * 2;
+    const int x0 = offX_ + std::max(0, (rawW_ - side) / 2) / 2 * 2, y0 = offY_ + std::max(0, (rawH_ - side) / 2) / 2 * 2;
+    const float clip = float(camera_.whiteLevel) * 0.95f;
+    double sum[4] = {0, 0, 0, 0};
+    long cells = 0, all = 0;
+    for (int y = y0; y + 1 < std::min(rawH_, y0 + side); y += 2)
+        for (int x = x0; x + 1 < std::min(rawW_, x0 + side); x += 2) {
+            const uint16_t v[4] = {px[size_t(y) * stride + x], px[size_t(y) * stride + x + 1], px[size_t(y + 1) * stride + x],
+                                   px[size_t(y + 1) * stride + x + 1]};
+            ++all;
+            if (std::max({v[0], v[1], v[2], v[3]}) >= clip) continue;
+            for (int k = 0; k < 4; ++k) {
+                const int bx = (x + (k & 1)) & 1, by = (y + (k >> 1)) & 1;
+                sum[k] += std::max(0.0f, float(v[k]) - blackPattern_[by * 2 + bx]);
+            }
+            ++cells;
+        }
+    // (R, G, G, B; at least half the box unclipped and some light in it)
+    if (cells < all / 2 || cells == 0) return;
+    const double r = sum[0] / cells, g = (sum[1] + sum[2]) / (2.0 * cells), b = sum[3] / cells;
+    if (g < float(camera_.whiteLevel) * 0.02f || r <= 0 || b <= 0) return;
+    measured_[0] = r / g;
+    measured_[1] = 1;
+    measured_[2] = b / g;
 }
 
 // The camera's colour transform while its white balance is its own (a temperature's then takes it on)
@@ -487,15 +548,22 @@ bool Camera::ApplyExposure(std::string* error) {
     // White balance: the camera's (auto held with AE, or magnified), or a temperature: AWB off, the
     // calibration's gains at it, the camera's colour transform lately (the preview's colours alone:
     // the raw frames carry the neutral)
-    if (wb_.kelvin > 0) {
-        const auto n = color::neutralAt(camera_, wb_.kelvin);
+    if (wb_.kelvin > 0 || (wb_.neutralR > 0 && wb_.neutralB > 0)) {
+        const auto n = wb_.kelvin > 0 ? color::neutralAt(camera_, wb_.kelvin)
+                                      : std::array<double, 3>{wb_.neutralR, 1.0, wb_.neutralB};
         const float gains[4] = {float(1 / n[0]), 1, 1, float(1 / n[2])};
+        // (the preview's colours: the lens's forward matrices at the temperature, else the camera's lately)
         ACameraMetadata_rational t[9];
+        double m[9];
+        const double k = wb_.kelvin > 0 ? wb_.kelvin : color::kelvinOf(camera_, n.data());
+        const bool own = color::cameraToSrgb(camera_, k > 0 ? k : 5000, m);
         {
             std::lock_guard<std::mutex> lk(wbMutex_);
-            wbKelvinNow_ = wb_.kelvin;
+            wbKelvinNow_ = std::max(1, wb_.kelvin);   // (1: a neutral measured)
             std::copy_n(n.data(), 3, wbNeutral_);
-            for (int i = 0; i < 9; ++i) t[i] = wbTransformKnown_ ? wbTransform_[i] : ACameraMetadata_rational{i % 4 == 0 ? 1 : 0, 1};
+            for (int i = 0; i < 9; ++i)
+                t[i] = own ? ACameraMetadata_rational{int32_t(std::lround(m[i] * 10000)), 10000}
+                     : wbTransformKnown_ ? wbTransform_[i] : ACameraMetadata_rational{i % 4 == 0 ? 1 : 0, 1};
         }
         const uint8_t off = ACAMERA_CONTROL_AWB_MODE_OFF, manual = ACAMERA_COLOR_CORRECTION_MODE_TRANSFORM_MATRIX;
         ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AWB_MODE, 1, &off);
@@ -612,6 +680,10 @@ void Camera::OnImage(void* self, AImageReader* reader) {
             }
             {
                 std::lock_guard<std::mutex> lk(c->mutex_);
+                if (c->measureAsked_) {
+                    c->Measure(px, stride);
+                    c->stillCv_.notify_all();
+                }
                 c->frameTimes_.push_back(ts);
                 while (c->frameTimes_.size() > 31) c->frameTimes_.pop_front();
                 for (auto& s : c->stills_) {

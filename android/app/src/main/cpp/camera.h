@@ -56,12 +56,14 @@ struct Exposure {
     int64_t exposureNs = 0;   // 0: half the frame (180 degrees)
 };
 
-// White balance: the camera's own (CONTROL_AWB_MODE: 1 auto, 2 to 8 its presets), or a colour
-// temperature (`kelvin` > 0: AWB off, the gains of the lens's calibration at it; the frames' as-shot
-// neutral that, as the stills' and recordings')
+// White balance: the camera's own (CONTROL_AWB_MODE: 1 auto, 2 to 8 its presets), a colour
+// temperature (`kelvin` > 0: the lens's calibration's neutral at it), or a neutral measured
+// (`neutralR`, `neutralB` > 0, green 1). The last two: AWB off, the gains of that neutral, the
+// frames' as-shot neutral that (the stills' and recordings')
 struct WhiteBalance {
     int awbMode = 1;
     int kelvin = 0;
+    float neutralR = 0, neutralB = 0;
 };
 
 // Focus, apart from exposure: continuous (AF-C), once on a tap and then held (AF-S), or set (MF)
@@ -140,6 +142,11 @@ public:
     // The lens's optical stabilization (OIS) on or off (kept: applied as a session starts)
     bool setStabilization(bool on, std::string* error);
     bool setWhiteBalance(const WhiteBalance& w, std::string* error);
+    // The raw frame's white in a box at its centre (`size`: its side, a fraction of the frame's
+    // height), black taken off, clipped cells left out: {R/G, 1, B/G} of the next frame (waits for
+    // it). False: no frame, or too dark or clipped
+    bool measureWhite(float size, float out[3], std::string* error);
+    double kelvinOf(const float n[3]) const;   // (a neutral's temperature by this lens's calibration; 0: none)
     // When the current session began, on the sensor timestamps' clock: its frames are later, the
     // last session's earlier (the preview tells them apart by it)
     int64_t sessionStartNs() const { return sessionStartNs_; }
@@ -252,6 +259,11 @@ private:
     ACameraMetadata_rational wbTransform_[9] = {};
     bool wbTransformKnown_ = false;
     void KeepTransform(const ACameraMetadata* r);
+    // (measureWhite's: asked, its box's side, the result; under mutex_)
+    bool measureAsked_ = false, measureDone_ = false;
+    float measureSize_ = 0.125f;
+    double measured_[3] = {0, 0, 0};
+    void Measure(const uint16_t* px, size_t stride);
     std::atomic<bool> oisLogged_{false};
     std::atomic<int> oisResults_{0};
     void LogOis(const ACameraMetadata* r);
