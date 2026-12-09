@@ -143,12 +143,14 @@ A cinema camera's: the picture first, the controls small at its edges on thin gl
 (`android/.../Hud.kt`), upright as the phone is held, portrait or landscape. The activity itself
 stays portrait, so the preview and the camera session never restart (a recording goes on through
 a turn): only the layer of controls turns, laid out for each. It takes the whole screen: the
-system bars hidden (a swipe from an edge shows them a while); in landscape the side with the
-camera's hole keeps its controls in by the hole's depth, clear of it and of the system's green
-camera/microphone indicator.
+system bars hidden (a swipe from an edge shows them a moment; back for good, after another app's
+window or the shade, they're hidden again at once); in landscape the side with the camera's hole
+keeps its controls in by the hole's depth, clear of it. The system's green camera/microphone
+indicator is Android's own (no app can hide it; after a few seconds it shrinks to a dot): the
+controls take no notice of it.
 
 - Along the top, centred, a balloon for each setting: the frame rate, shutter, ISO, exposure (AE
-  auto, AE·L locked, M manual), the lens (0.5×, 1×, …), the format, the codec, the focus mode. A
+  auto, AE·L locked, M manual), the lens (as its choices: "1× 24mm", "0.5× 12mm", …), the format, the codec, the focus mode. A
   tap opens its choices under it as a wheel, no window round it: five of them, the chosen one in a
   balloon at the centre (near the list's ends, at its place), the others fainter toward the ends;
   turned, it takes the choice it stops on; a tap on the chosen one closes it.

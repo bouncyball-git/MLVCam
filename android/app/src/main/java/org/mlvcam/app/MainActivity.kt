@@ -512,9 +512,10 @@ class MainActivity : Activity() {
                 hole[edge] = maxOf(hole[edge], depth.toInt())
             }
             hud.setHole(hole)
-            // where the system shows that the camera and microphone are on (green; it can't be
-            // hidden): the controls clear of it
-            if (Build.VERSION.SDK_INT >= 31) hud.setPrivacy(insets.privacyIndicatorBounds)
+            // (the system's bars back for good, not a swipe's moment: e.g. after another app's
+            // window, the shade: hidden again at once; the camera and microphone's green
+            // indicator is the system's own, no app hides it: the controls take no notice of it)
+            if (Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.systemBars())) ui.post { hideSystemBars() }
             insets
         }
         // (debug: the layer turned as given, for screenshots: am start ... --ei turn 90)
@@ -1600,8 +1601,8 @@ class MainActivity : Activity() {
                 else -> WBS[wbIndex].label
             }, "wb", samples = listOf("AWB 88800K", "Fluorescent")))
             // (the back ones by their zoom, the front ones whole: "front 18mm")
-            fun lensText(c: CameraChoice) = if (c.label.startsWith("front")) c.label else c.label.substringBefore(' ')
-            cameras.getOrNull(cameraIndex)?.let { line.add(Seg(lensText(it), "lens", samples = cameras.map { c -> lensText(c) })) }
+            // (as in its choices: zoom and 35 mm equivalent, "1× 24mm")
+            cameras.getOrNull(cameraIndex)?.let { line.add(Seg(it.label, "lens", samples = cameras.map { c -> c.label })) }
             // (always there: a lens without it says so)
             line.add(Seg(if (!modes.ois) "no OIS" else if (hud.ois.isChecked) "OIS" else "OIS off", "ois",
                 if (modes.ois && hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off", "no OIS")))

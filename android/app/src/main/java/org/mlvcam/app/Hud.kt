@@ -1567,15 +1567,6 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         requestLayout()
     }
 
-    // the privacy indicator's place (the screen's), where the system shows that the camera and
-    // microphone are on: no control under it
-    private var privacy: android.graphics.Rect? = null
-    fun setPrivacy(r: android.graphics.Rect?) {
-        if (r == privacy || (r != null && r.isEmpty && privacy == null)) return
-        privacy = r?.takeIf { !it.isEmpty }?.let { android.graphics.Rect(it) }
-        requestLayout()
-    }
-
     // the camera's hole itself (the screen's): no control on it
     private var holeBoxes: List<android.graphics.Rect> = emptyList()
     fun setHoleBox(boxes: List<android.graphics.Rect>) {
@@ -1608,7 +1599,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     }
 
     // what the controls keep clear of: the cutout's edge in portrait (the status under it); in
-    // landscape the side the system's overlays are on (the camera's hole, the privacy indicator),
+    // landscape the side the camera's hole is on,
     // all of that side's controls in by as far as they reach
     private fun insets(): IntArray {
         if (!landscape) return cutout()
