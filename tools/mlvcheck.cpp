@@ -1,6 +1,6 @@
 // mlvcheck FILE.MLV [--native]
 // Reads a recording as MLV-App would take it (strictly: --native lets MLVCam's own PCAM and PFRM
-// blocks through) and says what's in it.
+// blocks through; an MLV v2.1 is read so, said not yet MLV-App's) and says what's in it.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mlv/mlv_reader.h"
@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <string>
 
 int main(int argc, char** argv) {
@@ -16,12 +17,20 @@ int main(int argc, char** argv) {
         return 2;
     }
     const bool native = argc > 2 && std::strcmp(argv[2], "--native") == 0;
-    mlvcam::Reader r;
+    auto reader = std::make_unique<mlvcam::Reader>();
     std::string error;
-    if (!r.open(argv[1], &error, !native)) {
-        std::fprintf(stderr, "BAD: %s\n", error.c_str());
-        return 1;
+    bool v21 = false;
+    if (!reader->open(argv[1], &error, !native)) {
+        // (an MLV v2.1: its own blocks are its version's; read as with --native)
+        v21 = error.find("(MLV v2.1)") != std::string::npos;
+        reader = std::make_unique<mlvcam::Reader>();
+        std::string again;
+        if (!v21 || !reader->open(argv[1], &again, false)) {
+            std::fprintf(stderr, "BAD: %s\n", (v21 ? again : error).c_str());
+            return 1;
+        }
     }
+    const mlvcam::Reader& r = *reader;
     const auto& m = r.mlvi();
     const auto& ri = r.rawi().raw_info;
     std::printf("%.8s, %zu file(s), GUID %016llx, video class 0x%x, %.3f fps\n",
@@ -44,6 +53,7 @@ int main(int argc, char** argv) {
     std::printf("\nblocks:");
     for (const auto& b : r.blockCounts()) std::printf(" %s %u", b.type.c_str(), b.count);
     std::printf("\nphone metadata: %d DEBG-wrapped, %d native", r.metaDebgBlocks(), r.metaNativeBlocks());
+    if (v21) std::printf(" (MLV v2.1: PCAM and PFRM blocks, which MLV-App doesn't know yet)");
     if (r.hasCamera()) {
         const auto& c = r.camera();
         std::printf("; PCAM %s %s, camera %s, illuminants %u/%u", c.manufacturer.c_str(), c.model.c_str(),

@@ -78,7 +78,11 @@ void Writer::fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const {
     const RecordingInfo& r = info_;
 
     auto mlvi = Block<mlv_file_hdr_t>("MLVI");
-    std::memcpy(mlvi.versionString, MLV_VERSION_STRING, sizeof MLV_VERSION_STRING);
+    // (v2.1 only with the records native: a file without them, or with them in DEBG, is v2.0)
+    if (r.metaForm == MetaForm::Native && hasCamera_)
+        std::memcpy(mlvi.versionString, MLV_VERSION_STRING_PHONE, sizeof MLV_VERSION_STRING_PHONE);
+    else
+        std::memcpy(mlvi.versionString, MLV_VERSION_STRING, sizeof MLV_VERSION_STRING);
     mlvi.fileGuid = guid_;
     mlvi.fileNum = fileNum;
     mlvi.videoClass = videoClass();

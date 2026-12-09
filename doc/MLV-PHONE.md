@@ -1,7 +1,7 @@
 # MLVCam's MLV files: phone metadata
 
 MLVCam writes MLV v2.0 files: Magic Lantern's blocks, byte for byte (`core/mlv/mlv_blocks.h`),
-`"v2.0"` in MLVI. A phone's raw frames need more than MLV v2.0 holds: two colour matrices, the
+`"v2.0"` in MLVI (or, as an option, MLV v2.1: below). A phone's raw frames need more than MLV v2.0 holds: two colour matrices, the
 forward matrices, and for each frame its white balance, its black and white levels, its noise
 profile and its lens shading map. MLVCam stores those in two records, **PCAM** (the camera, once)
 and **PFRM** (a frame), defined here.
@@ -12,7 +12,7 @@ MLV-App and MLVRaw Lab take a block type they don't know as damage (MLV-App then
 128 MB byte by byte for a block it knows). They skip `NULL`, `BKUP` and `DEBG` blocks by their size
 without reading them. So a record goes in one of two forms, the same bytes after the header:
 
-- **DEBG form** (the default; every MLV reader opens the file):
+- **DEBG form**, MLV v2.0 (the default; every MLV reader opens the file):
 
   | Bytes | |
   |---|---|
@@ -23,7 +23,7 @@ without reading them. So a record goes in one of two forms, the same bytes after
   | ... | the record's body |
   | 0..7 | zeros up to a multiple of 8 (outside `length`, inside `blockSize`) |
 
-- **Native form** (an option; only readers that know the records open the file well):
+- **Native form**, MLV v2.1 (an option; only readers that know the records open the file well):
 
   | Bytes | |
   |---|---|
@@ -64,30 +64,16 @@ So the two forms above are two versions of the format, said in MLVI's `versionSt
 MLVRaw Lab reads both forms and writes either (its MLV export's "MLV 2.0 (compatible)" and "MLV
 2.1").
 
-### To do in MLVCam (planned 9 December 2026, not yet built)
+### In MLVCam (built 9 December 2026)
 
-The form option exists (`MetaForm::Debg` / `Native`, `RecordingInfo::metaForm`, `mlv_synth
---native`); the app passes `false` for it (`Native.startRecording(..., false, ...)` in
-MainActivity), and MLVI says "v2.0" in both forms.
-
-1. `core/mlv/mlv_blocks.h`: a second version string, `MLV_VERSION_STRING_PHONE "v2.1"`;
-   `versionString`'s comment: "v2.0"; "v2.1": PCAM and PFRM blocks.
-2. `core/mlv/mlv_writer.cpp` (`Writer::fileHeaders`, MLVI): "v2.1" when `metaForm == Native`, else
-   "v2.0". `mlv_writer.h`: `metaForm`'s comment "Native: an MLV v2.1 (PCAM, PFRM blocks); Debg:
-   v2.0".
-3. The app: a setting "MLV 2.1" (off by default: 2.0), kept in the prefs ("mlv21"), passed as
-   `nativeMeta`, disabled while recording (`setModeControls`). Its help: 2.1 keeps the phone
-   metadata in blocks of its own, which MLV-App and FFmpeg don't open well yet; 2.0 opens
-   everywhere.
-4. `core/mlv/mlv_reader.cpp`, strict mode ("as MLV-App takes it"): PCAM / PFRM in a "v2.1" file
-   still unknown to MLV-App, said so ("block 'PCAM' (MLV v2.1) unknown to MLV-App");
-   `tools/mlvcheck.cpp`: a v2.1 file read as with `--native` (its blocks let through, the version
-   printed), with a note that MLV-App doesn't know them yet. Today it says "BAD: ... block 'PCAM'
-   unknown to MLV-App" for a `mlv_synth --native` file.
-5. `tests/test_mlv.cpp` (TestRecording): `versionString` "v2.1" for `MetaForm::Native`, "v2.0"
-   for Debg.
-6. This document: the two forms' labels above ("DEBG form": MLV v2.0; "Native form": MLV v2.1),
-   and this list out once built.
+- `MLV_VERSION_STRING_PHONE` "v2.1" (`core/mlv/mlv_blocks.h`); `Writer::fileHeaders` writes it in
+  MLVI when `metaForm == Native` and the recording has its PCAM, else "v2.0".
+- The app: "MLV 2.1: on/off" under the codec's choices (off by default: 2.0; kept as "mlv21"; not
+  while recording, as the codecs); the codec's balloon "LJ92 lossless · 2.1" when on.
+- The strict reader (as MLV-App takes it): PCAM / PFRM in a v2.1 file "block 'PCAM' (MLV v2.1)
+  unknown to MLV-App"; `mlvcheck` reads a v2.1 file as with `--native`, its version printed, "MLV
+  v2.1: PCAM and PFRM blocks, which MLV-App doesn't know yet".
+- Tests: a native-form recording says "v2.1", the DEBG form "v2.0".
 
 All numbers are little-endian. `srational` is an i32 numerator and an i32 denominator (Android's
 `Rational`, DNG's SRATIONAL). Matrices are 3x3, by rows. Strings are a u16 byte count and that

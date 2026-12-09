@@ -68,6 +68,8 @@ struct RecordingInfo {
     int64_t startUnixSeconds = 0;
 
     std::string software = "MLVCam";  // VERS
+    // the phone's records: Debg, in DEBG blocks (an MLV v2.0, every reader's); Native, PCAM and
+    // PFRM blocks of their own (an MLV v2.1)
     MetaForm metaForm = MetaForm::Debg;
     uint32_t blockAlign = 4096;  // headers and slots are multiples of this (512 or more, a power of two)
     uint32_t payloadAlign = 64;  // where frame data starts in a slot (a power of two)

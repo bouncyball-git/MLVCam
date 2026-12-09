@@ -25,6 +25,7 @@
 #endif
 
 #define MLV_VERSION_STRING "v2.0"
+#define MLV_VERSION_STRING_PHONE "v2.1"   /* MLVCam's own blocks in it: PCAM and PFRM */
 
 #define MLV_VIDEO_CLASS_RAW 0x01
 #define MLV_VIDEO_CLASS_YUV 0x02
@@ -59,7 +60,7 @@ typedef struct {
 typedef struct {
     uint8_t fileMagic[4];     /* MLVI */
     uint32_t blockSize;
-    uint8_t versionString[8]; /* "v2.0" */
+    uint8_t versionString[8]; /* "v2.0"; "v2.1": PCAM and PFRM blocks */
     uint64_t fileGuid;        /* the same in every file of a recording */
     uint16_t fileNum;         /* 0 .. fileCount - 1 */
     uint16_t fileCount;       /* 0: readers count the files themselves */

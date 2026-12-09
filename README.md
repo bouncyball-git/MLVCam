@@ -18,8 +18,9 @@ screen, the camera's automatic exposure).
   `raw_vidx/mlv_3.c` design, `mlv_lite`'s file headers): frame slots the frame data is packed or
   compressed straight into, the headers written around it; sound; bit packing.
 - `core/mlv/mlv_phone.h`: the phone's metadata (colour matrices, each frame's white balance,
-  levels, noise and lens shading map), as DEBG blocks every MLV reader skips (the default) or as
-  blocks of their own: [doc/MLV-PHONE.md](doc/MLV-PHONE.md).
+  levels, noise and lens shading map), as DEBG blocks every MLV reader skips (MLV v2.0, the
+  default) or as blocks of their own (MLV v2.1, "MLV 2.1: on" under the codec's choices; MLVRaw
+  Lab reads it, MLV-App and FFmpeg not yet): [doc/MLV-PHONE.md](doc/MLV-PHONE.md).
 - `core/mlv/mlv_file.h`: writes the slots to NAME.MLV, NAME.M00... (splitting at a size, e.g. 4 GiB
   for FAT32), `writev`, optional `O_DIRECT` and preallocation; the counts set at the end.
 - `core/mlv/mlv_reader.h`: reads a recording strictly (what MLV-App would take as damage is an

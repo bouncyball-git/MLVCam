@@ -102,6 +102,7 @@ class MainActivity : Activity() {
     private var shutter = -1               // SHUTTERS' index (0: 180 degrees); -1: auto
     private val manual get() = iso > 0 && shutter >= 0
     private var lastIso = 0                // the camera's, lately (manual takes them on)
+    private var mlv21 = false              // MLV v2.1: PCAM, PFRM blocks of their own (else 2.0, DEBG)
     private var aeCap = true               // auto's ISO kept to the analog gain's top (capAe)
     private var capHeld = false            // (auto over it: held there by us, AE off)
     private var capIso = 0
@@ -171,6 +172,16 @@ class MainActivity : Activity() {
         codecPill.onSelect = onSelect@{ pos ->
             codec = pos
             prefs.edit().putInt("codec", pos).apply()
+        }
+        // (under the codecs: the file's version; 2.0 by default, every reader's; 2.1 the phone's
+        // metadata in blocks of its own; not while recording, as the codecs)
+        mlv21 = prefs.getBoolean("mlv21", false)
+        codecPill.actions = { _ -> listOf(if (mlv21) "MLV 2.1: on" else "MLV 2.1: off") }
+        codecPill.onAction = {
+            mlv21 = !mlv21
+            prefs.edit().putBoolean("mlv21", mlv21).apply()
+            hud.message(if (mlv21) "MLV 2.1: the phone's metadata in blocks of its own (MLV-App, FFmpeg: not yet)"
+                else "MLV 2.0: opens everywhere (the phone's metadata in debug blocks)")
         }
         soundBox.isChecked = prefs.getBoolean("sound", false)
         soundBox.setOnCheckedChangeListener { _, on ->
@@ -1378,13 +1389,14 @@ class MainActivity : Activity() {
         // a drive may be FAT32 (no file of 4 GB): split under it there, as ML on a card (.M00, .M01...)
         val split = if (dest.removable) (4L shl 30) - (1L shl 20) else 0L
         val c = codec
+        val v21 = mlv21   // (the file: MLV 2.1, the phone blocks native)
         val ring = ringMb()
         val (sx, sy) = if (format?.free == true) freeCrop[2] to freeCrop[3] else 0 to 0
         recording = true
         recordButton.isActivated = true
         setModeControls(false)
         worker.execute {
-            if (!Native.startRecording(path, a[0], a[1], sx, sy, 1, c, false, ring, split, recordDest?.drive)) {
+            if (!Native.startRecording(path, a[0], a[1], sx, sy, 1, c, v21, ring, split, recordDest?.drive)) {
                 val e = Native.lastError()
                 recording = false
                 ui.post { recordButton.isActivated = false; setModeControls(true); toast("Record: $e") }
@@ -1524,7 +1536,8 @@ class MainActivity : Activity() {
             area?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)
                 line.add(Seg("${a[0]}×${a[1]}", "format", samples = listOf("8888×8888")))
-                line.add(Seg(CODECS[codec].label, "codec", samples = CODECS.map { it.label }))
+                line.add(Seg(CODECS[codec].label + if (mlv21) " · 2.1" else "", "codec",
+                    samples = CODECS.map { it.label + if (mlv21) " · 2.1" else "" }))
                 info.add(Seg(String.format(Locale.US, "%s · ≈%.0f MB/s", rate, mbs), "rec", samples = rateSample))
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)

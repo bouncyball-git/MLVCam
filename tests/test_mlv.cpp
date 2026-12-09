@@ -165,10 +165,11 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
     if (form == MetaForm::Native) {
         // MLV-App doesn't know PCAM/PFRM: the strict reader says so; the other reads it
         CHECK(!strictOk);
-        CHECK(error.find("unknown to MLV-App") != std::string::npos);
+        CHECK(error.find("(MLV v2.1) unknown to MLV-App") != std::string::npos);
         Reader n;
         CHECK(n.open(path, &error, false));
         CHECK(n.metaNativeBlocks() == 1 + o.frames && n.metaDebgBlocks() == 0);
+        CHECK(std::memcmp(n.mlvi().versionString, "v2.1", 5) == 0);   // (its own blocks: an MLV v2.1)
         return;
     }
     if (!strictOk) {

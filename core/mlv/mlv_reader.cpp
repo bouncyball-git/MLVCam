@@ -131,7 +131,12 @@ bool Reader::ScanFile(uint16_t fileNum, std::string* error) {
         if (h.blockSize < sizeof h) return fail("block '" + t + "' of " + std::to_string(h.blockSize) + " bytes");
         if (at + h.blockSize > fileSize) return fail("block '" + t + "' runs past the file's end");
         if (at == 0 && t != "MLVI") return fail("the file doesn't start with MLVI");
-        if (!Known(type) && (strict_ || (t != "PCAM" && t != "PFRM"))) return fail("block '" + t + "' unknown to MLV-App");
+        if (!Known(type) && (strict_ || (t != "PCAM" && t != "PFRM"))) {
+            // (an MLV v2.1's own, by this file's MLVI, read first: said so)
+            const bool v21 = (t == "PCAM" || t == "PFRM") &&
+                             std::memcmp(mlvi.versionString, MLV_VERSION_STRING_PHONE, sizeof MLV_VERSION_STRING_PHONE) == 0;
+            return fail("block '" + t + "'" + (v21 ? " (MLV v2.1)" : "") + " unknown to MLV-App");
+        }
         auto c = std::find_if(counts_.begin(), counts_.end(), [&](const BlockCount& b) { return b.type == t; });
         if (c == counts_.end()) counts_.push_back({t, 1});
         else ++c->count;
