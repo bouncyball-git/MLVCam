@@ -90,11 +90,11 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         setContentView(root)
         // (the whole screen: the controls clear of the camera's hole and the screen's rounded edges)
         root.setOnApplyWindowInsetsListener { _, insets ->
+            // (the hole's side's inset on both sides: centred on the screen, not beside the hole)
             val c = insets.displayCutout
-            val side = dpi(10f)
-            (top.layoutParams as ViewGroup.MarginLayoutParams).setMargins((c?.safeInsetLeft ?: 0) + side, (c?.safeInsetTop ?: 0) + side,
-                (c?.safeInsetRight ?: 0) + side, 0)
-            (bottom.layoutParams as ViewGroup.MarginLayoutParams).setMargins((c?.safeInsetLeft ?: 0), 0, (c?.safeInsetRight ?: 0), 0)
+            sideInset = maxOf(c?.safeInsetLeft ?: 0, c?.safeInsetRight ?: 0)
+            val side = sideInset + dpi(10f)
+            (top.layoutParams as ViewGroup.MarginLayoutParams).setMargins(side, (c?.safeInsetTop ?: 0) + dpi(10f), side, 0)
             bottomInset = c?.safeInsetBottom ?: 0
             padBottom()
             if (Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.systemBars())) ui.post { hideSystemBars() }
@@ -183,7 +183,12 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         top.addView(balloons, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
             topMargin = dpi(2f)
         })
-        stateBalloon = balloon("paused")
+        // (as wide as its longest: the row doesn't move as it changes)
+        stateBalloon = balloon("paused").apply {
+            minWidth = listOf("playing 60.0 fps · 8.8×", "paused · full size · 8.8×", "paused · full size · 1:1")
+                .maxOf { paint.measureText(it) }.toInt() + paddingLeft + paddingRight + 1
+            minimumWidth = minWidth
+        }
         loop.setOnClickListener { loop.on = !loop.on; getSharedPreferences("mlvcam", MODE_PRIVATE).edit().putBoolean("playLoop", loop.on).apply(); poke() }
         loop.on = getSharedPreferences("mlvcam", MODE_PRIVATE).getBoolean("playLoop", false)
         root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
@@ -257,8 +262,9 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
 
     // the bottom's controls centred, at most 560 dp wide, as low as the screen allows
     private var bottomInset = 0
+    private var sideInset = 0
     private fun padBottom() {
-        val side = maxOf(dpi(10f), (bottom.width - dpi(560f)) / 2)
+        val side = maxOf(sideInset + dpi(10f), (bottom.width - dpi(560f)) / 2)
         val b = bottomInset + dpi(4f)
         if (bottom.paddingLeft != side || bottom.paddingBottom != b) bottom.post { bottom.setPadding(side, dpi(16f), side, b) }
     }
@@ -287,6 +293,14 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun go(item: Library.Item) {
+        // (one native player: this one's closed first, else this screen's end would close the
+        // next one's, opened meanwhile, and leave it nothing to play)
+        ui.removeCallbacks(tick)
+        ui.removeCallbacks(fade)
+        if (opened) {
+            opened = false
+            Native.playerClose()
+        }
         startActivity(Library.playIntent(this, item))
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
