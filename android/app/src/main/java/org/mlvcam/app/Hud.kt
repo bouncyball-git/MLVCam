@@ -1753,10 +1753,22 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
         scrim.layout(0, 0, w, h)
         pickerAt?.let { a ->
-            // under its part of the toolbar, within the layer
-            val px = (a.centerX().toInt() - picker.measuredWidth / 2).coerceIn(left, max(left, right - picker.measuredWidth))
-            place(picker, px, statusBottom + gap)
-            place(extras, px, statusBottom + gap + picker.measuredHeight)
+            // under its part of the toolbar, within the layer; a status balloon's: over it, beside
+            // the record and still buttons (to their left), not over them
+            var px = (a.centerX().toInt() - picker.measuredWidth / 2).coerceIn(left, max(left, right - picker.measuredWidth))
+            if (a.centerY() < h / 2f) {
+                place(picker, px, statusBottom + gap)
+                place(extras, px, statusBottom + gap + picker.measuredHeight)
+            } else {
+                val py = infoTop - gap - picker.measuredHeight - extras.measuredHeight
+                val bl = min(record.left, still.left) - gap
+                val br = max(record.right, still.right) + gap
+                val bt = min(record.top, still.top)
+                if (px < br && px + picker.measuredWidth > bl && py < max(record.bottom, still.bottom) && infoTop - gap > bt)
+                    px = max(left, bl - picker.measuredWidth)
+                place(picker, px, py)
+                place(extras, px, py + picker.measuredHeight)
+            }
         }
         // (the notes: in the screen's middle, either way the phone is held)
         place(note, (w - note.measuredWidth) / 2, (h - note.measuredHeight) / 2)
