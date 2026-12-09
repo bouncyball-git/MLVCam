@@ -24,7 +24,8 @@ public:
     ~SoundInput() { stop(); }
 
     // `channels`: 2 asked for (the phone may give 1); false: no microphone (or no permission)
-    bool start(int rate, int channels, clockid_t clock, bool processed, Sink sink, std::string* error);
+    // `deviceId`: the input (Android's AudioDeviceInfo id; 0: Android's choice)
+    bool start(int rate, int channels, clockid_t clock, bool processed, int deviceId, Sink sink, std::string* error);
     bool processed() const { return processed_; }
     // (at once, a recording's too)
     void setGainDb(float db) { gain_ = std::pow(10.0f, db / 20); }

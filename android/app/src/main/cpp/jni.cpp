@@ -4,10 +4,14 @@
 #include "camera.h"
 #include "color/white_balance.h"
 #include "player.h"
+#include "mlv/mlv_blocks.h"
+#include "mlv/mlv_reader.h"
+#include "play/render.h"
 
 #include <android/log.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -32,6 +36,7 @@ mlvcam::PhoneCamera gCalib;
 bool gCalibKnown = false;
 bool gSoundProcessed = false;       // (under gMutex)
 float gSoundGain = 0;               // (dB; under gMutex)
+int gSoundDevice = 0;               // (the microphone's AudioDeviceInfo id, 0 Android's; under gMutex)
 int gSoundBits = 24;                // (under gMutex)
 bool gSound = false;                // (under gMutex)
 
@@ -119,6 +124,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     cam->setFocus(gFocus, false, nullptr);
     if (!cam->startPreview(window, &err)) return Fail(err);
     cam->setSoundMode(gSoundProcessed, gSoundGain, nullptr);
+    cam->setSoundDevice(gSoundDevice, nullptr);
     cam->setSoundBits(gSoundBits);
     if (gSound && !cam->setSound(true, &err)) Fail(err);   // (the camera works without)
     gCamera = std::move(cam);
@@ -359,6 +365,15 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setSoundMode(JNIEnv*, jcla
     return JNI_TRUE;
 }
 
+// The microphone: an AudioDeviceInfo id (0: Android's choice). False: lastError() (while recording)
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setMicrophone(JNIEnv*, jclass, jint deviceId) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    std::string err;
+    if (gCamera && !gCamera->setSoundDevice(deviceId, &err)) return Fail(err);
+    gSoundDevice = deviceId;
+    return JNI_TRUE;
+}
+
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setDeviceRotation(JNIEnv*, jclass, jint degrees) {
     gRotation = degrees;
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);   // (else set when the camera opens)
@@ -430,6 +445,64 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jc
     if (!p->open(Str(env, path), &err, openFile)) return Fail(err);
     gPlayer = std::move(p);
     return JNI_TRUE;
+}
+
+// A recording's first frame, small (its longer side at most `maxSide`), and what it is, for the
+// file browser: {width, height, frames, fps x 1000, sound, raw width, raw height, codec (0
+// uncompressed, 1 LJ92, 2 LJ92 lossy)} then width x height ARGB pixels; null: lastError(). Any
+// thread; no player's state.
+JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_mlvThumb(JNIEnv* env, jclass, jstring path, jobject opener, jint maxSide) {
+    mlvcam::Reader reader;
+    std::string err;
+    bool ok;
+    if (opener) {
+        mlvcam::app::FileOpener o = Opener(env, opener);
+        ok = reader.open(Str(env, path), [o](const std::string& name) {
+            const size_t slash = name.find_last_of('/');
+            return o(slash == std::string::npos ? name : name.substr(slash + 1), nullptr);
+        }, &err, false);
+    } else {
+        ok = reader.open(Str(env, path), &err, false);
+    }
+    if (!ok) { Fail(err); return nullptr; }
+    if (reader.frames().empty()) { Fail("no frames"); return nullptr; }
+    const auto& rawi = reader.rawi();
+    const auto& mlvi = reader.mlvi();
+    const int w = rawi.xRes, h = rawi.yRes, bits = rawi.raw_info.bits_per_pixel;
+    std::vector<uint16_t> raw;
+    if (!reader.readFrame(0, raw, &err)) { Fail(err); return nullptr; }
+    const mlvcam::play::Look l = mlvcam::play::makeLook(reader.camera(), reader.frameMeta(0), w, h, bits);
+    int pw = 0, ph = 0;
+    mlvcam::play::pictureSize(l, w, h, &pw, &ph);
+    std::vector<uint32_t> pic(size_t(pw) * ph);
+    mlvcam::play::renderHalf(raw.data(), w, h, l, pic.data(), pw);
+    // (down to maxSide: each pixel the mean of its box)
+    const int k = std::max(1, (std::max(pw, ph) + maxSide - 1) / std::max(1, int(maxSide)));
+    const int tw = pw / k, th = ph / k;
+    const int head = 8;
+    std::vector<jint> out(size_t(head) + size_t(tw) * th);
+    const double fps = mlvi.sourceFpsDenom ? double(mlvi.sourceFpsNom) / mlvi.sourceFpsDenom : 0;
+    const int codec = (mlvi.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92) ? (reader.curve().empty() ? 1 : 2) : 0;
+    const jint hv[head] = {tw, th, jint(reader.frames().size()), jint(fps * 1000 + 0.5),
+                           jint(reader.hasWavi() && !reader.audio().empty()), w, h, codec};
+    std::copy(hv, hv + head, out.begin());
+    for (int y = 0; y < th; ++y)
+        for (int x = 0; x < tw; ++x) {
+            uint32_t r = 0, g = 0, b = 0;
+            for (int j = 0; j < k; ++j) {
+                const uint32_t* row = pic.data() + size_t(y * k + j) * pw + size_t(x) * k;
+                for (int i = 0; i < k; ++i) {
+                    r += row[i] & 0xFF;
+                    g += (row[i] >> 8) & 0xFF;
+                    b += (row[i] >> 16) & 0xFF;
+                }
+            }
+            const uint32_t n = uint32_t(k * k);
+            out[head + size_t(y) * tw + x] = jint(0xFF000000u | ((r / n) << 16) | ((g / n) << 8) | (b / n));
+        }
+    jintArray a = env->NewIntArray(jsize(out.size()));
+    env->SetIntArrayRegion(a, 0, jsize(out.size()), out.data());
+    return a;
 }
 
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerClose(JNIEnv*, jclass) {

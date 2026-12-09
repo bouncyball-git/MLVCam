@@ -159,6 +159,8 @@ public:
     // Unprocessed (the default) or Android's camcorder processing (the microphone opened again:
     // not while recording), and our gain on it, dB (at once)
     bool setSoundMode(bool processed, float gainDb, std::string* error);
+    // The microphone (an AudioDeviceInfo id; 0: Android's choice); not while recording
+    bool setSoundDevice(int deviceId, std::string* error);
     // The next recording's sound: 16 or 24 bits a sample
     void setSoundBits(int bits) { soundBits_ = bits == 24 ? 24 : 16; }
 
@@ -283,6 +285,7 @@ public:
 private:
     std::atomic<bool> soundWanted_{false};   // (sound in the next recording)
     bool soundProcessed_ = false;
+    int soundDevice_ = 0;
     std::atomic<int> soundBits_{24};
     std::atomic<bool> recSound_{false};      // (in this one)
     std::atomic<int> deviceRotation_{0};

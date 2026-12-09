@@ -17,7 +17,7 @@ static int64_t Ns(clockid_t c) {
     return int64_t(ts.tv_sec) * 1'000'000'000 + ts.tv_nsec;
 }
 
-bool SoundInput::start(int rate, int channels, clockid_t clock, bool processed, Sink sink, std::string* error) {
+bool SoundInput::start(int rate, int channels, clockid_t clock, bool processed, int deviceId, Sink sink, std::string* error) {
     stop();
     AAudioStreamBuilder* b = nullptr;
     if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) {
@@ -25,6 +25,7 @@ bool SoundInput::start(int rate, int channels, clockid_t clock, bool processed, 
         return false;
     }
     AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_INPUT);
+    if (deviceId > 0) AAudioStreamBuilder_setDeviceId(b, deviceId);
     AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);   // (headroom for our gain)
     AAudioStreamBuilder_setSampleRate(b, rate);
     AAudioStreamBuilder_setChannelCount(b, channels);
@@ -69,8 +70,9 @@ bool SoundInput::start(int rate, int channels, clockid_t clock, bool processed, 
     overruns_ = 0;
     processed_ = processed;
     thread_ = std::thread(&SoundInput::Loop, this);
-    LOGI("sound: %d Hz, %d channel(s), buffer %d of %d frames, %s (preset %d)", rate_, channels_, AAudioStream_getBufferSizeInFrames(stream_),
-         AAudioStream_getBufferCapacityInFrames(stream_), processed ? "processed" : "unprocessed", int(AAudioStream_getInputPreset(stream_)));
+    LOGI("sound: %d Hz, %d channel(s), buffer %d of %d frames, %s (preset %d), device %d (asked %d)", rate_, channels_,
+         AAudioStream_getBufferSizeInFrames(stream_), AAudioStream_getBufferCapacityInFrames(stream_), processed ? "processed" : "unprocessed",
+         int(AAudioStream_getInputPreset(stream_)), int(AAudioStream_getDeviceId(stream_)), deviceId);
     return true;
 }
 

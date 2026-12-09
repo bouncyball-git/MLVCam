@@ -44,6 +44,8 @@ object Native {
     // the open lens's neutral at a temperature and tint {R/G, 1, B/G}; a neutral's {K, tint}; empty: none
     @JvmStatic external fun wbNeutral(kelvin: Float, tint: Float): FloatArray
     @JvmStatic external fun wbTemperature(r: Float, b: Float): FloatArray
+    // the microphone: an AudioDeviceInfo id (0: Android's choice); not while recording
+    @JvmStatic external fun setMicrophone(deviceId: Int): Boolean
     @JvmStatic external fun setSoundBits(bits: Int)   // (16 or 24: the next recording's)   // (the current session's start, the sensor timestamps' clock)
     @JvmStatic external fun setDeviceRotation(degrees: Int)
 
@@ -51,6 +53,9 @@ object Native {
     // `opener`: a drive's (each file by name, to read), else null: by path
     @JvmStatic external fun playerOpen(path: String, opener: FileOpener?): Boolean
     @JvmStatic external fun playerClose()
+    // a recording's first frame, small, and what it is (the file browser's; any thread):
+    // {width, height, frames, fps × 1000, sound, raw width, raw height, codec} then ARGB pixels
+    @JvmStatic external fun mlvThumb(path: String, opener: FileOpener?, maxSide: Int): IntArray?
     // {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}
     @JvmStatic external fun playerInfo(): DoubleArray
     @JvmStatic external fun playerText(): String   // codec, a newline, camera

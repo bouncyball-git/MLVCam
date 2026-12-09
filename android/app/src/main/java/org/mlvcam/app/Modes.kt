@@ -189,3 +189,8 @@ val WBS = listOf(WhiteBalanceChoice("Auto", 1), WhiteBalanceChoice("Manual", 0),
     WhiteBalanceChoice("Cloudy", 6), WhiteBalanceChoice("Shade", 8), WhiteBalanceChoice("Twilight", 7),
     WhiteBalanceChoice("Tungsten", 2), WhiteBalanceChoice("Fluorescent", 3), WhiteBalanceChoice("Warm fluor.", 4))
 const val WB_MANUAL = 1
+
+// The inputs taken as an external microphone (Bluetooth's not: its sound is a call's, 16 kHz)
+val EXTERNAL_MICS = setOf(android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+    android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+    android.media.AudioDeviceInfo.TYPE_LINE_ANALOG, android.media.AudioDeviceInfo.TYPE_LINE_DIGITAL)

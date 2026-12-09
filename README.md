@@ -156,13 +156,19 @@ camera/microphone indicator.
 - Along the bottom, centred, a balloon for each part of the status: ● STBY in green
   (standby) or "● REC" and the timecode in red, the frame rate measured and MB/s (one balloon), the space free and
   its minutes, where the lens is focused (⌖, in AF's state's colour); amber for what needs looking
-  at. A tap shows the recording's details above them (the space: the files). The last balloon:
+  at. A tap shows the recording's details above them (the space: the file browser). The last balloon:
   the mute button (muted: the microphone off, the meter there but flat) and the sound's meter (a tap: the sound's panel), a bar a channel (a peak meter read each screen frame: up at
   once, down 24 dB a second, the highest held 1.5 s).
 - In MF, between them at the right (portrait: the bottom), the focus arch: a band half a ring
   round, open to the edge, the lens's distance along it, dragged; the distance by the red marker.
   The record button (pale at rest, bright with a breathing glow while recording) and the still
   button ("Still" on it) side by side, a little in from the arch's opening, centred along it. Stills (DNG) are compressed as the video is: LJ92, or uncompressed.
+- The file browser (a tap on the space's balloon; not while recording): a card over the camera,
+  turned with the layer, the recordings and stills of DCIM/MLVCam (the phone, a card, the USB
+  drive) newest first, each with its first frame (made once, kept in the app's cache), its length,
+  size, frame, rate, codec, sound, date and where; All / Videos / Stills. A tap plays it (the
+  player; Back returns to the browser); a hold asks to delete it (a recording with its .M00...
+  parts). A tap outside, ✕ or Back closes it.
 - The recorded frame: corner marks and a centre cross. Full screen (a crop's format, under its
   choices: "Full screen"; or a pinch out, in to leave): the recorded part as large as the screen
   takes, the rest round it dimmed as far as the screen goes.

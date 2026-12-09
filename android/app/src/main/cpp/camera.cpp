@@ -1010,7 +1010,7 @@ bool Camera::setSound(bool on, std::string* error) {
         return true;
     }
     if (sound_.running()) return true;
-    return sound_.start(48000, 2, timestampClock_, soundProcessed_,
+    return sound_.start(48000, 2, timestampClock_, soundProcessed_, soundDevice_,
                         [this](const int32_t* pcm, size_t frames, int64_t timeNs) {
                             if (!recording_ || !recSound_) return;
                             std::lock_guard<std::mutex> lk(recMutex_);
@@ -1027,6 +1027,18 @@ bool Camera::setSoundMode(bool processed, float gainDb, std::string* error) {
         return false;
     }
     soundProcessed_ = processed;
+    if (!sound_.running()) return true;   // (taken as it starts)
+    sound_.stop();
+    return setSound(true, error);
+}
+
+bool Camera::setSoundDevice(int deviceId, std::string* error) {
+    if (deviceId == soundDevice_) return true;
+    if (recording_) {
+        if (error) *error = "not while recording";
+        return false;
+    }
+    soundDevice_ = deviceId;
     if (!sound_.running()) return true;   // (taken as it starts)
     sound_.stop();
     return setSound(true, error);

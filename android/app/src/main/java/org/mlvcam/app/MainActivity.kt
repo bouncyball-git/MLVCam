@@ -27,6 +27,9 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Build
+import android.media.AudioDeviceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.Handler
@@ -254,6 +257,13 @@ class MainActivity : Activity() {
         var soundBits = prefs.getInt("soundBits", 24)
         Native.setSoundMode(soundProcessed, soundGain)
         Native.setSoundBits(soundBits)
+        // the microphone: the phone's, or one plugged in (followed as they come and go)
+        micExternal = prefs.getBoolean("micExternal", false)
+        applyMic()
+        getSystemService(AudioManager::class.java).registerAudioDeviceCallback(object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = applyMic()
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = applyMic()
+        }, ui)
         hud.onMeter = {
             hud.openSound(soundProcessed, soundGain, unprocessedOk, !recording, soundBits, { p, g ->
                 val modeChanged = p != soundProcessed
@@ -462,8 +472,11 @@ class MainActivity : Activity() {
         recordButton.setOnClickListener { toggleRecording() }
         hud.still.setOnClickListener { takeStill() }
         hud.files.setOnClickListener {
-            if (recording || saving) toast("Recording…") else startActivity(Intent(this, FilesActivity::class.java))
+            if (recording || saving) toast("Recording…") else openFiles()
         }
+        // (the browser: a tap plays one; Back closes it)
+        hud.filesPanel.onPlay = { item -> startActivity(Library.playIntent(this, item)) }
+        hud.onFilesClosed = { filesBack?.let { if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it as android.window.OnBackInvokedCallback) }; filesBack = null }
         orientation = object : OrientationEventListener(this) {
             override fun onOrientationChanged(degrees: Int) {
                 if (degrees == ORIENTATION_UNKNOWN) return
@@ -548,6 +561,7 @@ class MainActivity : Activity() {
         super.onResume()
         resumed = true
         hideSystemBars()
+        if (hud.filesOpen) hud.filesPanel.refresh()   // (back from the player: as it is now)
         orientation.enable()
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
@@ -577,6 +591,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        hud.filesPanel.release()
         worker.shutdown()
         preview.release()
         super.onDestroy()
@@ -1424,9 +1439,62 @@ class MainActivity : Activity() {
                     if (path.isNotEmpty() && where.drive == null) scan(path)
                     toast(if (ok) "Saved in ${where.label}: DCIM/MLVCam" else "Recording failed: $e")
                     if (!recording) chooseDestination()
+                    applyMic()   // (one plugged in or out meanwhile)
                 }
             }.start()
         }
+    }
+
+    private var filesBack: Any? = null   // (Back closing the browser: API 33's callback)
+
+    private fun openFiles() {
+        hud.openFiles()
+        if (Build.VERSION.SDK_INT >= 33 && filesBack == null) {
+            val cb = android.window.OnBackInvokedCallback { hud.closeFiles() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+            filesBack = cb
+        }
+    }
+
+    @Deprecated("Back before API 33")
+    override fun onBackPressed() {
+        if (hud.filesOpen) hud.closeFiles() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    private var micExternal = false   // (asked for: an external microphone, when one is plugged in)
+    private var micDevice = -1        // (the one set)
+
+    // The inputs: the phone's microphone, and the first one plugged in (USB, a headset's, a line in)
+    private fun mics(): Pair<AudioDeviceInfo?, AudioDeviceInfo?> {
+        val all = getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_INPUTS)
+        val phone = all.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        val ext = all.firstOrNull { it.type in EXTERNAL_MICS }
+        return phone to ext
+    }
+
+    private fun micName(d: AudioDeviceInfo): String {
+        val kind = when (d.type) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET -> "headset"
+            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB"
+            AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_LINE_DIGITAL -> "line in"
+            else -> "external"
+        }
+        val name = d.productName?.toString()?.trim().orEmpty()
+        return if (name.isEmpty() || name == android.os.Build.MODEL) kind else "$kind: $name"
+    }
+
+    // The microphone as asked and as plugged in: set (not while recording: after it), the panel told
+    private fun applyMic() {
+        val (phone, ext) = mics()
+        val want = if (micExternal && ext != null) ext.id else phone?.id ?: 0
+        hud.soundMic(micExternal, ext?.let { micName(it) }) { e ->
+            micExternal = e
+            prefs.edit().putBoolean("micExternal", e).apply()
+            applyMic()
+        }
+        if (want == micDevice || recording || saving) return
+        micDevice = want
+        worker.execute { if (!Native.setMicrophone(want)) ui.post { toast("Microphone: ${Native.lastError()}") } }
     }
 
     private fun setModeControls(on: Boolean) {

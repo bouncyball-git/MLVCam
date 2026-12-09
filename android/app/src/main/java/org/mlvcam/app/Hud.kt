@@ -734,6 +734,29 @@ class SoundPanel(context: Context) : LinearLayout(context) {
             setOnClickListener { pick(i == 1) }
         }
     }
+    // the microphone: the phone's, or one plugged in (USB, a headset's, a line in)
+    private var external = false
+    private var externalName: String? = null
+    private var micChanged: ((Boolean) -> Unit)? = null
+    private val mics = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dpi(6f), 0, 0) }
+    private val micChoices = listOf("Phone mic", "External mic").mapIndexed { i, t ->
+        TextView(context).apply {
+            text = t
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setPadding(dpi(12f), dpi(7f), dpi(12f), dpi(7f))
+            setOnClickListener { pickMic(i == 1) }
+        }
+    }
+    private val micNote = TextView(context).apply {
+        textSize = 10f
+        typeface = Look.SANS
+        setTextColor(Look.DIM)
+        gravity = Gravity.CENTER
+        isSingleLine = true
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        setPadding(0, dpi(3f), 0, 0)
+    }
     private val gain = sliderRow(context, "Gain")
     private val note = TextView(context).apply {
         textSize = 10f
@@ -749,6 +772,10 @@ class SoundPanel(context: Context) : LinearLayout(context) {
         setPadding(dpi(16f), dpi(12f), dpi(16f), dpi(8f))
         isClickable = true
         addView(panelTitle(context, "Sound"))
+        for (c in micChoices) mics.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(3f), 0, dpi(3f), 0) })
+        mics.setPadding(0, 0, 0, 0)
+        addView(mics)
+        addView(micNote, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dpi(6f) })
         for (c in choices) modes.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(3f), 0, dpi(3f), 0) })
         addView(modes)
         for (c in depths) depth.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(3f), 0, dpi(3f), 0) })
@@ -788,6 +815,22 @@ class SoundPanel(context: Context) : LinearLayout(context) {
         this.changed = changed
     }
 
+    // The microphone chosen and the external one plugged in (null: none); `changed` from the panel
+    fun setMic(external: Boolean, name: String?, changed: ((Boolean) -> Unit)? = micChanged) {
+        this.external = external
+        externalName = name
+        micChanged = changed
+        show()
+    }
+
+    private fun pickMic(e: Boolean) {
+        if (e == external) return
+        if (!canSwitch) { note.text = "not while recording"; return }
+        external = e
+        show()
+        micChanged?.invoke(e)
+    }
+
     private fun pickBits(b: Int) {
         if (b == bits) return
         if (!canSwitch) { note.text = "not while recording"; return }
@@ -811,6 +854,19 @@ class SoundPanel(context: Context) : LinearLayout(context) {
             c.typeface = if (on) Look.SANS_BOLD else Look.SANS
             c.setTextColor(if (on) Look.ON_TEXT else if (i == 0 && !canUnprocessed) Look.FAINT else Look.TEXT)
             c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
+        }
+        micChoices.forEachIndexed { i, c ->
+            val on = (i == 1) == external
+            c.typeface = if (on) Look.SANS_BOLD else Look.SANS
+            c.setTextColor(if (on) Look.ON_TEXT else if (i == 1 && externalName == null) Look.DIM else Look.TEXT)
+            c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
+        }
+        micNote.setTextColor(if (external && externalName == null) Look.WARN else Look.DIM)
+        micNote.text = when {
+            external && externalName == null -> "no external mic plugged in: the phone's used"
+            externalName == null -> "no external mic plugged in"
+            external -> "in use: $externalName"
+            else -> "plugged in: $externalName"
         }
         depths.forEachIndexed { i, c ->
             val on = listOf(16, 24)[i] == bits
@@ -1269,6 +1325,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val wbPanel = WbPanel(context).apply { visibility = GONE }
     private val pull = PullPanel(context).apply { visibility = GONE; done = { closePicker() } }
     private val soundPanel = SoundPanel(context).apply { visibility = GONE; done = { closePicker() } }
+    val filesPanel = FilesPanel(context).apply { visibility = GONE; onClose = { closeFiles() } }
     val cropBar = CropBar(context).apply { visibility = GONE }
     // (a tap on the sound's meter: its panel)
     var onMeter: (() -> Unit)? = null
@@ -1319,6 +1376,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         addView(soundPanel)
         addView(cropBar)
         addView(wbPanel)
+        addView(filesPanel)
         addView(note)
     }
 
@@ -1571,6 +1629,26 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         soundPanel.visibility = GONE
     }
 
+    // The file browser (kept open as the phone turns; a tap outside, ✕ or Back closes it)
+    val filesOpen get() = filesPanel.visibility == VISIBLE
+    var onFilesClosed: (() -> Unit)? = null
+
+    fun openFiles() {
+        closePicker()
+        filesPanel.visibility = VISIBLE
+        filesPanel.refresh()
+        requestLayout()
+    }
+
+    fun closeFiles() {
+        if (!filesOpen) return
+        filesPanel.visibility = GONE
+        onFilesClosed?.invoke()
+    }
+
+    // The sound panel's microphone (kept up to date as one is plugged in or out, open or not)
+    fun soundMic(external: Boolean, name: String?, changed: (Boolean) -> Unit) = soundPanel.setMic(external, name, changed)
+
     fun openSound(processed: Boolean, gainDb: Float, canUnprocessed: Boolean, canSwitch: Boolean, bits: Int,
                   changed: (Boolean, Float) -> Unit, bitsChanged: (Int) -> Unit) {
         closePicker()
@@ -1671,6 +1749,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         picker.measure(MeasureSpec.makeMeasureSpec(dpi(240f), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.62f).toInt(), MeasureSpec.AT_MOST))
         pull.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
         soundPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
+        // (the file browser: over all of it, its card within the margins)
+        val ins = insets()
+        filesPanel.setPadding(side, ins[1] + dpi(10f), side, ins[3] + dpi(10f))
+        at(filesPanel, w, h)
         cropBar.measure(MeasureSpec.makeMeasureSpec(min(dpi(360f), inner), MeasureSpec.EXACTLY), any)
         wbPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(340f), inner), MeasureSpec.EXACTLY), any)
         extras.measure(MeasureSpec.makeMeasureSpec(picker.measuredWidth, MeasureSpec.EXACTLY), any)
@@ -1774,6 +1856,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         place(note, (w - note.measuredWidth) / 2, (h - note.measuredHeight) / 2)
         place(pull, (w - pull.measuredWidth) / 2, (h - pull.measuredHeight) / 2)
         place(soundPanel, (w - soundPanel.measuredWidth) / 2, (h - soundPanel.measuredHeight) / 2)
+        place(filesPanel, 0, 0)
     }
 
     // (touches the controls don't take go on to the preview below)
