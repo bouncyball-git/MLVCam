@@ -158,8 +158,8 @@ camera/microphone indicator.
   once, down 24 dB a second, the highest held 1.5 s).
 - In MF, between them at the right (portrait: the bottom), the focus arch: a band half a ring
   round, open to the edge, the lens's distance along it, dragged; the distance by the red marker.
-  The record button at its centre: pale at rest, bright with a breathing glow while recording; the
-  still button by it. Stills (DNG) are compressed as the video is: LJ92, or uncompressed.
+  The record button (pale at rest, bright with a breathing glow while recording) and the still
+  button ("Still" on it) side by side, a little in from the arch's opening, centred along it. Stills (DNG) are compressed as the video is: LJ92, or uncompressed.
 - The recorded frame: corner marks and a centre cross.
 
 (Debug builds: `am start -n org.mlvcam.app/.MainActivity --ei turn 90` or `-90` turns the layer,

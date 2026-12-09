@@ -30,7 +30,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -364,6 +363,35 @@ class RecordButton(context: Context) : View(context) {
             c.drawCircle(cx, cy, d - dp(3f), line)
             c.drawText("REC", cx, cy + text.textSize / 3, text)
         }
+    }
+
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        invalidate()
+    }
+}
+
+// The still button: a light disc in a grey ring, "Still" on it in black
+class StillButton(context: Context) : View(context) {
+    private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEEEEEE.toInt() }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF888888.toInt(); style = Paint.Style.STROKE; strokeWidth = dp(4f) }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF000000.toInt(); textSize = dp(11f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER
+    }
+
+    init {
+        isClickable = true
+        contentDescription = "still"
+    }
+
+    override fun onDraw(c: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = min(width, height) / 2f * (if (isPressed) 0.94f else 1f)
+        disc.color = if (isPressed) 0xFFCCCCCC.toInt() else 0xFFEEEEEE.toInt()
+        c.drawCircle(cx, cy, r - ring.strokeWidth / 2, disc)
+        c.drawCircle(cx, cy, r - ring.strokeWidth / 2, ring)
+        c.drawText("Still", cx, cy + text.textSize / 3, text)
     }
 
     override fun drawableStateChanged() {
@@ -766,7 +794,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val files = TextView(context)   // (its click: the files)
     val focus = FocusScale(context)
     val record = RecordButton(context)
-    val still = ImageButton(context).apply { background = context.getDrawable(R.drawable.still_button); contentDescription = "still" }
+    val still = StillButton(context)
 
     private val pills = mapOf("lens" to lenses, "format" to format, "fps" to fps, "shutter" to shutter, "iso" to iso,
         "codec" to codec, "focus" to focusModes)
@@ -1056,7 +1084,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         details.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
         note.measure(any, any)
         at(record, dpi(96f), dpi(96f))
-        at(still, dpi(40f), dpi(40f))
+        at(still, dpi(44f), dpi(44f))
         at(scrim, w, h)
         picker.measure(MeasureSpec.makeMeasureSpec(dpi(240f), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.62f).toInt(), MeasureSpec.AT_MOST))
     }
@@ -1091,8 +1119,15 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         place(bottomRow, left, infoTop)
         if (details.visibility == VISIBLE) place(details, (w - details.measuredWidth) / 2, infoTop - gap - details.measuredHeight)
 
-        // the arch: between the bars, open to the edge (right; portrait: bottom), the record
-        // button at its centre, the still button by it
+        // the arch: between the bars, open to the edge (right; portrait: bottom); the record and
+        // still buttons in a line across its opening, the pair centred on its centre (by what shows
+        // of them: the record button's ring, the still button's disc)
+        val recR = record.measuredWidth / 2f * 0.8f
+        val stillR = still.measuredWidth / 2f
+        val apart = dp(66f)
+        val recAt = (stillR + apart - recR) / 2   // (from the centre, toward the record button's side)
+        val stillAt = recAt - apart
+        val inward = dp(12f)   // (from the opening's line in toward the arch)
         val outer: Float
         val ox: Float
         val oy: Float
@@ -1103,7 +1138,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             oy = (statusBottom + infoTop) / 2f
             fit(focus, (ox - outer - dp(4f)).toInt(), (oy - outer - dp(4f)).toInt(), (ox + band / 2 + dp(4f)).toInt(), (oy + outer + dp(4f)).toInt())
             focus.shape(ox - focus.left, oy - focus.top, outer, outer - band, 90.0, 270.0, 94.0, 266.0)
-            place(still, (ox - still.measuredWidth / 2).toInt(), (oy - dp(66f) - still.measuredHeight / 2).toInt())
+            place(still, (ox - inward - still.measuredWidth / 2).toInt(), (oy + stillAt - still.measuredHeight / 2).toInt())
+            place(record, (ox - inward - record.measuredWidth / 2).toInt(), (oy + recAt - record.measuredHeight / 2).toInt())
         } else {
             outer = min(dp(165f), (right - left) / 2f - dp(10f))
             val band = outer * 0.36f
@@ -1111,9 +1147,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             oy = infoTop - gap - band / 2
             fit(focus, (ox - outer - dp(4f)).toInt(), (oy - outer - dp(4f)).toInt(), (ox + outer + dp(4f)).toInt(), (oy + band / 2 + dp(4f)).toInt())
             focus.shape(ox - focus.left, oy - focus.top, outer, outer - band, 180.0, 360.0, 184.0, 356.0)
-            place(still, (ox + dp(66f) - still.measuredWidth / 2).toInt(), (oy - still.measuredHeight / 2).toInt())
+            place(still, (ox - stillAt - still.measuredWidth / 2).toInt(), (oy - inward - still.measuredHeight / 2).toInt())
+            place(record, (ox - recAt - record.measuredWidth / 2).toInt(), (oy - inward - record.measuredHeight / 2).toInt())
         }
-        place(record, (ox - record.measuredWidth / 2).toInt(), (oy - record.measuredHeight / 2).toInt())
         // (the dial: in MF alone)
         focus.visibility = if (focusShown && focus.isEnabled) VISIBLE else INVISIBLE
 
