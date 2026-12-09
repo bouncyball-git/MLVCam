@@ -173,15 +173,16 @@ class MainActivity : Activity() {
             codec = pos
             prefs.edit().putInt("codec", pos).apply()
         }
-        // (under the codecs: the file's version; 2.0 by default, every reader's; 2.1 the phone's
-        // metadata in blocks of its own; not while recording, as the codecs)
+        // (the file's version, its balloon after STBY: 2.0 by default, every reader's; 2.1 the
+        // phone's metadata in blocks of its own; not while recording)
         mlv21 = prefs.getBoolean("mlv21", false)
-        codecPill.actions = { _ -> listOf(if (mlv21) "MLV 2.1: on" else "MLV 2.1: off") }
-        codecPill.onAction = {
-            mlv21 = !mlv21
+        hud.mlv.isChecked = mlv21
+        hud.mlv.setOnCheckedChangeListener { _, on ->
+            if (on == mlv21) return@setOnCheckedChangeListener
+            mlv21 = on
             prefs.edit().putBoolean("mlv21", mlv21).apply()
-            hud.message(if (mlv21) "MLV 2.1: the phone's metadata in blocks of its own (MLV-App, FFmpeg: not yet)"
-                else "MLV 2.0: opens everywhere (the phone's metadata in debug blocks)")
+            hud.message(if (mlv21) "MLV 2.1: the phone's metadata in blocks of its own"
+                else "MLV 2.0: the phone's metadata in debug blocks", untilTouch = true)
         }
         soundBox.isChecked = prefs.getBoolean("sound", false)
         soundBox.setOnCheckedChangeListener { _, on ->
@@ -1429,7 +1430,7 @@ class MainActivity : Activity() {
     }
 
     private fun setModeControls(on: Boolean) {
-        for (v in listOf<View>(lensChips, formatPill, fpsPill, codecPill, soundBox)) v.isEnabled = on
+        for (v in listOf<View>(lensChips, formatPill, fpsPill, codecPill, soundBox, hud.mlv)) v.isEnabled = on
         lockBox.isEnabled = on && !manual
     }
 
@@ -1502,13 +1503,13 @@ class MainActivity : Activity() {
                 val secs = s.recordSeconds.toInt()
                 info.add(Seg(String.format(Locale.US, "● REC %02d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60), "rec", Look.REC, samples = REC_W))
             } else {
-                // (the file's version when it's 2.1: in the room the recording's time takes)
-                info.add(Seg(if (mlv21) "● STBY · 2.1" else "● STBY", "rec", Look.GOOD, samples = REC_W))
+                info.add(Seg("● STBY", "rec", Look.GOOD, samples = REC_W))
             }
+            info.add(Seg(if (mlv21) "MLV 2.1" else "MLV 2.0", "mlv", samples = listOf("MLV 2.1")))
             // (the rate measured and the data rate: one balloon)
             val rate = String.format(Locale.US, "%.1f fps", s.measuredFps)
             val area = recordArea()
-            val rateSample = listOf("888.8 fps · ≈888 MB/s")   // (with its data rate or not: as wide)
+            val rateSample = listOf("888.8 fps ≈888 MB/s")   // (with its data rate or not: as wide)
             if (area == null) info.add(Seg(rate, "rec", samples = rateSample))
             line.add(Seg("${s.fps} fps", "fps", samples = listOf("888 fps")))
             line.add(Seg(shutter, "shutter", samples = listOf("1/8888")))
@@ -1524,7 +1525,7 @@ class MainActivity : Activity() {
             // Manual's, not measured yet: auto's meanwhile)
             val k = (s.wbKelvin + 50) / 100 * 100
             line.add(Seg(when {
-                wbIndex == WB_MANUAL -> if (wbR > 0 && wbB > 0) manualKelvin().let { if (it > 0) "MWB ${it}K" else "MWB" } else "MWB?"
+                wbIndex == WB_MANUAL -> if (wbR > 0 && wbB > 0) manualKelvin().let { if (it > 0) "WB ${it}K" else "WB" } else "WB?"
                 WBS[wbIndex].awbMode == 1 -> if (k > 0) "AWB ${k}K" else "AWB"
                 else -> WBS[wbIndex].label
             }, "wb", samples = listOf("AWB 88800K", "Fluorescent")))
@@ -1538,7 +1539,7 @@ class MainActivity : Activity() {
                 val mbs = estimateMBs(a[0], a[1], s.bits)
                 line.add(Seg("${a[0]}×${a[1]}", "format", samples = listOf("8888×8888")))
                 line.add(Seg(CODECS[codec].label, "codec", samples = CODECS.map { it.label }))
-                info.add(Seg(String.format(Locale.US, "%s · ≈%.0f MB/s", rate, mbs), "rec", samples = rateSample))
+                info.add(Seg(String.format(Locale.US, "%s ≈%.0f MB/s", rate, mbs), "rec", samples = rateSample))
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)
                 val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes

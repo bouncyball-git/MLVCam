@@ -19,7 +19,7 @@ screen, the camera's automatic exposure).
   compressed straight into, the headers written around it; sound; bit packing.
 - `core/mlv/mlv_phone.h`: the phone's metadata (colour matrices, each frame's white balance,
   levels, noise and lens shading map), as DEBG blocks every MLV reader skips (MLV v2.0, the
-  default) or as blocks of their own (MLV v2.1, "MLV 2.1: on" under the codec's choices; MLVRaw
+  default) or as blocks of their own (MLV v2.1, chosen on the "MLV 2.0" balloon after STBY; MLVRaw
   Lab reads it, MLV-App and FFmpeg not yet): [doc/MLV-PHONE.md](doc/MLV-PHONE.md).
 - `core/mlv/mlv_file.h`: writes the slots to NAME.MLV, NAME.M00... (splitting at a size, e.g. 4 GiB
   for FAT32), `writev`, optional `O_DIRECT` and preallocation; the counts set at the end.
@@ -243,7 +243,7 @@ and B/G), either pair setting the other, applied as they move. A tap on the pict
 there and measures it, a pinch sizes it (3% to 60% of the frame's height; measured after): the raw frame's R, G and B in it (over black;
 cells near white left out; the lens's colour shading there undone by its map) set all four
 ("measured: R/G 0.439 · B/G 0.706 · ≈6835 K, tint -20"). Tap focus is off and its box hidden
-meanwhile. The balloon: "MWB 7540K"; until a white is set, auto ("MWB?").
+meanwhile. The balloon: "WB 7540K" (auto's is "AWB"); until a white is set, auto ("WB?").
 Temperature and tint come from the lens's own calibration (`core/color/white_balance.h`: its
 XYZ -> camera matrices weighted by 1/CCT between their illuminants, DNG's rule; the white on the
 Planckian locus, off it by the tint as Adobe's: 1 = 1/3000 across it in CIE 1960 uv; a white's

@@ -1249,6 +1249,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val wb = Pill(context, "WB")
     val lock = Toggle(context, "AE·WB LOCK")
     val ois = Toggle(context, "OIS")
+    val mlv = Toggle(context, "MLV")   // (on: MLV v2.1)
     val codec = Pill(context, "CODEC")
     val sound = Toggle(context, "SOUND")
     val focusModes = Pill(context, "FOCUS")
@@ -1260,7 +1261,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     private val pills = mapOf("lens" to lenses, "format" to format, "fps" to fps, "shutter" to shutter, "iso" to iso, "wb" to wb,
         "codec" to codec, "focus" to focusModes)
     // (off and on, said as their drop-downs say them)
-    private val toggles = mapOf("lock" to Triple(lock, "AE·WB auto", "AE·WB locked"), "ois" to Triple(ois, "OIS off", "OIS on"))
+    private val toggles = mapOf("lock" to Triple(lock, "AE·WB auto", "AE·WB locked"), "ois" to Triple(ois, "OIS off", "OIS on"),
+        "mlv" to Triple(mlv, "MLV 2.0", "MLV 2.1"))
 
     private val scrim = View(context).apply { visibility = GONE; setOnClickListener { closePicker() } }
     private val picker = Wheel(context).apply { visibility = GONE; done = { closePicker() } }
@@ -1522,13 +1524,26 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         return intArrayOf(max(0, l - less), 0, max(0, r - less), 0)
     }
 
-    fun message(text: String) {
+    // A note a moment (`untilTouch`: until the next touch anywhere)
+    fun message(text: String, untilTouch: Boolean = false) {
         removeCallbacks(hideNote)
         note.text = text
         note.alpha = 1f
         note.visibility = VISIBLE
+        noteHeld = untilTouch
         requestLayout()
-        postDelayed(hideNote, 2400)
+        if (!untilTouch) postDelayed(hideNote, 2400)
+    }
+
+    private var noteHeld = false
+
+    // (every touch passes here first, the picture's too: a held note goes at the next one)
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (noteHeld && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            noteHeld = false
+            hideNote.run()
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     // the choices under the balloon `anchor`, as a wheel; a new choice: `chosen`
@@ -1649,7 +1664,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         bottomRow.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
         alerts.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
         details.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
-        note.measure(any, any)
+        note.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)   // (a long one: in lines)
         at(record, dpi(96f), dpi(96f))
         at(still, dpi(44f), dpi(44f))
         at(scrim, w, h)
@@ -1743,7 +1758,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             place(picker, px, statusBottom + gap)
             place(extras, px, statusBottom + gap + picker.measuredHeight)
         }
-        place(note, (w - note.measuredWidth) / 2, alertsBottom + dpi(14f))
+        // (the notes: in the screen's middle, either way the phone is held)
+        place(note, (w - note.measuredWidth) / 2, (h - note.measuredHeight) / 2)
         place(pull, (w - pull.measuredWidth) / 2, (h - pull.measuredHeight) / 2)
         place(soundPanel, (w - soundPanel.measuredWidth) / 2, (h - soundPanel.measuredHeight) / 2)
     }

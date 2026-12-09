@@ -68,8 +68,8 @@ MLVRaw Lab reads both forms and writes either (its MLV export's "MLV 2.0 (compat
 
 - `MLV_VERSION_STRING_PHONE` "v2.1" (`core/mlv/mlv_blocks.h`); `Writer::fileHeaders` writes it in
   MLVI when `metaForm == Native` and the recording has its PCAM, else "v2.0".
-- The app: "MLV 2.1: on/off" under the codec's choices (off by default: 2.0; kept as "mlv21"; not
-  while recording, as the codecs); the record balloon "● STBY · 2.1" when on.
+- The app: a balloon after STBY, "MLV 2.0" or "MLV 2.1"; a tap chooses (2.0 by default; kept as
+  "mlv21"; not while recording), the choice said until the next touch.
 - The strict reader (as MLV-App takes it): PCAM / PFRM in a v2.1 file "block 'PCAM' (MLV v2.1)
   unknown to MLV-App"; `mlvcheck` reads a v2.1 file as with `--native`, its version printed, "MLV
   v2.1: PCAM and PFRM blocks, which MLV-App doesn't know yet".
