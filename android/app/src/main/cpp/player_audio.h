@@ -45,6 +45,7 @@ private:
     // the ring: samples by their absolute number (slot n % size)
     static constexpr int64_t kRing = 1 << 16;   // samples (~1.4 s at 48 kHz)
     std::vector<int16_t> ring_;
+    int bytes_ = 2;   // (a sample's in the file: 2 or 3)
     std::atomic<int64_t> readPos_{0}, writePos_{0};   // next to play, next to read in
     std::atomic<int64_t> base_{0}, startFrames_{0};   // the first sample, the stream's frames before it
     std::atomic<bool> playing_{false};

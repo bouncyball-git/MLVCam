@@ -552,6 +552,18 @@ fun panelDone(context: Context, done: () -> Unit) = TextView(context).apply {
 class SoundPanel(context: Context) : LinearLayout(context) {
     var done: (() -> Unit)? = null
     private var changed: ((Boolean, Float) -> Unit)? = null
+    private var bitsChanged: ((Int) -> Unit)? = null
+    private var bits = 24
+    private val depth = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dpi(6f), 0, 0) }
+    private val depths = listOf(16, 24).map { b ->
+        TextView(context).apply {
+            text = "$b-bit"
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setPadding(dpi(12f), dpi(7f), dpi(12f), dpi(7f))
+            setOnClickListener { pickBits(b) }
+        }
+    }
     private var processed = false
     private var gainDb = 0f
     private var canUnprocessed = true
@@ -583,6 +595,8 @@ class SoundPanel(context: Context) : LinearLayout(context) {
         addView(panelTitle(context, "Sound"))
         for (c in choices) modes.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(3f), 0, dpi(3f), 0) })
         addView(modes)
+        for (c in depths) depth.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(3f), 0, dpi(3f), 0) })
+        addView(depth)
         addView(gain.first)
         addView(note)
         addView(panelDone(context) { done?.invoke() })
@@ -604,8 +618,11 @@ class SoundPanel(context: Context) : LinearLayout(context) {
     }
 
     // `canSwitch`: the mode may change now (not while recording)
-    fun set(processed: Boolean, gainDb: Float, canUnprocessed: Boolean, canSwitch: Boolean, changed: (Boolean, Float) -> Unit) {
+    fun set(processed: Boolean, gainDb: Float, canUnprocessed: Boolean, canSwitch: Boolean, bits: Int,
+            changed: (Boolean, Float) -> Unit, bitsChanged: (Int) -> Unit) {
         this.changed = null
+        this.bits = bits
+        this.bitsChanged = bitsChanged
         this.processed = processed || !canUnprocessed
         this.canUnprocessed = canUnprocessed
         this.canSwitch = canSwitch
@@ -613,6 +630,14 @@ class SoundPanel(context: Context) : LinearLayout(context) {
         gain.third.progress = (gainDb + 12).roundToInt().coerceIn(0, 36)
         show()
         this.changed = changed
+    }
+
+    private fun pickBits(b: Int) {
+        if (b == bits) return
+        if (!canSwitch) { note.text = "not while recording"; return }
+        bits = b
+        show()
+        bitsChanged?.invoke(b)
     }
 
     private fun pick(p: Boolean) {
@@ -629,6 +654,12 @@ class SoundPanel(context: Context) : LinearLayout(context) {
             val on = (i == 1) == processed
             c.typeface = if (on) Look.SANS_BOLD else Look.SANS
             c.setTextColor(if (on) Look.ON_TEXT else if (i == 0 && !canUnprocessed) Look.FAINT else Look.TEXT)
+            c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
+        }
+        depths.forEachIndexed { i, c ->
+            val on = listOf(16, 24)[i] == bits
+            c.typeface = if (on) Look.SANS_BOLD else Look.SANS
+            c.setTextColor(if (on) Look.ON_TEXT else Look.TEXT)
             c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
         }
         gain.second.text = String.format(java.util.Locale.US, "%+.0f dB", gainDb).replace("+0 dB", "0 dB")
@@ -1362,9 +1393,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         soundPanel.visibility = GONE
     }
 
-    fun openSound(processed: Boolean, gainDb: Float, canUnprocessed: Boolean, canSwitch: Boolean, changed: (Boolean, Float) -> Unit) {
+    fun openSound(processed: Boolean, gainDb: Float, canUnprocessed: Boolean, canSwitch: Boolean, bits: Int,
+                  changed: (Boolean, Float) -> Unit, bitsChanged: (Int) -> Unit) {
         closePicker()
-        soundPanel.set(processed, gainDb, canUnprocessed, canSwitch, changed)
+        soundPanel.set(processed, gainDb, canUnprocessed, canSwitch, bits, changed, bitsChanged)
         scrim.visibility = VISIBLE
         soundPanel.visibility = VISIBLE
         requestLayout()

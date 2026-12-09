@@ -143,7 +143,9 @@ first CURV block and apply it to every frame after decoding, whatever the codec.
 
 ## Sound
 
-16-bit PCM (WAVI), on the video's timeline: the first sample is at the first VIDF's sensor
+PCM (WAVI), 16 or 24 bits a sample (WAVI's bitsPerSample, blockAlign = channels x bits / 8; 24-bit
+little-endian in 3 bytes, as WAV has it; Magic Lantern itself writes 16 only, and readers made for
+it may not take 24), on the video's timeline: the first sample is at the first VIDF's sensor
 timestamp, sample n at n / rate after it (the frames' timestamps and the sound's capture times on
 one clock: Android's CLOCK_BOOTTIME for a camera of REALTIME timestamps). Sound lost on the way (an
 input overrun) is silence in its place; sound off its place by more than 5 ms (the two clocks'

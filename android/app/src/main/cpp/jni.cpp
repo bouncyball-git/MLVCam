@@ -26,6 +26,7 @@ mlvcam::app::Focus gFocus;         // (under gMutex)
 bool gOis = true;                   // (under gMutex)
 bool gSoundProcessed = false;       // (under gMutex)
 float gSoundGain = 0;               // (dB; under gMutex)
+int gSoundBits = 24;                // (under gMutex)
 bool gSound = false;                // (under gMutex)
 
 JavaVM* gVm = nullptr;
@@ -106,6 +107,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     cam->setFocus(gFocus, false, nullptr);
     if (!cam->startPreview(window, &err)) return Fail(err);
     cam->setSoundMode(gSoundProcessed, gSoundGain, nullptr);
+    cam->setSoundBits(gSoundBits);
     if (gSound && !cam->setSound(true, &err)) Fail(err);   // (the camera works without)
     gCamera = std::move(cam);
     return JNI_TRUE;
@@ -256,6 +258,13 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setSound(JNIEnv*, jclass, 
     if (!gCamera) return JNI_TRUE;
     std::string err;
     return gCamera->setSound(on, &err) ? JNI_TRUE : Fail(err);
+}
+
+// The next recordings' sound: 16 or 24 bits a sample
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setSoundBits(JNIEnv*, jclass, jint bits) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    gSoundBits = bits == 24 ? 24 : 16;
+    if (gCamera) gCamera->setSoundBits(gSoundBits);
 }
 
 // The microphone unprocessed or Android's processing, our gain (dB). False: lastError()

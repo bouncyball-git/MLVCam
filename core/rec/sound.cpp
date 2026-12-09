@@ -21,11 +21,11 @@ void SoundAligner::reset(int rate, int channels, int64_t toleranceNs, size_t max
     corrections_ = 0;
 }
 
-void SoundAligner::push(const int16_t* pcm, size_t frames, int64_t timeNs) {
+void SoundAligner::push(const int32_t* pcm, size_t frames, int64_t timeNs) {
     if (!frames) return;
     if (!started_) {
         // kept a while (the first frame may come a little after the sound of its time)
-        early_.push_back({std::vector<int16_t>(pcm, pcm + frames * size_t(channels_)), timeNs});
+        early_.push_back({std::vector<int32_t>(pcm, pcm + frames * size_t(channels_)), timeNs});
         earlyFrames_ += frames;
         while (earlyFrames_ > maxEarly_ && early_.size() > 1) {
             earlyFrames_ -= early_.front().pcm.size() / size_t(channels_);
@@ -47,11 +47,11 @@ void SoundAligner::start(int64_t timeNs) {
 }
 
 void SoundAligner::Silence(size_t frames) {
-    out_.insert(out_.end(), frames * size_t(channels_), int16_t(0));
+    out_.insert(out_.end(), frames * size_t(channels_), int32_t(0));
     position_ += frames;
 }
 
-void SoundAligner::Place(const int16_t* pcm, size_t frames, int64_t timeNs) {
+void SoundAligner::Place(const int32_t* pcm, size_t frames, int64_t timeNs) {
     // where the chunk's first sample belongs on the timeline
     const int64_t at = int64_t(std::llround(double(timeNs - start_) * rate_ / 1e9));
     const int64_t off = at - int64_t(position_);
@@ -72,12 +72,12 @@ void SoundAligner::Place(const int16_t* pcm, size_t frames, int64_t timeNs) {
         ++corrections_;
         if (skip >= frames) return;
     }
-    const int16_t* p = pcm + skip * size_t(channels_);
+    const int32_t* p = pcm + skip * size_t(channels_);
     out_.insert(out_.end(), p, p + (frames - skip) * size_t(channels_));
     position_ += frames - skip;
 }
 
-void SoundAligner::take(int16_t* dst, size_t frames) {
+void SoundAligner::take(int32_t* dst, size_t frames) {
     const size_t n = std::min(frames, ready()) * size_t(channels_);
     std::copy_n(out_.begin(), n, dst);
     out_.erase(out_.begin(), out_.begin() + std::ptrdiff_t(n));

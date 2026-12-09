@@ -24,14 +24,14 @@ public:
     void reset(int rate, int channels, int64_t toleranceNs = 5'000'000, size_t maxEarlyFrames = 0);
 
     // `frames` sample frames (interleaved, `channels` a frame), the first one captured at `timeNs`
-    void push(const int16_t* pcm, size_t frames, int64_t timeNs);
+    void push(const int32_t* pcm, size_t frames, int64_t timeNs);
     // The first video frame's timestamp: the timeline's start (sound pushed before it waits)
     void start(int64_t timeNs);
     bool started() const { return started_; }
     // Sample frames on the timeline, ready (from position() - ready() on)
     size_t ready() const { return out_.size() / size_t(channels_); }
     // Takes `frames` of them (no more than ready()) into `dst`
-    void take(int16_t* dst, size_t frames);
+    void take(int32_t* dst, size_t frames);
     // The end: the timeline `endNs` long from start() (what is ready cut or padded to it, as far as
     // it can be: sound taken stays)
     void finish(int64_t endNs);
@@ -42,7 +42,7 @@ public:
     int corrections() const { return corrections_; }     // chunks moved
 
 private:
-    void Place(const int16_t* pcm, size_t frames, int64_t timeNs);
+    void Place(const int32_t* pcm, size_t frames, int64_t timeNs);
     void Silence(size_t frames);
 
     int rate_ = 48000, channels_ = 2;
@@ -51,9 +51,9 @@ private:
     bool started_ = false;
     int64_t start_ = 0;
     uint64_t position_ = 0;  // the next sample frame's place on the timeline
-    std::deque<int16_t> out_;
+    std::deque<int32_t> out_;
     struct Early {
-        std::vector<int16_t> pcm;
+        std::vector<int32_t> pcm;
         int64_t timeNs;
     };
     std::deque<Early> early_;  // before start()

@@ -261,7 +261,8 @@ and far things (the box's mapping to the sensor is the inverse of the recorded a
 ### Sound
 
 With "sound" on, the microphone (AAudio, 48 kHz stereo on the Pixel, taken as float, written
-16-bit) runs with the camera. A tap on the meter: the sound's panel. **Unprocessed** (the default:
+24-bit (the default) or 16-bit: a choice of the panel; 24 keeps a quiet source's detail, 16 is what
+every MLV reader takes) runs with the camera. A tap on the meter: the sound's panel. **Unprocessed** (the default:
 the microphone as it is, no automatic gain or noise suppression; the Pixel doesn't say it has
 such a source, yet opens it; where it fails, Android's) or **Google processed** (the camcorder
 preset: automatic gain, noise suppression; not changed while recording), and a **gain**, -12 to

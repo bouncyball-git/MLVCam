@@ -34,7 +34,8 @@ object Native {
     @JvmStatic external fun setSound(on: Boolean): Boolean
     @JvmStatic external fun setStabilization(on: Boolean): Boolean   // (the lens's OIS)
     @JvmStatic external fun sessionStart(): Long
-    @JvmStatic external fun setSoundMode(processed: Boolean, gainDb: Float): Boolean   // (unprocessed or Google's; our gain)   // (the current session's start, the sensor timestamps' clock)
+    @JvmStatic external fun setSoundMode(processed: Boolean, gainDb: Float): Boolean   // (unprocessed or Google's; our gain)
+    @JvmStatic external fun setSoundBits(bits: Int)   // (16 or 24: the next recording's)   // (the current session's start, the sensor timestamps' clock)
     @JvmStatic external fun setDeviceRotation(degrees: Int)
 
     // playback (one recording at a time): open false: lastError()

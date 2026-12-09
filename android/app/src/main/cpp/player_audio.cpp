@@ -34,8 +34,10 @@ PlayerAudio::~PlayerAudio() {
 
 bool PlayerAudio::open(const Reader& reader) {
     const auto& w = reader.wavi();
-    if (!reader.hasWavi() || reader.audio().empty() || w.bitsPerSample != 16 || w.channels < 1 || w.channels > 2 || !w.samplingRate)
+    if (!reader.hasWavi() || reader.audio().empty() || (w.bitsPerSample != 16 && w.bitsPerSample != 24) || w.channels < 1 ||
+        w.channels > 2 || !w.samplingRate)
         return false;
+    bytes_ = w.bitsPerSample / 8;   // (24-bit played as 16)
     reader_ = &reader;
     rate_ = int(w.samplingRate);
     channels_ = w.channels;
@@ -43,7 +45,7 @@ bool PlayerAudio::open(const Reader& reader) {
     std::sort(blocks_.begin(), blocks_.end(), [](const Reader::Data& a, const Reader::Data& b) { return a.number < b.number; });
     for (const auto& b : blocks_) {
         blockStart_.push_back(total_);
-        total_ += b.size / (2 * channels_);
+        total_ += b.size / (bytes_ * channels_);
     }
 
     AAudioStreamBuilder* b = nullptr;
@@ -86,10 +88,16 @@ bool PlayerAudio::Read(int64_t from, int64_t count, int16_t* out) {
         }
         --k;
         if (!reader_->readData(blocks_[k], data, nullptr)) return false;
-        const int64_t inBlock = int64_t(data.size()) / (2 * channels_);
+        const int64_t inBlock = int64_t(data.size()) / (bytes_ * channels_);
         const int64_t at = from - blockStart_[k], n = std::min(count, inBlock - at);
         if (n <= 0) return false;
-        std::memcpy(out, data.data() + size_t(at) * 2 * channels_, size_t(n) * 2 * channels_);
+        if (bytes_ == 2) {
+            std::memcpy(out, data.data() + size_t(at) * 2 * channels_, size_t(n) * 2 * channels_);
+        } else {
+            // 24-bit little-endian: its top 16 bits
+            const uint8_t* p = data.data() + size_t(at) * 3 * channels_;
+            for (int64_t i = 0; i < n * channels_; ++i, p += 3) out[i] = int16_t(uint16_t(p[1] | p[2] << 8));
+        }
         out += n * channels_;
         from += n;
         count -= n;

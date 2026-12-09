@@ -64,9 +64,15 @@ bool Recorder::start(const std::string& path, const RecorderConfig& config, std:
         return false;
     }
     ring_ = std::unique_ptr<uint8_t, void (*)(void*)>(static_cast<uint8_t*>(mem), std::free);
+    if (info.audioChannels > 0 && info.audioBits != 16 && info.audioBits != 24) {
+        ring_.reset();
+        staging_.clear();
+        if (error) *error = "sound: 16 or 24 bits";
+        return false;
+    }
     if (info.audioChannels > 0) {
         soundBlockFrames_ = size_t(std::max(1, info.audioRate * std::max(10, config_.soundBlockMs) / 1000));
-        const size_t bytes = writer_->slotCapacity(writer_->layoutAudio(), soundBlockFrames_ * size_t(info.audioChannels) * 2);
+        const size_t bytes = writer_->slotCapacity(writer_->layoutAudio(), soundBlockFrames_ * size_t(info.audioChannels) * size_t(info.audioBits / 8));
         void* s = nullptr;
         if (posix_memalign(&s, align, bytes) != 0) {
             ring_.reset();
@@ -164,7 +170,7 @@ bool Recorder::pushFrame(const uint16_t* data, size_t stride, int64_t sensorTime
     return true;
 }
 
-void Recorder::pushSound(const int16_t* pcm, size_t frames, int64_t timeNs) {
+void Recorder::pushSound(const int32_t* pcm, size_t frames, int64_t timeNs) {
     if (!running_) return;
     std::lock_guard<std::mutex> lk(soundMutex_);
     if (!soundDone_) sound_.push(pcm, frames, timeNs);
@@ -187,9 +193,24 @@ void Recorder::WriteSound(bool all) {
         }
         uint8_t* p = soundSlot_.get();
         // (a last block short of the size: silence after the sound)
-        const size_t bytes = soundBlockFrames_ * size_t(channels) * 2;
-        std::fill(soundScratch_.begin() + std::ptrdiff_t(n * size_t(channels)), soundScratch_.end(), int16_t(0));
-        std::memcpy(p + slot.payloadOffset, soundScratch_.data(), bytes);
+        const size_t samples = soundBlockFrames_ * size_t(channels);
+        std::fill(soundScratch_.begin() + std::ptrdiff_t(n * size_t(channels)), soundScratch_.end(), int32_t(0));
+        // little-endian, as WAV: 24-bit as they are, or 16-bit rounded
+        uint8_t* o = p + slot.payloadOffset;
+        size_t bytes;
+        if (config_.info.audioBits == 24) {
+            for (size_t i = 0; i < samples; ++i, o += 3) {
+                const int32_t v = std::clamp(soundScratch_[i], -(1 << 23), (1 << 23) - 1);
+                o[0] = uint8_t(v), o[1] = uint8_t(v >> 8), o[2] = uint8_t(v >> 16);
+            }
+            bytes = samples * 3;
+        } else {
+            for (size_t i = 0; i < samples; ++i, o += 2) {
+                const int32_t v = std::clamp((soundScratch_[i] + 128) >> 8, -32768, 32767);
+                o[0] = uint8_t(v), o[1] = uint8_t(v >> 8);
+            }
+            bytes = samples * 2;
+        }
         const uint64_t us = at * 1'000'000 / uint64_t(config_.info.audioRate);
         const size_t total = writer_->finishAudio(p, slot, soundNumber_, us, bytes);
         std::string err;

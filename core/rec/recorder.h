@@ -108,9 +108,10 @@ public:
     // A frame's capture result, matched to its frame by `meta.sensorTimestamp`. Before or after
     // the frame.
     void pushMetadata(const PhoneFrame& meta);
-    // Sound: `frames` sample frames (16-bit, info.audioChannels interleaved, at info.audioRate),
-    // the first captured at `timeNs` on the frames' clock. Copied.
-    void pushSound(const int16_t* pcm, size_t frames, int64_t timeNs);
+    // Sound: `frames` sample frames (24-bit values, -2^23 .. 2^23 - 1, in 32 bits; info.audioChannels
+    // interleaved, at info.audioRate), the first captured at `timeNs` on the frames' clock. Copied;
+    // written as info.audioBits says: 24 as they are, 16 rounded.
+    void pushSound(const int32_t* pcm, size_t frames, int64_t timeNs);
 
     // Takes no more frames, waits for those taken to be written, closes the files. False if the
     // recording failed (`error`: why).
@@ -179,7 +180,7 @@ private:
     uint32_t soundNumber_ = 0;
     std::atomic<uint64_t> soundWritten_{0};
     mutable std::mutex soundMutex_;
-    std::vector<int16_t> soundScratch_;
+    std::vector<int32_t> soundScratch_;
 
     std::vector<std::thread> encoders_;
     std::atomic<int> encoderCount_{0};

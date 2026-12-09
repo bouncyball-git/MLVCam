@@ -807,7 +807,7 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     if (recSound_) {
         i.audioChannels = sound_.channels();
         i.audioRate = sound_.rate();
-        i.audioBits = 16;
+        i.audioBits = soundBits_;
     }
     cfg.hasCamera = true;
     cfg.camera = camera_;
@@ -842,7 +842,7 @@ bool Camera::setSound(bool on, std::string* error) {
     }
     if (sound_.running()) return true;
     return sound_.start(48000, 2, timestampClock_, soundProcessed_,
-                        [this](const int16_t* pcm, size_t frames, int64_t timeNs) {
+                        [this](const int32_t* pcm, size_t frames, int64_t timeNs) {
                             if (!recording_ || !recSound_) return;
                             std::lock_guard<std::mutex> lk(recMutex_);
                             if (recorder_) recorder_->pushSound(pcm, frames, timeNs);

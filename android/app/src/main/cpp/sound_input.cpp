@@ -88,20 +88,20 @@ int SoundInput::takeMeterDb(double* db) {
     if (!stream_) return 0;
     for (int c = 0; c < channels_ && c < 2; ++c) {
         const int p = meterPeak_[c].exchange(0);
-        db[c] = p > 0 ? 20 * std::log10(p / 32768.0) : -99;
+        db[c] = p > 0 ? 20 * std::log10(p / 8388608.0) : -99;
     }
     return channels_;
 }
 
 double SoundInput::takePeakDb() {
     const int p = peak_.exchange(0);
-    return p > 0 ? 20 * std::log10(p / 32768.0) : -99;
+    return p > 0 ? 20 * std::log10(p / 8388608.0) : -99;
 }
 
 void SoundInput::Loop() {
     const int chunk = rate_ / 100;
     std::vector<float> in(size_t(chunk) * size_t(channels_));
-    std::vector<int16_t> buf(in.size());
+    std::vector<int32_t> buf(in.size());
     // the capture time of a frame position: from AAudio's latest (position, time) pair
     bool haveRef = false;
     int64_t refPos = 0, refTime = 0;
@@ -126,14 +126,14 @@ void SoundInput::Loop() {
             overruns_ += uint64_t(x - xruns);
             xruns = x;
         }
-        // our gain, then over -1 dBFS a soft knee to full scale (no hard clip), then 16-bit
+        // our gain, then over -1 dBFS a soft knee to full scale (no hard clip), then 24-bit
         const float g = gain_;
         constexpr float kKnee = 0.891f;   // -1 dBFS
         for (int i = 0; i < n * channels_; ++i) {
             float v = in[size_t(i)] * g;
             const float a = std::fabs(v);
             if (a > kKnee) v = std::copysign(kKnee + (1 - kKnee) * std::tanh((a - kKnee) / (1 - kKnee)), v);
-            buf[size_t(i)] = int16_t(std::lrint(std::clamp(v, -1.0f, 1.0f) * 32767.0f));
+            buf[size_t(i)] = int32_t(std::lrint(std::clamp(v, -1.0f, 1.0f) * 8388607.0f));
         }
         int peak = 0, ch[2] = {0, 0};
         for (int i = 0; i < n * channels_; ++i) {

@@ -2,7 +2,7 @@
 // sample's capture time on a given clock (the camera's: CLOCK_BOOTTIME for REALTIME timestamps),
 // to a sink; its level (the peak lately) for the meter. Taken as float, unprocessed (the
 // microphone as it is: no automatic gain, no noise suppression) or as Android processes it for
-// a camcorder; our gain on it (dB), a soft limiter over -1 dBFS, then 16-bit.
+// a camcorder; our gain on it (dB), a soft limiter over -1 dBFS, then 24-bit values (in 32 bits).
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
@@ -20,7 +20,7 @@ namespace mlvcam::app {
 
 class SoundInput {
 public:
-    using Sink = std::function<void(const int16_t* pcm, size_t frames, int64_t timeNs)>;
+    using Sink = std::function<void(const int32_t* pcm, size_t frames, int64_t timeNs)>;
     ~SoundInput() { stop(); }
 
     // `channels`: 2 asked for (the phone may give 1); false: no microphone (or no permission)

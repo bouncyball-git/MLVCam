@@ -196,9 +196,11 @@ class MainActivity : Activity() {
         val unprocessedOk = true
         var soundProcessed = prefs.getBoolean("soundProcessed", false)
         var soundGain = prefs.getFloat("soundGain", 0f)
+        var soundBits = prefs.getInt("soundBits", 24)
         Native.setSoundMode(soundProcessed, soundGain)
+        Native.setSoundBits(soundBits)
         hud.onMeter = {
-            hud.openSound(soundProcessed, soundGain, unprocessedOk, !recording) { p, g ->
+            hud.openSound(soundProcessed, soundGain, unprocessedOk, !recording, soundBits, { p, g ->
                 val modeChanged = p != soundProcessed
                 soundProcessed = p
                 soundGain = g
@@ -206,6 +208,10 @@ class MainActivity : Activity() {
                 worker.execute {
                     if (!Native.setSoundMode(p, g) && modeChanged) ui.post { toast("Sound: ${Native.lastError()}") }
                 }
+            }) { b ->
+                soundBits = b
+                prefs.edit().putInt("soundBits", b).apply()
+                Native.setSoundBits(b)
             }
         }
         // the lens's optical stabilization (kept by the native side for each open)
