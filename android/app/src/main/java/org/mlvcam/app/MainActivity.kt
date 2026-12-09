@@ -190,6 +190,24 @@ class MainActivity : Activity() {
         if (!manual) { iso = 0; shutter = -1 }
         lockBox.isChecked = prefs.getBoolean("lock", false)
         lockBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("lock", on).apply(); applyExposure() }
+        // the sound: unprocessed (the default) or Google's processing, our gain; a tap on the meter:
+        // its panel. (The Pixel doesn't say it has an unprocessed source, yet opens one: tried, and
+        // Android's processing where it fails.)
+        val unprocessedOk = true
+        var soundProcessed = prefs.getBoolean("soundProcessed", false)
+        var soundGain = prefs.getFloat("soundGain", 0f)
+        Native.setSoundMode(soundProcessed, soundGain)
+        hud.onMeter = {
+            hud.openSound(soundProcessed, soundGain, unprocessedOk, !recording) { p, g ->
+                val modeChanged = p != soundProcessed
+                soundProcessed = p
+                soundGain = g
+                prefs.edit().putBoolean("soundProcessed", p).putFloat("soundGain", g).apply()
+                worker.execute {
+                    if (!Native.setSoundMode(p, g) && modeChanged) ui.post { toast("Sound: ${Native.lastError()}") }
+                }
+            }
+        }
         // the lens's optical stabilization (kept by the native side for each open)
         hud.ois.isChecked = prefs.getBoolean("ois", true)
         Native.setStabilization(hud.ois.isChecked)

@@ -17,7 +17,7 @@ static int64_t Ns(clockid_t c) {
     return int64_t(ts.tv_sec) * 1'000'000'000 + ts.tv_nsec;
 }
 
-bool SoundInput::start(int rate, int channels, clockid_t clock, Sink sink, std::string* error) {
+bool SoundInput::start(int rate, int channels, clockid_t clock, bool processed, Sink sink, std::string* error) {
     stop();
     AAudioStreamBuilder* b = nullptr;
     if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) {
@@ -25,15 +25,22 @@ bool SoundInput::start(int rate, int channels, clockid_t clock, Sink sink, std::
         return false;
     }
     AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_INPUT);
-    AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
+    AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);   // (headroom for our gain)
     AAudioStreamBuilder_setSampleRate(b, rate);
     AAudioStreamBuilder_setChannelCount(b, channels);
     AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
     // (low latency: its sound in a few ms, where the ordinary path takes some 300; the meter's)
     AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
-    AAudioStreamBuilder_setInputPreset(b, AAUDIO_INPUT_PRESET_CAMCORDER);
+    AAudioStreamBuilder_setInputPreset(b, processed ? AAUDIO_INPUT_PRESET_CAMCORDER : AAUDIO_INPUT_PRESET_UNPROCESSED);
     AAudioStreamBuilder_setBufferCapacityInFrames(b, rate / 2);
-    const aaudio_result_t r = AAudioStreamBuilder_openStream(b, &stream_);
+    aaudio_result_t r = AAudioStreamBuilder_openStream(b, &stream_);
+    if (r != AAUDIO_OK && !processed) {
+        // (no unprocessed source here: Android's processing, then)
+        LOGI("sound: no unprocessed source (%s): processed", AAudio_convertResultToText(r));
+        processed = true;
+        AAudioStreamBuilder_setInputPreset(b, AAUDIO_INPUT_PRESET_CAMCORDER);
+        r = AAudioStreamBuilder_openStream(b, &stream_);
+    }
     AAudioStreamBuilder_delete(b);
     if (r != AAUDIO_OK) {
         stream_ = nullptr;
@@ -44,8 +51,8 @@ bool SoundInput::start(int rate, int channels, clockid_t clock, Sink sink, std::
     AAudioStream_setBufferSizeInFrames(stream_, AAudioStream_getBufferCapacityInFrames(stream_));
     rate_ = AAudioStream_getSampleRate(stream_);
     channels_ = AAudioStream_getChannelCount(stream_);
-    if (AAudioStream_getFormat(stream_) != AAUDIO_FORMAT_PCM_I16 || channels_ < 1 || channels_ > 2) {
-        if (error) *error = "the microphone's format isn't 16-bit mono or stereo";
+    if (AAudioStream_getFormat(stream_) != AAUDIO_FORMAT_PCM_FLOAT || channels_ < 1 || channels_ > 2) {
+        if (error) *error = "the microphone's format isn't float mono or stereo";
         AAudioStream_close(stream_);
         stream_ = nullptr;
         return false;
@@ -60,9 +67,10 @@ bool SoundInput::start(int rate, int channels, clockid_t clock, Sink sink, std::
     sink_ = std::move(sink);
     quit_ = false;
     overruns_ = 0;
+    processed_ = processed;
     thread_ = std::thread(&SoundInput::Loop, this);
-    LOGI("sound: %d Hz, %d channel(s), buffer %d of %d frames", rate_, channels_, AAudioStream_getBufferSizeInFrames(stream_),
-         AAudioStream_getBufferCapacityInFrames(stream_));
+    LOGI("sound: %d Hz, %d channel(s), buffer %d of %d frames, %s (preset %d)", rate_, channels_, AAudioStream_getBufferSizeInFrames(stream_),
+         AAudioStream_getBufferCapacityInFrames(stream_), processed ? "processed" : "unprocessed", int(AAudioStream_getInputPreset(stream_)));
     return true;
 }
 
@@ -92,13 +100,14 @@ double SoundInput::takePeakDb() {
 
 void SoundInput::Loop() {
     const int chunk = rate_ / 100;
-    std::vector<int16_t> buf(size_t(chunk) * size_t(channels_));
+    std::vector<float> in(size_t(chunk) * size_t(channels_));
+    std::vector<int16_t> buf(in.size());
     // the capture time of a frame position: from AAudio's latest (position, time) pair
     bool haveRef = false;
     int64_t refPos = 0, refTime = 0;
     int32_t xruns = AAudioStream_getXRunCount(stream_);
     while (!quit_) {
-        const aaudio_result_t n = AAudioStream_read(stream_, buf.data(), chunk, 100'000'000);
+        const aaudio_result_t n = AAudioStream_read(stream_, in.data(), chunk, 100'000'000);
         if (n < 0) {
             LOGI("sound: read: %s", AAudio_convertResultToText(n));
             break;
@@ -116,6 +125,15 @@ void SoundInput::Loop() {
         if (x != xruns) {
             overruns_ += uint64_t(x - xruns);
             xruns = x;
+        }
+        // our gain, then over -1 dBFS a soft knee to full scale (no hard clip), then 16-bit
+        const float g = gain_;
+        constexpr float kKnee = 0.891f;   // -1 dBFS
+        for (int i = 0; i < n * channels_; ++i) {
+            float v = in[size_t(i)] * g;
+            const float a = std::fabs(v);
+            if (a > kKnee) v = std::copysign(kKnee + (1 - kKnee) * std::tanh((a - kKnee) / (1 - kKnee)), v);
+            buf[size_t(i)] = int16_t(std::lrint(std::clamp(v, -1.0f, 1.0f) * 32767.0f));
         }
         int peak = 0, ch[2] = {0, 0};
         for (int i = 0; i < n * channels_; ++i) {

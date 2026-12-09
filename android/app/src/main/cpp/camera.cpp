@@ -841,13 +841,26 @@ bool Camera::setSound(bool on, std::string* error) {
         return true;
     }
     if (sound_.running()) return true;
-    return sound_.start(48000, 2, timestampClock_,
+    return sound_.start(48000, 2, timestampClock_, soundProcessed_,
                         [this](const int16_t* pcm, size_t frames, int64_t timeNs) {
                             if (!recording_ || !recSound_) return;
                             std::lock_guard<std::mutex> lk(recMutex_);
                             if (recorder_) recorder_->pushSound(pcm, frames, timeNs);
                         },
                         error);
+}
+
+bool Camera::setSoundMode(bool processed, float gainDb, std::string* error) {
+    sound_.setGainDb(gainDb);
+    if (processed == soundProcessed_) return true;
+    if (recording_) {
+        if (error) *error = "not while recording";
+        return false;
+    }
+    soundProcessed_ = processed;
+    if (!sound_.running()) return true;   // (taken as it starts)
+    sound_.stop();
+    return setSound(true, error);
 }
 
 std::unique_ptr<Recorder> Camera::detachRecorder() {

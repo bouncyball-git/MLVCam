@@ -154,7 +154,7 @@ camera/microphone indicator.
   (standby) or "● REC" and the timecode in red, the frame rate measured and MB/s (one balloon), the space free and
   its minutes, where the lens is focused (⌖, in AF's state's colour); amber for what needs looking
   at. A tap shows the recording's details above them (the space: the files). The last balloon:
-  the mute button (muted: the microphone off, the meter there but flat) and the sound's meter, a bar a channel (a peak meter read each screen frame: up at
+  the mute button (muted: the microphone off, the meter there but flat) and the sound's meter (a tap: the sound's panel), a bar a channel (a peak meter read each screen frame: up at
   once, down 24 dB a second, the highest held 1.5 s).
 - In MF, between them at the right (portrait: the bottom), the focus arch: a band half a ring
   round, open to the edge, the lens's distance along it, dragged; the distance by the red marker.
@@ -260,8 +260,15 @@ and far things (the box's mapping to the sensor is the inverse of the recorded a
 
 ### Sound
 
-With "sound" on, the microphone (AAudio, the camcorder preset: 48 kHz 16-bit stereo on the Pixel)
-runs with the camera, a level meter in the status, and every recording has it on the video's
+With "sound" on, the microphone (AAudio, 48 kHz stereo on the Pixel, taken as float, written
+16-bit) runs with the camera. A tap on the meter: the sound's panel. **Unprocessed** (the default:
+the microphone as it is, no automatic gain or noise suppression; the Pixel doesn't say it has
+such a source, yet opens it; where it fails, Android's) or **Google processed** (the camcorder
+preset: automatic gain, noise suppression; not changed while recording), and a **gain**, -12 to
++24 dB (a tap on its value: 0 dB), applied to the float samples before they're 16-bit (a quiet
+source kept fine; raised afterwards it would be coarse), over -1 dBFS a soft knee to full scale
+instead of clipping; the meter shows it as recorded. (In a quiet room, Pixel 9 Pro XL: unprocessed
+~-85 dBFS of noise, camcorder ~-90 (its suppression), the voice and generic presets ~-68.) Every recording has it on the video's
 timeline (doc/MLV-PHONE.md: Sound): each 10 ms of it stamped with its capture time on the
 camera's clock, from the first frame's timestamp to the last frame's end, sound lost in an
 overrun silence in its place. On the Pixel a recording of 479 frames at 24 fps (19.96 s) had its

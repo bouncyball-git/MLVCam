@@ -33,7 +33,8 @@ object Native {
     // the microphone on or off (kept for the next open); false: lastError()
     @JvmStatic external fun setSound(on: Boolean): Boolean
     @JvmStatic external fun setStabilization(on: Boolean): Boolean   // (the lens's OIS)
-    @JvmStatic external fun sessionStart(): Long   // (the current session's start, the sensor timestamps' clock)
+    @JvmStatic external fun sessionStart(): Long
+    @JvmStatic external fun setSoundMode(processed: Boolean, gainDb: Float): Boolean   // (unprocessed or Google's; our gain)   // (the current session's start, the sensor timestamps' clock)
     @JvmStatic external fun setDeviceRotation(degrees: Int)
 
     // playback (one recording at a time): open false: lastError()

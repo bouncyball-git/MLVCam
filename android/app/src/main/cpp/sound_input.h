@@ -1,12 +1,15 @@
-// The microphone (AAudio): 16-bit sound in 10 ms chunks on a thread of its own, each with its first
+// The microphone (AAudio): sound in 10 ms chunks on a thread of its own, each with its first
 // sample's capture time on a given clock (the camera's: CLOCK_BOOTTIME for REALTIME timestamps),
-// to a sink; its level (the peak lately) for the meter.
+// to a sink; its level (the peak lately) for the meter. Taken as float, unprocessed (the
+// microphone as it is: no automatic gain, no noise suppression) or as Android processes it for
+// a camcorder; our gain on it (dB), a soft limiter over -1 dBFS, then 16-bit.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include <aaudio/AAudio.h>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <ctime>
 #include <functional>
@@ -21,7 +24,10 @@ public:
     ~SoundInput() { stop(); }
 
     // `channels`: 2 asked for (the phone may give 1); false: no microphone (or no permission)
-    bool start(int rate, int channels, clockid_t clock, Sink sink, std::string* error);
+    bool start(int rate, int channels, clockid_t clock, bool processed, Sink sink, std::string* error);
+    bool processed() const { return processed_; }
+    // (at once, a recording's too)
+    void setGainDb(float db) { gain_ = std::pow(10.0f, db / 20); }
     void stop();
     bool running() const { return stream_ != nullptr; }
     int rate() const { return rate_; }
@@ -45,6 +51,8 @@ private:
     std::atomic<int> peak_{0};
     std::atomic<int> meterPeak_[2] = {0, 0};
     std::atomic<uint64_t> overruns_{0};
+    std::atomic<float> gain_{1.0f};
+    bool processed_ = false;
 };
 
 }  // namespace mlvcam::app

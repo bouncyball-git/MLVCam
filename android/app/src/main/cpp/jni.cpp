@@ -24,6 +24,8 @@ std::atomic<int> gRotation{0};
 mlvcam::app::Exposure gExposure;   // (under gMutex)
 mlvcam::app::Focus gFocus;         // (under gMutex)
 bool gOis = true;                   // (under gMutex)
+bool gSoundProcessed = false;       // (under gMutex)
+float gSoundGain = 0;               // (dB; under gMutex)
 bool gSound = false;                // (under gMutex)
 
 JavaVM* gVm = nullptr;
@@ -103,6 +105,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     gFocus.x = gFocus.y = -1;               // (a point of the last camera's: none)
     cam->setFocus(gFocus, false, nullptr);
     if (!cam->startPreview(window, &err)) return Fail(err);
+    cam->setSoundMode(gSoundProcessed, gSoundGain, nullptr);
     if (gSound && !cam->setSound(true, &err)) Fail(err);   // (the camera works without)
     gCamera = std::move(cam);
     return JNI_TRUE;
@@ -253,6 +256,24 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setSound(JNIEnv*, jclass, 
     if (!gCamera) return JNI_TRUE;
     std::string err;
     return gCamera->setSound(on, &err) ? JNI_TRUE : Fail(err);
+}
+
+// The microphone unprocessed or Android's processing, our gain (dB). False: lastError()
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setSoundMode(JNIEnv*, jclass, jboolean processed, jfloat gainDb) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    if (!gCamera) {
+        gSoundProcessed = processed;
+        gSoundGain = gainDb;
+        return JNI_TRUE;
+    }
+    std::string err;
+    if (!gCamera->setSoundMode(processed, gainDb, &err)) {
+        gSoundGain = gainDb;
+        return Fail(err);
+    }
+    gSoundProcessed = processed;
+    gSoundGain = gainDb;
+    return JNI_TRUE;
 }
 
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setDeviceRotation(JNIEnv*, jclass, jint degrees) {

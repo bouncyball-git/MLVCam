@@ -445,33 +445,18 @@ class PullPanel(context: Context) : LinearLayout(context) {
     private var seconds = 2f
     private var easeIn = 30
     private var easeOut = 30
-    private val time = row("Time")
-    private val inRow = row("Ease in")
-    private val outRow = row("Ease out")
+    private val time = sliderRow(context, "Time")
+    private val inRow = sliderRow(context, "Ease in")
+    private val outRow = sliderRow(context, "Ease out")
 
     init {
         orientation = VERTICAL
         background = panelDrawable(this, 16f, 0xB3000000.toInt())
         setPadding(dpi(16f), dpi(12f), dpi(16f), dpi(8f))
         isClickable = true   // (a tap on it: not the scrim's)
-        addView(TextView(context).apply {
-            text = "Focus pull"
-            textSize = 13f
-            typeface = Look.SANS_BOLD
-            setTextColor(Look.TEXT)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dpi(6f))
-        })
+        addView(panelTitle(context, "Focus pull"))
         for (r in listOf(time, inRow, outRow)) addView(r.first)
-        addView(TextView(context).apply {
-            text = "Done"
-            textSize = 12.5f
-            typeface = Look.SANS_BOLD
-            setTextColor(Look.TEXT)
-            gravity = Gravity.CENTER
-            setPadding(0, dpi(10f), 0, dpi(6f))
-            setOnClickListener { done?.invoke() }
-        })
+        addView(panelDone(context) { done?.invoke() })
         // time: 0.3 .. 10 s by 0.1; ease: 0 .. 100 % by 5
         time.third.max = 97
         inRow.third.max = 20
@@ -509,31 +494,149 @@ class PullPanel(context: Context) : LinearLayout(context) {
         override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
     }
 
-    // a line: its name, its value, its slider
-    private fun row(name: String): Triple<LinearLayout, TextView, android.widget.SeekBar> {
-        fun label(t: String, w: Float) = TextView(context).apply {
+}
+
+// (dp in pixels, from a context)
+fun Context.dpx(v: Float) = (v * resources.displayMetrics.density).roundToInt()
+
+// A panel's line: its name, its value, its slider
+fun sliderRow(context: Context, name: String): Triple<LinearLayout, TextView, android.widget.SeekBar> {
+    fun label(t: String, w: Float) = TextView(context).apply {
+        text = t
+        textSize = 11.5f
+        typeface = Look.SANS
+        fontFeatureSettings = "tnum"
+        setTextColor(Look.TEXT)
+        layoutParams = LinearLayout.LayoutParams(context.dpx(w), LinearLayout.LayoutParams.WRAP_CONTENT)
+    }
+    val value = label("", 48f).apply { gravity = Gravity.END }
+    val bar = android.widget.SeekBar(context).apply {
+        progressTintList = android.content.res.ColorStateList.valueOf(Look.REC)
+        thumbTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+        progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x66FFFFFF)
+        layoutParams = LinearLayout.LayoutParams(0, context.dpx(36f), 1f)
+    }
+    val line = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(label(name, 58f))
+        addView(bar)
+        addView(value)
+    }
+    return Triple(line, value, bar)
+}
+
+// A panel's title and its closing line
+fun panelTitle(context: Context, t: String) = TextView(context).apply {
+    text = t
+    textSize = 13f
+    typeface = Look.SANS_BOLD
+    setTextColor(Look.TEXT)
+    gravity = Gravity.CENTER
+    setPadding(0, 0, 0, context.dpx(6f))
+}
+
+fun panelDone(context: Context, done: () -> Unit) = TextView(context).apply {
+    text = "Done"
+    textSize = 12.5f
+    typeface = Look.SANS_BOLD
+    setTextColor(Look.TEXT)
+    gravity = Gravity.CENTER
+    setPadding(0, context.dpx(10f), 0, context.dpx(6f))
+    setOnClickListener { done() }
+}
+
+// The sound's settings, a small panel at the centre (a tap on the meter): the microphone
+// unprocessed or as Google processes it (the latter alone where the phone has no unprocessed
+// source), our gain on it
+class SoundPanel(context: Context) : LinearLayout(context) {
+    var done: (() -> Unit)? = null
+    private var changed: ((Boolean, Float) -> Unit)? = null
+    private var processed = false
+    private var gainDb = 0f
+    private var canUnprocessed = true
+    private var canSwitch = true
+    private val modes = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
+    private val choices = listOf("Unprocessed", "Google processed").mapIndexed { i, t ->
+        TextView(context).apply {
             text = t
             textSize = 11.5f
-            typeface = Look.SANS
-            fontFeatureSettings = "tnum"
-            setTextColor(Look.TEXT)
-            layoutParams = LayoutParams(dpi(w), LayoutParams.WRAP_CONTENT)
+            gravity = Gravity.CENTER
+            setPadding(dpi(12f), dpi(7f), dpi(12f), dpi(7f))
+            setOnClickListener { pick(i == 1) }
         }
-        val value = label("", 48f).apply { gravity = Gravity.END }
-        val bar = android.widget.SeekBar(context).apply {
-            progressTintList = android.content.res.ColorStateList.valueOf(Look.REC)
-            thumbTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x66FFFFFF)
-            layoutParams = LayoutParams(0, dpi(36f), 1f)
+    }
+    private val gain = sliderRow(context, "Gain")
+    private val note = TextView(context).apply {
+        textSize = 10f
+        typeface = Look.SANS
+        setTextColor(Look.DIM)
+        gravity = Gravity.CENTER
+        setPadding(0, dpi(4f), 0, 0)
+    }
+
+    init {
+        orientation = VERTICAL
+        background = panelDrawable(this, 16f, 0xB3000000.toInt())
+        setPadding(dpi(16f), dpi(12f), dpi(16f), dpi(8f))
+        isClickable = true
+        addView(panelTitle(context, "Sound"))
+        for (c in choices) modes.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(3f), 0, dpi(3f), 0) })
+        addView(modes)
+        addView(gain.first)
+        addView(note)
+        addView(panelDone(context) { done?.invoke() })
+        // -12 .. +24 dB by 1 (a tap on the value: 0 dB)
+        gain.third.max = 36
+        gain.third.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: android.widget.SeekBar, p: Int, user: Boolean) {
+                gainDb = p - 12f
+                show()
+                if (user) changed?.invoke(processed, gainDb)
+            }
+            override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+            override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+        })
+        gain.second.setOnClickListener {
+            gain.third.progress = 12
+            changed?.invoke(processed, gainDb)
         }
-        val line = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(label(name, 58f))
-            addView(bar)
-            addView(value)
+    }
+
+    // `canSwitch`: the mode may change now (not while recording)
+    fun set(processed: Boolean, gainDb: Float, canUnprocessed: Boolean, canSwitch: Boolean, changed: (Boolean, Float) -> Unit) {
+        this.changed = null
+        this.processed = processed || !canUnprocessed
+        this.canUnprocessed = canUnprocessed
+        this.canSwitch = canSwitch
+        this.gainDb = gainDb
+        gain.third.progress = (gainDb + 12).roundToInt().coerceIn(0, 36)
+        show()
+        this.changed = changed
+    }
+
+    private fun pick(p: Boolean) {
+        if (p == processed) return
+        if (!canUnprocessed) return
+        if (!canSwitch) { note.text = "not while recording"; return }
+        processed = p
+        show()
+        changed?.invoke(processed, gainDb)
+    }
+
+    private fun show() {
+        choices.forEachIndexed { i, c ->
+            val on = (i == 1) == processed
+            c.typeface = if (on) Look.SANS_BOLD else Look.SANS
+            c.setTextColor(if (on) Look.ON_TEXT else if (i == 0 && !canUnprocessed) Look.FAINT else Look.TEXT)
+            c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
         }
-        return Triple(line, value, bar)
+        gain.second.text = String.format(java.util.Locale.US, "%+.0f dB", gainDb).replace("+0 dB", "0 dB")
+        note.text = when {
+            !canUnprocessed -> "this phone has no unprocessed microphone"
+            processed -> "Google's: automatic gain, noise suppression"
+            else -> "the microphone as it is; gain over -1 dBFS limited softly"
+        }
     }
 }
 
@@ -974,6 +1077,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     private val scrim = View(context).apply { visibility = GONE; setOnClickListener { closePicker() } }
     private val picker = Wheel(context).apply { visibility = GONE; done = { closePicker() } }
     private val pull = PullPanel(context).apply { visibility = GONE; done = { closePicker() } }
+    private val soundPanel = SoundPanel(context).apply { visibility = GONE; done = { closePicker() } }
+    // (a tap on the sound's meter: its panel)
+    var onMeter: (() -> Unit)? = null
     private val extras = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = GONE }
     private var pickerAt: RectF? = null   // (the toolbar's part it opened from, the layer's coordinates)
     private val note = TextView(context).apply {
@@ -1008,6 +1114,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         for (v in listOf(focus, topRow, bottomRow, alerts, details, record, still)) addView(v)
         bottomRow.addView(soundBalloon)   // (the status's last balloon)
         mute.isActivated = !sound.isChecked
+        meter.setOnClickListener { onMeter?.invoke() }
+        soundBalloon.setOnClickListener { onMeter?.invoke() }
         mute.setOnClickListener {
             if (!sound.isEnabled) message("sound: not now") else sound.isChecked = !sound.isChecked
             mute.isActivated = !sound.isChecked
@@ -1016,6 +1124,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         addView(picker)
         addView(extras)
         addView(pull)
+        addView(soundPanel)
         addView(note)
     }
 
@@ -1250,6 +1359,15 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         picker.onCentre = null
         extras.visibility = GONE
         pull.visibility = GONE
+        soundPanel.visibility = GONE
+    }
+
+    fun openSound(processed: Boolean, gainDb: Float, canUnprocessed: Boolean, canSwitch: Boolean, changed: (Boolean, Float) -> Unit) {
+        closePicker()
+        soundPanel.set(processed, gainDb, canUnprocessed, canSwitch, changed)
+        scrim.visibility = VISIBLE
+        soundPanel.visibility = VISIBLE
+        requestLayout()
     }
 
     // the actions under the wheel: in full, as its centre's choice is drawn, a tap does one (and
@@ -1315,6 +1433,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         at(scrim, w, h)
         picker.measure(MeasureSpec.makeMeasureSpec(dpi(240f), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.62f).toInt(), MeasureSpec.AT_MOST))
         pull.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
+        soundPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
         extras.measure(MeasureSpec.makeMeasureSpec(picker.measuredWidth, MeasureSpec.EXACTLY), any)
     }
 
@@ -1395,6 +1514,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         }
         place(note, (w - note.measuredWidth) / 2, alertsBottom + dpi(14f))
         place(pull, (w - pull.measuredWidth) / 2, (h - pull.measuredHeight) / 2)
+        place(soundPanel, (w - soundPanel.measuredWidth) / 2, (h - soundPanel.measuredHeight) / 2)
     }
 
     // (touches the controls don't take go on to the preview below)
