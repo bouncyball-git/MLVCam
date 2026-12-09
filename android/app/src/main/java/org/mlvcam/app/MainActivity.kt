@@ -436,6 +436,7 @@ class MainActivity : Activity() {
     private fun loadModes() {
         val cam = cameras.getOrNull(cameraIndex) ?: return
         modes = CameraModes.of(getSystemService(Context.CAMERA_SERVICE) as CameraManager, cam)
+        hud.ois.isEnabled = modes.ois   // (a lens without it: its balloon says "no OIS")
         val saved = prefs.getString("format", "")
         format = modes.formats.firstOrNull { it.key == saved } ?: modes.formats.firstOrNull()
         formatPill.items = modes.formats.map { it.label }
@@ -1107,6 +1108,7 @@ class MainActivity : Activity() {
         // needs looking at); the recording's details under it (shown when its state is tapped)
         val line = mutableListOf<Seg>()   // (the toolbar: the settings)
         val info = mutableListOf<Seg>()   // (the status bar)
+        val alerts = mutableListOf<Seg>()   // (warnings: under the toolbar)
         val more = android.text.SpannableStringBuilder()
         fun add(sb: android.text.SpannableStringBuilder, text: String, color: Int? = null) {
             val at = sb.length
@@ -1126,7 +1128,8 @@ class MainActivity : Activity() {
             // (the rate measured and the data rate: one balloon)
             val rate = String.format(Locale.US, "%.1f fps", s.measuredFps)
             val area = recordArea()
-            if (area == null) info.add(Seg(rate, "rec", samples = listOf("888.8 fps")))
+            val rateSample = listOf("888.8 fps · ≈888 MB/s")   // (with its data rate or not: as wide)
+            if (area == null) info.add(Seg(rate, "rec", samples = rateSample))
             line.add(Seg("${s.fps} fps", "fps", samples = listOf("888 fps")))
             line.add(Seg(shutter, "shutter", samples = listOf("1/8888")))
             line.add(Seg("ISO ${s.iso}", "iso", samples = listOf("ISO 88888")))
@@ -1134,19 +1137,24 @@ class MainActivity : Activity() {
             // (the back ones by their zoom, the front ones whole: "front 18mm")
             fun lensText(c: CameraChoice) = if (c.label.startsWith("front")) c.label else c.label.substringBefore(' ')
             cameras.getOrNull(cameraIndex)?.let { line.add(Seg(lensText(it), "lens", samples = cameras.map { c -> lensText(c) })) }
-            if (modes.ois) line.add(Seg(if (hud.ois.isChecked) "OIS" else "OIS off", "ois", if (hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off")))
+            // (always there: a lens without it says so)
+            line.add(Seg(if (!modes.ois) "no OIS" else if (hud.ois.isChecked) "OIS" else "OIS off", "ois",
+                if (modes.ois && hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off", "no OIS")))
             area?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)
                 line.add(Seg("${a[0]}×${a[1]}", "format", samples = listOf("8888×8888")))
                 line.add(Seg(CODECS[codec].label, "codec", samples = CODECS.map { it.label }))
-                info.add(Seg(String.format(Locale.US, "%s · ≈%.0f MB/s", rate, mbs), "rec", samples = listOf("888.8 fps · ≈888 MB/s")))
+                info.add(Seg(String.format(Locale.US, "%s · ≈%.0f MB/s", rate, mbs), "rec", samples = rateSample))
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)
                 val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes
                 if (free >= 0) {
                     val minutes = (free / 1e6 / mbs / 60).toLong()
                     val where = if (to.drive != null) "${to.label} free" else "free"
-                    info.add(Seg(String.format(Locale.US, "%s %.0f GB ≈%d min", where, free / 1e9, minutes), "files", if (minutes < 2) Look.WARN else null,
+                    // (as wide as "888 GB ≈888 min": a terabyte and more in TB, a thousand minutes and more in hours)
+                    val space = if (free >= 1e12) String.format(Locale.US, "%.1f TB", free / 1e12) else String.format(Locale.US, "%.0f GB", free / 1e9)
+                    val time = if (minutes >= 1000) "≈${minutes / 60} h" else "≈$minutes min"
+                    info.add(Seg("$where $space $time", "files", if (minutes < 2) Look.WARN else null,
                         samples = listOf("$where 888 GB ≈888 min")))
                 }
             }
@@ -1154,13 +1162,14 @@ class MainActivity : Activity() {
                 line.add(Seg(focusChips.items.getOrElse(focusMode) { "AF" }, "focus", samples = focusChips.items))
                 // (where the lens is: MF's, or AF's in its state's colour)
                 info.add(Seg("⌖ " + focusScale.valueText, "focus", if (focusMode == 2) null else focusScale.valueColor,
-                    samples = listOf("⌖ 88 cm", "⌖ 8.8 m")))
+                    samples = listOf("⌖ 888 cm", "⌖ 88.8 m", "⌖ 8.88 D")))
             }
-            if (magnify > 1) info.add(Seg(String.format(Locale.US, "MAGNIFIED ×%.0f", magnify), "rec", Look.WARN))
-            if (s.recording && s.dropped > 0) info.add(Seg("${s.dropped} DROPPED", "rec", Look.WARN))
-            if (s.recording && s.ringUsed * 2 > s.ringSize) info.add(Seg("BUFFER ${100 * s.ringUsed / s.ringSize.coerceAtLeast(1)}%", "rec", Look.WARN))
-            if (saving) info.add(Seg("saving…", "rec", Look.WARN))
-            if (s.stillsPending > 0) info.add(Seg("still…", "rec"))
+            // (warnings: their own line, each as wide as it can say)
+            if (magnify > 1) alerts.add(Seg(String.format(Locale.US, "MAGNIFIED ×%.0f", magnify), "rec", Look.WARN, samples = listOf("MAGNIFIED ×88")))
+            if (s.recording && s.dropped > 0) alerts.add(Seg("${s.dropped} DROPPED", "rec", Look.WARN, samples = listOf("88888 DROPPED")))
+            if (s.recording && s.ringUsed * 2 > s.ringSize) alerts.add(Seg("BUFFER ${100 * s.ringUsed / s.ringSize.coerceAtLeast(1)}%", "rec", Look.WARN, samples = listOf("BUFFER 100%")))
+            if (saving) alerts.add(Seg("saving…", "rec", Look.WARN))
+            if (s.stillsPending > 0) alerts.add(Seg("still…", "rec"))
             // the details
             add(more, String.format(Locale.US, "RAW %dx%d %d-bit", s.rawWidth, s.rawHeight, s.bits))
             if (s.soundChannels > 0 && soundBox.isChecked) add(more, String.format(Locale.US, "   sound %s%s", if (s.soundChannels == 2) "stereo" else "mono",
@@ -1177,7 +1186,7 @@ class MainActivity : Activity() {
         // frames come, not "closed", "ISO 0" or without their sizes a moment; longer than 3 s, said)
         val streaming = s.open && s.measuredFps > 0 && recordArea() != null
         if (streaming) { closedTicks = 0; shownOpen = true }
-        if (streaming || !shownOpen || ++closedTicks > 12) hud.setStatus(line, info, more)
+        if (streaming || !shownOpen || ++closedTicks > 12) hud.setStatus(line, info, more, alerts)
         hud.setSound(s.soundChannels, s.soundOverruns > 0)
         val still = Native.lastStill()
         if (still.isNotEmpty() && still != lastStillShown) {

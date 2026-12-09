@@ -161,6 +161,9 @@ camera/microphone indicator.
   The record button (pale at rest, bright with a breathing glow while recording) and the still
   button ("Still" on it) side by side, a little in from the arch's opening, centred along it. Stills (DNG) are compressed as the video is: LJ92, or uncompressed.
 - The recorded frame: corner marks and a centre cross.
+- Every balloon as wide as the most it can say (its widest choice, "888 GB ≈888 min", "⌖ 88.8 m"):
+  a value changing moves nothing; each is always there. Warnings (magnified, frames dropped, the
+  buffer filling, saving) have a line of their own under the settings.
 
 (Debug builds: `am start -n org.mlvcam.app/.MainActivity --ei turn 90` or `-90` turns the layer,
 for screenshots.)
@@ -227,7 +230,7 @@ at 60 fps).
 ### Focus
 
 **OIS**: the lens's optical stabilization on (the default) or off, where the lens has it (the
-Pixel's three back lenses); the camera's own result confirms it (the log: "OIS: asked ..., the
+Pixel: the main lens and the telephoto, with their crops; elsewhere the balloon says "no OIS"); the camera's own result confirms it (the log: "OIS: asked ..., the
 result says ..."). Electronic stabilization stays off: it would crop and warp the picture, not the
 RAW frame.
 

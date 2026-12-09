@@ -930,6 +930,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     // a balloon at the bottom's right
     private val topRow = Balloons(context, true)
     private val bottomRow = Balloons(context, true)
+    private val alerts = Balloons(context, true).apply { visibility = GONE }
     val mute = MuteButton(context)
     private val soundBalloon = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -997,13 +998,14 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     private var lastTop: List<Seg> = emptyList()
     private var lastBottom: List<Seg> = emptyList()
     private var lastMore: CharSequence = ""
+    private var lastAlerts: List<Seg> = emptyList()
 
     init {
         clipChildren = false
         focusModes.items = listOf("AF-C", "AF-S", "MF")
         soundBalloon.addView(mute, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
         soundBalloon.addView(meter, LinearLayout.LayoutParams(dpi(84f), dpi(22f)))
-        for (v in listOf(focus, topRow, bottomRow, details, record, still)) addView(v)
+        for (v in listOf(focus, topRow, bottomRow, alerts, details, record, still)) addView(v)
         bottomRow.addView(soundBalloon)   // (the status's last balloon)
         mute.isActivated = !sound.isChecked
         mute.setOnClickListener {
@@ -1019,12 +1021,20 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     // The settings' balloons (top), the status's (bottom) and the details above the latter (shown
     // when the recording's state is tapped)
-    fun setStatus(topSegs: List<Seg>, bottomSegs: List<Seg>, more: CharSequence) {
+    // (warnings, `alerts`: a line of their own under the settings, the rows' balloons kept as they are)
+    fun setStatus(topSegs: List<Seg>, bottomSegs: List<Seg>, more: CharSequence, alertSegs: List<Seg> = lastAlerts) {
         lastTop = topSegs
         lastBottom = bottomSegs
         lastMore = more
+        lastAlerts = alertSegs
         fill(topRow, topSegs)
         fill(bottomRow, bottomSegs)
+        fill(alerts, alertSegs)
+        val a = if (alertSegs.isEmpty()) GONE else VISIBLE
+        if (alerts.visibility != a) {
+            alerts.visibility = a
+            requestLayout()
+        }
         mute.isActivated = !sound.isChecked
         details.text = more
         val show = detailsOpen && more.isNotEmpty()
@@ -1297,6 +1307,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         // the rows: the width between the margins, their balloons centred
         topRow.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
         bottomRow.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
+        alerts.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
         details.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
         note.measure(any, any)
         at(record, dpi(96f), dpi(96f))
@@ -1335,6 +1346,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         val statusBottom = top + topRow.measuredHeight
         val infoTop = bottom - bottomRow.measuredHeight
         place(bottomRow, left, infoTop)
+        val alertsBottom = if (alerts.visibility == VISIBLE) {
+            place(alerts, left, statusBottom + gap)
+            statusBottom + gap + alerts.measuredHeight
+        } else statusBottom
         if (details.visibility == VISIBLE) place(details, (w - details.measuredWidth) / 2, infoTop - gap - details.measuredHeight)
 
         // the arch: between the bars, open to the edge (right; portrait: bottom); the record and
@@ -1378,7 +1393,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             place(picker, px, statusBottom + gap)
             place(extras, px, statusBottom + gap + picker.measuredHeight)
         }
-        place(note, (w - note.measuredWidth) / 2, statusBottom + dpi(14f))
+        place(note, (w - note.measuredWidth) / 2, alertsBottom + dpi(14f))
         place(pull, (w - pull.measuredWidth) / 2, (h - pull.measuredHeight) / 2)
     }
 
