@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The preview (fixed: the activity stays portrait) and the controls' layer over it (Hud: turned
-     with the phone, laid out for portrait or landscape) -->
+<!-- The preview (ours, drawn with GL: the whole screen, never resized; the activity stays
+     portrait), the recorded frame's marks over the picture (the whole screen too: it places the
+     picture as the preview does) and
+     the controls' layer over all (Hud: turned with the phone, laid out for portrait or landscape) -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent" android:layout_height="match_parent" android:background="#000000">
 
-    <org.mlvcam.app.AspectFrame
-        android:id="@+id/previewFrame"
-        android:layout_width="match_parent" android:layout_height="match_parent" android:layout_gravity="center">
-        <SurfaceView android:id="@+id/preview" android:layout_width="match_parent" android:layout_height="match_parent" />
-        <org.mlvcam.app.CropOverlay android:id="@+id/overlay" android:layout_width="match_parent" android:layout_height="match_parent" />
-    </org.mlvcam.app.AspectFrame>
+    <org.mlvcam.app.PreviewView
+        android:id="@+id/preview"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+
+    <org.mlvcam.app.CropOverlay android:id="@+id/overlay" android:layout_width="match_parent" android:layout_height="match_parent" />
 
     <org.mlvcam.app.Hud
         android:id="@+id/hud"

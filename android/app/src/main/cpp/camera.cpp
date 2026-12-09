@@ -263,6 +263,11 @@ bool Camera::startPreview(ANativeWindow* preview, std::string* error) {
         if (error) *error = std::string(what) + " failed (" + std::to_string(st) + ")";
         return false;
     };
+    {   // (the last session closed: its frames all earlier than now)
+        timespec ts;
+        clock_gettime(timestampClock_, &ts);
+        sessionStartNs_ = int64_t(ts.tv_sec) * 1'000'000'000 + ts.tv_nsec;
+    }
     media_status_t ms = AImageReader_new(rawW_, rawH_, AIMAGE_FORMAT_RAW16, kRawImages, &reader_);
     if (ms != AMEDIA_OK) {
         reader_ = nullptr;

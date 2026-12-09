@@ -111,6 +111,12 @@ JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_close(JNIEnv*, jclass) {
     gCamera.reset();
 }
 
+// When the current session began, on the sensor timestamps' clock (0: none open)
+JNIEXPORT jlong JNICALL Java_org_mlvcam_app_Native_sessionStart(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    return gCamera ? jlong(gCamera->sessionStartNs()) : 0;
+}
+
 // {width, height} of the RAW16 stream (zeros: none open)
 JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_rawSize(JNIEnv* env, jclass) {
     std::lock_guard<std::mutex> lk(gMutex);

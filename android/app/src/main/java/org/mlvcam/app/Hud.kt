@@ -610,6 +610,8 @@ class Wheel(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         val cy = h / 2
+        // (its choices within its own box: the layer doesn't clip its children)
+        c.clipRect(0f, 0f, w, h)
         val v = view()
         val by = offset - v + rowH / 2   // (the chosen one's place)
         val bandRect = RectF(dp(4f), by - rowH / 2 + dp(1f), w - dp(4f), by + rowH / 2 - dp(1f))

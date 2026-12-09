@@ -35,8 +35,6 @@ import android.util.Size
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.OrientationEventListener
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -54,12 +52,11 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-class MainActivity : Activity(), SurfaceHolder.Callback {
+class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var prefs: SharedPreferences
-    private lateinit var preview: SurfaceView
-    private lateinit var previewFrame: AspectFrame
+    private lateinit var preview: PreviewView
     private lateinit var overlay: CropOverlay
     private lateinit var recordButton: View
     private lateinit var hud: Hud
@@ -104,7 +101,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var magnifyX = 0.5f
     private var magnifyY = 0.5f
 
-    private var surfaceReady = false
     private var resumed = false
     @Volatile private var cameraOpen = false
     @Volatile private var recording = false
@@ -122,7 +118,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         setContentView(R.layout.main)
         prefs = getSharedPreferences("mlvcam", Context.MODE_PRIVATE)
         preview = findViewById(R.id.preview)
-        previewFrame = findViewById(R.id.previewFrame)
         overlay = findViewById(R.id.overlay)
         hud = findViewById(R.id.hud)
         recordButton = hud.record
@@ -223,12 +218,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                val (x, y) = unmagnified(e.x / previewFrame.width, e.y / previewFrame.height)
+                val p = overlay.toPicture(e.x, e.y) ?: return false   // (off the picture: nothing)
+                val (x, y) = unmagnified(p.first, p.second)
                 focusAt(x, y)
                 return true
             }
             override fun onLongPress(e: MotionEvent) {
-                val (x, y) = unmagnified(e.x / previewFrame.width, e.y / previewFrame.height)
+                val p = overlay.toPicture(e.x, e.y) ?: return
+                val (x, y) = unmagnified(p.first, p.second)
                 setMagnify(if (magnify > 1) 1f else 4f, x, y)
             }
             override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -236,9 +233,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 return true
             }
         })
-        previewFrame.setOnTouchListener { _, e -> gestures.onTouchEvent(e) }
+        overlay.setOnTouchListener { _, e -> gestures.onTouchEvent(e) }
 
-        preview.holder.addCallback(this)
+        // (the camera opens once the preview's texture is made; a new picture's shape shown: the
+        // recorded frame's marks shaped as it, with it)
+        preview.onReady = { openIfReady() }
+        preview.onShape = { w, h ->
+            overlay.setShape(w, h)
+            updateOverlay()
+        }
         recordButton.setOnClickListener { toggleRecording() }
         hud.still.setOnClickListener { takeStill() }
         hud.files.setOnClickListener {
@@ -355,6 +358,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onDestroy() {
         worker.shutdown()
+        preview.release()
         super.onDestroy()
     }
 
@@ -383,20 +387,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    // --- the preview surface ---
-
-    override fun surfaceCreated(holder: SurfaceHolder) {}
-
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        val size = previewSize ?: return
-        surfaceReady = width == size.width && height == size.height   // (the fixed size has taken)
-        openIfReady()
-    }
-
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
-        surfaceReady = false
-        closeCamera()
-    }
 
     // --- the camera and its modes ---
 
@@ -484,33 +474,33 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val map = cm.getCameraCharacteristics(cam.physicalId.ifEmpty { cam.id }).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?: cm.getCameraCharacteristics(cam.id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return
         val aspect = if (size.height > 0) size.width.toDouble() / size.height else 4.0 / 3
-        val sizes = map.getOutputSizes(SurfaceHolder::class.java) ?: return
+        val sizes = map.getOutputSizes(android.graphics.SurfaceTexture::class.java) ?: return
         val fit = sizes.filter { it.width <= 1920 && it.height <= 1080 }
         val chosen = fit.filter { abs(it.width.toDouble() / it.height - aspect) < 0.02 }.maxByOrNull { it.width * it.height }
             ?: fit.maxByOrNull { it.width * it.height } ?: sizes.last()
-        if (chosen != previewSize) {
-            surfaceReady = false
-            previewSize = chosen
-            preview.holder.setFixedSize(chosen.width, chosen.height)
-        }
-        previewFrame.setAspect(chosen.height, chosen.width)   // (the sensor's landscape, shown portrait)
+        previewSize = chosen   // (the stream's size: given to the preview's texture as the session is made)
     }
 
     private fun openIfReady() {
-        if (!resumed || !surfaceReady || cameraOpen || cameras.isEmpty()) return
+        val surface = preview.cameraSurface
+        val ps = previewSize
+        if (!resumed || surface == null || ps == null || cameraOpen || cameras.isEmpty()) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         val cam = cameras[cameraIndex]
         val (w, h, f) = Triple(size.width, size.height, fps)
-        val surface = preview.holder.surface
         cameraOpen = true
+        // (the preview keeps its last frame until the new session's first, then takes its shape)
+        preview.beginSwitch()
         worker.execute {
+            preview.setBufferSize(ps.width, ps.height)
             // a camera just let go of (another app, our last process) can be busy for a moment
             var e = ""
             for (attempt in 0 until 5) {
                 if (!cameraOpen) return@execute
                 if (Native.open(cam.id, cam.physicalId, Build.MANUFACTURER, Build.MODEL, f, w, h, surface)) {
+                    preview.endSwitch(ps.width, ps.height, Native.sessionStart())
                     val fi = Native.focusInfo()
-                    ui.post { updateOverlay(); focusOpened(fi) }
+                    ui.post { focusOpened(fi) }   // (the marks: with the new session's first frame, onShape)
                     return@execute
                 }
                 e = Native.lastError()

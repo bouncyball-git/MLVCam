@@ -1,5 +1,6 @@
 // The recorded part of the frame, drawn over the preview: the rest dimmed, a frame around it; and
-// the point focused on, a box (white: focusing, green: in focus, red: not found).
+// the point focused on, a box (white: focusing, green: in focus, red: not found). It covers the
+// screen and places the picture itself, as the preview does (setShape): no layout when it changes.
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
@@ -11,7 +12,38 @@ import android.util.AttributeSet
 import android.view.View
 
 class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs) {
-    private val area = RectF()   // fractions of the view
+    private val area = RectF()   // fractions of the picture
+    private val pic = RectF()    // the picture in the view (empty: none yet)
+    private var streamW = 0
+    private var streamH = 0
+
+    // The picture's shape: the preview stream's size (the sensor's landscape, shown portrait), as
+    // large as fits, centred (PreviewView's own rule)
+    fun setShape(w: Int, h: Int) {
+        streamW = w
+        streamH = h
+        place()
+        invalidate()
+    }
+
+    private fun place() {
+        if (streamW <= 0 || width <= 0) return pic.setEmpty()
+        val ratio = streamH.toDouble() / streamW
+        var pw = width.toDouble()
+        var ph = height.toDouble()
+        if (pw > ph * ratio) pw = ph * ratio else ph = pw / ratio
+        val l = ((width - pw) / 2).toFloat()
+        val t = ((height - ph) / 2).toFloat()
+        pic.set(l, t, l + pw.toFloat(), t + ph.toFloat())
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) = place()
+
+    // A point of the view as a fraction of the picture (null: off it, or no picture yet)
+    fun toPicture(x: Float, y: Float): Pair<Float, Float>? {
+        if (pic.isEmpty || !pic.contains(x, y)) return null
+        return (x - pic.left) / pic.width() to (y - pic.top) / pic.height()
+    }
     private var shown = false
     private val dim = Paint().apply { color = 0x88000000.toInt() }
     private val line = Paint().apply {
@@ -46,7 +78,7 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private var focusY = -1f
     private val focusBox = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 2 * resources.displayMetrics.density }
 
-    // The point focused on (view fractions; negative: none); its box's colour
+    // The point focused on (picture fractions; negative: none); its box's colour
     fun showFocus(x: Float, y: Float, color: Int = 0xFFFFFFFF.toInt()) {
         if (x == focusX && y == focusY && color == focusBox.color) return
         focusX = x
@@ -67,23 +99,26 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (pic.isEmpty) return
         if (focusX >= 0 && focusY >= 0) {
-            val half = minOf(width, height) / 12f   // (the camera's region: a sixth of the short side)
-            val cx = focusX * width
-            val cy = focusY * height
+            val half = minOf(pic.width(), pic.height()) / 12f   // (the camera's region: a sixth of the short side)
+            val cx = pic.left + focusX * pic.width()
+            val cy = pic.top + focusY * pic.height()
             corners(canvas, cx - half, cy - half, cx + half, cy + half, half * 0.45f, focusBox)
         }
         if (!shown || cropHidden) return
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val l = area.left * w
-        val t = area.top * h
-        val r = area.right * w
-        val b = area.bottom * h
-        canvas.drawRect(0f, 0f, w, t, dim)
-        canvas.drawRect(0f, b, w, h, dim)
-        canvas.drawRect(0f, t, l, b, dim)
-        canvas.drawRect(r, t, w, b, dim)
+        val x0 = pic.left
+        val y0 = pic.top
+        val x1 = pic.right
+        val y1 = pic.bottom
+        val l = x0 + area.left * pic.width()
+        val t = y0 + area.top * pic.height()
+        val r = x0 + area.right * pic.width()
+        val b = y0 + area.bottom * pic.height()
+        canvas.drawRect(x0, y0, x1, t, dim)
+        canvas.drawRect(x0, b, x1, y1, dim)
+        canvas.drawRect(x0, t, l, b, dim)
+        canvas.drawRect(r, t, x1, b, dim)
         // the recorded frame: its corners, a cross at its centre (thin, as a camera's guides)
         corners(canvas, l, t, r, b, minOf(r - l, b - t) * 0.07f, line)
         val cx = (l + r) / 2

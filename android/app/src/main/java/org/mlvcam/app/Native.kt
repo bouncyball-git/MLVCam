@@ -32,6 +32,7 @@ object Native {
     @JvmStatic external fun setMagnify(factor: Float, x: Float, y: Float): Float
     // the microphone on or off (kept for the next open); false: lastError()
     @JvmStatic external fun setSound(on: Boolean): Boolean
+    @JvmStatic external fun sessionStart(): Long   // (the current session's start, the sensor timestamps' clock)
     @JvmStatic external fun setDeviceRotation(degrees: Int)
 
     // playback (one recording at a time): open false: lastError()

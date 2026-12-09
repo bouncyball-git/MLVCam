@@ -172,12 +172,21 @@ for screenshots.)
 lenses (ultrawide, telephoto) are recorded from as physical cameras (both streams from that
 lens, its own characteristics and each frame's own metadata: the files say camera "0/3").
 
+The preview is our own (`android/.../PreviewView.kt`): the camera's preview stream into a texture,
+drawn with OpenGL ES into a surface that fills the screen and never changes size. Another lens,
+format or rate keeps the camera and microphone open (only the capture session is made again: no
+system status bar), and the picture keeps its last frame until the new session's first, which
+brings the new shape with it (the frames' sensor timestamps tell the sessions apart): no black, no
+squeezed frames, no layout. The recorded frame's marks are placed the same way.
+
 **Format**: the frame recorded, from the lens's RAW16 outputs: each whole (4080 x 3072 4:3),
 at 16:9 and 2.39:1, the sensor's own binned outputs (2032 x 1536 and its crops: 60 fps, less
-rolling shutter), and centred windows pixel for pixel (3840 x 2160, 2560 x 1440, 1920 x 1080
+rolling shutter), and centred windows pixel for pixel of the 12.5 MP output (3840 x 2160, 2560 x 1440, 1920 x 1080
 "crop": a narrower view). The same frame from two outputs (16:9 from 4:3, a 16:9 output) is
 listed once, from the faster one. A window is drawn over the preview; the status shows the
-recording's MB/s and the minutes the destination holds.
+recording's MB/s and the minutes the destination holds. (On the Pixel 9 Pro the 12.5 MP output
+is itself the 50 MP quad-Bayer sensor binned 2x2 on the chip: a regular Bayer frame; its 50 MP
+readout isn't offered to apps.)
 
 **fps**: the format's rates (auto exposure: its fixed AE ranges; manual: 24, 25, 30, 48, 50, 60
 up to the format's fastest, all exact on the Pixel).
