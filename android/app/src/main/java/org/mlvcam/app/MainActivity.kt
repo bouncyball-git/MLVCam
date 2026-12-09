@@ -335,7 +335,9 @@ class MainActivity : Activity() {
             hud.setStatus(listOf(Seg("No camera with RAW output on this phone.")), emptyList(), "")
             return
         }
-        val saved = prefs.getString("camera", null)
+        // (debug: a camera of the list, for tests: am start ... --es camera 0/5; not kept)
+        val saved = intent.getStringExtra("camera")?.takeIf { (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
+            ?: prefs.getString("camera", null)
         cameraIndex = cameras.indexOfFirst { it.key == saved }.takeIf { it >= 0 }
             ?: cameras.indexOfFirst { it.label.startsWith("1×") }.coerceAtLeast(0)
         lensChips.items = cameras.map { it.label }
@@ -1129,7 +1131,9 @@ class MainActivity : Activity() {
             line.add(Seg(shutter, "shutter", samples = listOf("1/8888")))
             line.add(Seg("ISO ${s.iso}", "iso", samples = listOf("ISO 88888")))
             line.add(Seg(if (manual) "M" else if (lockBox.isChecked) "AE·L" else "AE", "lock", samples = listOf("AE·L")))
-            cameras.getOrNull(cameraIndex)?.let { line.add(Seg(it.label.substringBefore(' '), "lens", samples = cameras.map { c -> c.label.substringBefore(' ') })) }
+            // (the back ones by their zoom, the front ones whole: "front 18mm")
+            fun lensText(c: CameraChoice) = if (c.label.startsWith("front")) c.label else c.label.substringBefore(' ')
+            cameras.getOrNull(cameraIndex)?.let { line.add(Seg(lensText(it), "lens", samples = cameras.map { c -> lensText(c) })) }
             if (modes.ois) line.add(Seg(if (hud.ois.isChecked) "OIS" else "OIS off", "ois", if (hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off")))
             area?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)

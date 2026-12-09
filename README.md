@@ -167,10 +167,15 @@ for screenshots.)
 
 ### Modes
 
-**Camera**: every lens with RAW output, as zoom and 35 mm equivalent (the Pixel: 0.5x 12mm, 1x
-24mm, 4.5x 110mm, front 20mm). Android lists a phone's back cameras as one logical camera; its
-lenses (ultrawide, telephoto) are recorded from as physical cameras (both streams from that
-lens, its own characteristics and each frame's own metadata: the files say camera "0/3").
+**Camera**: every view with RAW output, as zoom and 35 mm equivalent (the Pixel 9 Pro: 0.5x 12mm,
+1x 24mm, 2x 49mm, 4.5x 110mm, 9x 220mm, front 18mm, front 20mm). Android lists a phone's back
+cameras as one logical camera; its lenses (ultrawide, telephoto) are recorded from as physical
+cameras (both streams from that lens, its own characteristics and each frame's own metadata: the
+files say camera "0/3"). The Pixel also offers each back lens's sensor middle as a camera of its
+own ("in-sensor zoom": the sensor's size half, read pixel for pixel, not binned; RAW at its
+whole size alone, 30 fps at most): the main lens's is 2x 49mm (the 50 MP sensor's own
+resolution), the telephoto's 9x 220mm (the ultrawide's, 25mm, is the main lens's view, and fails:
+left out). The front camera: the whole sensor (18mm, 3840 x 2736) or its middle (20mm).
 
 The preview is our own (`android/.../PreviewView.kt`): the camera's preview stream into a texture,
 drawn with OpenGL ES into a surface that fills the screen and never changes size. Another lens,

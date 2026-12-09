@@ -32,8 +32,10 @@ private fun equivalentMm(c: CameraCharacteristics): Double {
     return f * 43.27 / hypot(s.width.toDouble(), s.height.toDouble())
 }
 
-// Every lens with RAW output once (a logical camera before its physical ones), back ones by
-// focal length, then front: "0.5× 13mm", "1× 24mm", "5× 113mm", "front 20mm"
+// Every view with RAW output once (a logical camera before its physical ones), back ones by
+// focal length, then front: "0.5× 13mm", "1× 24mm", "2× 49mm", "5× 113mm", "front 20mm". A lens
+// can come twice: whole, and as its sensor's middle read pixel for pixel (Pixel: "in-sensor
+// zoom", its own physical camera, the sensor's size half: twice the focal length's view)
 fun findCameras(cm: CameraManager): List<CameraChoice> {
     class Lens(val id: String, val physicalId: String, val front: Boolean, val focal: Float, val mm: Double)
     val lenses = mutableListOf<Lens>()
@@ -41,8 +43,11 @@ fun findCameras(cm: CameraManager): List<CameraChoice> {
         if (!hasRaw(c)) return
         val front = c.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_FRONT
         val focal = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f
-        if (lenses.any { it.front == front && abs(it.focal - focal) <= 0.02f * focal }) return   // (the same lens again)
-        lenses.add(Lens(id, physicalId, front, focal, equivalentMm(c)))
+        val mm = equivalentMm(c)
+        // (a view once: the same lens again, or another's crop as wide as a lens there is (the
+        // Pixel's ultrawide's middle: the main lens's view, and its camera fails anyway))
+        if (lenses.any { it.front == front && abs(it.mm - mm) <= 0.03 * mm }) return
+        lenses.add(Lens(id, physicalId, front, focal, mm))
     }
     for (id in cm.cameraIdList) {
         val c = try { cm.getCameraCharacteristics(id) } catch (e: Exception) { continue }
