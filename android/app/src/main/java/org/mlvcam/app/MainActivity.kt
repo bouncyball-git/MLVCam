@@ -89,6 +89,7 @@ class MainActivity : Activity() {
     private var wbIndex = 0    // WBS
     private var wbBoxX = 0.5f              // Manual's box: its centre (the raw frame's fractions)
     private var wbBoxY = 0.5f
+    private var wbBoxSize = MEASURE_SIZE   // (its side, of the frame's height: a pinch sets it)
     private var lastAutoKelvin = 5600      // (auto's, lately: Manual's sliders start there)
     private var wbR = 0f                   // Manual's neutral measured (R/G, B/G; 0: none yet)
     private var wbB = 0f
@@ -254,6 +255,7 @@ class MainActivity : Activity() {
         // (Manual: its panel, chosen or tapped again; "Kelvin", as it was, is Manual now)
         val wbSaved = prefs.getString("wb", "Auto").let { if (it == "Kelvin") "Manual" else it }
         wbIndex = WBS.indexOfFirst { it.label == wbSaved }.coerceAtLeast(0)
+        wbBoxSize = prefs.getFloat("wbBox", MEASURE_SIZE).coerceIn(MEASURE_MIN, MEASURE_MAX)
         wbR = prefs.getFloat("wbR", 0f)
         wbB = prefs.getFloat("wbB", 0f)
         hud.wb.items = WBS.map { it.label }
@@ -285,7 +287,6 @@ class MainActivity : Activity() {
                 hud.wbPanel.setNote(measuredText(t[0], t[1], false))
             }
         }
-        hud.wbPanel.onMeasure = { measureWb() }
         hud.wbPanel.done = { closeWbPanel() }
         shutterPill.items = listOf("auto") + SHUTTERS.map { it.first }
         shutterPill.onSelect = onSelect@{ pos ->
@@ -352,7 +353,7 @@ class MainActivity : Activity() {
                     val (sx, sy) = overlay.toSensor(p.first, p.second, modes.sensorOrientation, modes.front)
                     wbBoxX = sx.coerceIn(0f, 1f)
                     wbBoxY = sy.coerceIn(0f, 1f)
-                    overlay.setMeasureBox(MEASURE_SIZE, wbBoxX, wbBoxY)
+                    overlay.setMeasureBox(wbBoxSize, wbBoxX, wbBoxY)
                     measureWb()
                     return true
                 }
@@ -372,12 +373,24 @@ class MainActivity : Activity() {
                 return true
             }
         })
-        // (a pinch: full screen in, out of it; while a free crop is edited, the touches are its)
+        // (a pinch: full screen in, out of it; Manual WB's panel open: its box's size, measured
+        // after; while a free crop is edited, the touches are its)
         var pinch = 1f
+        var pinchBox = wbBoxSize
         val pinches = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScaleBegin(d: ScaleGestureDetector): Boolean { pinch = 1f; return true }
+            override fun onScaleBegin(d: ScaleGestureDetector): Boolean { pinch = 1f; pinchBox = wbBoxSize; return true }
+            override fun onScaleEnd(d: ScaleGestureDetector) {
+                if (!wbOpen) return
+                prefs.edit().putFloat("wbBox", wbBoxSize).apply()
+                measureWb()
+            }
             override fun onScale(d: ScaleGestureDetector): Boolean {
                 pinch *= d.scaleFactor
+                if (wbOpen) {
+                    wbBoxSize = (pinchBox * pinch).coerceIn(MEASURE_MIN, MEASURE_MAX)
+                    overlay.setMeasureBox(wbBoxSize, wbBoxX, wbBoxY)
+                    return true
+                }
                 if (pinch > 1.25f && !overlay.fullScreen) setFullScreen(true)
                 if (pinch < 0.8f && overlay.fullScreen) setFullScreen(false)
                 return true
@@ -994,8 +1007,9 @@ class MainActivity : Activity() {
     private fun measureWb() {
         hud.wbPanel.setNote("measuring…")
         val (x, y) = wbBoxX to wbBoxY
+        val size = wbBoxSize
         worker.execute {
-            val v = Native.measureWhite(MEASURE_SIZE, x, y)
+            val v = Native.measureWhite(size, x, y)
             val e = if (v.size < 5) Native.lastError() else ""
             ui.post {
                 if (v.size < 5) return@post hud.wbPanel.setNote(e)
@@ -1024,9 +1038,9 @@ class MainActivity : Activity() {
             val n = Native.wbNeutral(lastAutoKelvin.toFloat(), 0f)
             hud.wbPanel.setTempTint(lastAutoKelvin / 50 * 50, 0)
             if (n.size >= 3) hud.wbPanel.setGains(1 / n[0], 1 / n[2])
-            hud.wbPanel.setNote("tap something white or grey, lit: the box measures it")
+            hud.wbPanel.setNote("tap something white or grey, lit: the box measures it (pinch: its size)")
         }
-        overlay.setMeasureBox(MEASURE_SIZE, wbBoxX, wbBoxY)
+        overlay.setMeasureBox(wbBoxSize, wbBoxX, wbBoxY)
         showFocusBox()   // (off meanwhile)
     }
 
@@ -1484,7 +1498,9 @@ class MainActivity : Activity() {
     companion object {
         const val TAG = "MLVCam"
         const val REQUEST_DRIVE = 3
-        const val MEASURE_SIZE = 0.125f   // (Manual WB's box: its side, of the frame's height)
+        const val MEASURE_SIZE = 0.125f   // (Manual WB's box: its side, of the frame's height; a pinch from 3% to 60%)
+        const val MEASURE_MIN = 0.03f
+        const val MEASURE_MAX = 0.6f
     }
 }
 

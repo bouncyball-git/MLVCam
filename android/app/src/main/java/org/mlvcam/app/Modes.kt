@@ -161,7 +161,7 @@ val SHUTTERS = listOf("180°" to 0L) + listOf(24, 25, 30, 40, 48, 50, 60, 80, 10
 // (measured off something white, or by its gains, or temperature and tint)
 class WhiteBalanceChoice(val label: String, val awbMode: Int)
 
-val WBS = listOf(WhiteBalanceChoice("Auto", 1), WhiteBalanceChoice("Daylight", 5), WhiteBalanceChoice("Cloudy", 6),
-    WhiteBalanceChoice("Shade", 8), WhiteBalanceChoice("Twilight", 7), WhiteBalanceChoice("Tungsten", 2),
-    WhiteBalanceChoice("Fluorescent", 3), WhiteBalanceChoice("Warm fluor.", 4), WhiteBalanceChoice("Manual", 0))
-const val WB_MANUAL = 8
+val WBS = listOf(WhiteBalanceChoice("Auto", 1), WhiteBalanceChoice("Manual", 0), WhiteBalanceChoice("Daylight", 5),
+    WhiteBalanceChoice("Cloudy", 6), WhiteBalanceChoice("Shade", 8), WhiteBalanceChoice("Twilight", 7),
+    WhiteBalanceChoice("Tungsten", 2), WhiteBalanceChoice("Fluorescent", 3), WhiteBalanceChoice("Warm fluor.", 4))
+const val WB_MANUAL = 1

@@ -621,12 +621,11 @@ class CropBar(context: Context) : LinearLayout(context) {
 
 // Manual white balance's panel, in the record buttons' place (landscape: at the side; the picture
 // seen meanwhile): the white's temperature (2000 to 10000 K by 50) and tint (Adobe's, -50 green to
-// +50 magenta), its R and B gains (1 / its R/G, B/G), either pair setting the other; Measure: the
-// white of something white or grey filling the box (placed by a tap on the picture)
+// +50 magenta), its R and B gains (1 / its R/G, B/G), either pair setting the other; a tap on the
+// picture measures something white or grey there (the box)
 class WbPanel(context: Context) : LinearLayout(context) {
     var onTempTint: ((Int, Int) -> Unit)? = null   // (moved by the user)
     var onGains: ((Float, Float) -> Unit)? = null
-    var onMeasure: (() -> Unit)? = null
     var done: (() -> Unit)? = null
     private var kelvin = 5600
     private var tint = 0
@@ -644,16 +643,6 @@ class WbPanel(context: Context) : LinearLayout(context) {
         setTextColor(Look.TEXT)
         gravity = Gravity.CENTER
         setPadding(0, dpi(2f), 0, dpi(4f))
-    }
-    private val measure = TextView(context).apply {
-        text = "Measure"
-        textSize = 12.5f
-        typeface = Look.SANS_BOLD
-        setTextColor(Look.ON_TEXT)
-        gravity = Gravity.CENTER
-        setPadding(dpi(18f), dpi(8f), dpi(18f), dpi(8f))
-        background = panelDrawable(this, 14f, Look.ON)
-        setOnClickListener { onMeasure?.invoke() }
     }
 
     private fun listen(bar: android.widget.SeekBar, moved: (Int) -> Unit) =
@@ -682,7 +671,6 @@ class WbPanel(context: Context) : LinearLayout(context) {
         tintRow.second.setOnClickListener { tint = 0; show(); onTempTint?.invoke(kelvin, tint) }
         for (r in listOf(temp.first, tintRow.first, rRow.first, bRow.first)) addView(r)
         addView(note)
-        addView(measure, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dpi(2f) })
         addView(panelDone(context) { done?.invoke() })
     }
 

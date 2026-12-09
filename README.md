@@ -215,13 +215,13 @@ up to the format's fastest, all exact on the Pixel).
 jump); either back to auto: both. Shutter 180 degrees or 1/24 to 1/8000. "AE lock" holds auto
 exposure and auto white balance (focus is its own, below).
 
-**WB**: Auto (the balloon says the temperature it has, "AWB 7200K"), the camera's presets
-(Daylight, Cloudy, Shade, Twilight, Tungsten, Fluorescent, Warm fluorescent) or **Manual**, which
-opens its panel in the record buttons' place (landscape: at the side; the picture seen meanwhile;
+**WB**: Auto (the balloon says the temperature it has, "AWB 7200K"), **Manual**, or the camera's
+presets (Daylight, Cloudy, Shade, Twilight, Tungsten, Fluorescent, Warm fluorescent). Manual opens
+its panel in the record buttons' place (landscape: at the side; the picture seen meanwhile;
 chosen, or tapped again in the wheel): the white's temperature (2000 K to 10000 K by 50) and tint
 (-50 green to +50 magenta; a tap on a value: 5600 K, tint 0) and its R and B gains (1 / its R/G
 and B/G), either pair setting the other, applied as they move. A tap on the picture puts the box
-there and measures it (Measure: again, where it is): the raw frame's R, G and B in it (over black;
+there and measures it, a pinch sizes it (3% to 60% of the frame's height; measured after): the raw frame's R, G and B in it (over black;
 cells near white left out; the lens's colour shading there undone by its map) set all four
 ("measured: R/G 0.439 · B/G 0.706 · ≈6835 K, tint -20"). Tap focus is off and its box hidden
 meanwhile. Until a white is set, auto ("Manual?").
