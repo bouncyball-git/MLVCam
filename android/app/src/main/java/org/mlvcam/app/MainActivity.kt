@@ -95,6 +95,12 @@ class MainActivity : Activity() {
     private var focusPoint: Pair<Float, Float>? = null
     private var focusPointView: Pair<Float, Float>? = null
     private var mfDiopters = 0f
+    // MF's focus marks (diopters; the lens's own, kept), the pull to one: its time, its ease in and out (%)
+    private val marks = mutableListOf<Float>()
+    private var pullSeconds = 2f
+    private var pullIn = 30
+    private var pullOut = 30
+    private var pulling: android.view.Choreographer.FrameCallback? = null
     private var focusInfo = floatArrayOf(0f, 0f, 0f, 0f)
     // the magnifier: its factor (1: whole) and the point of the whole frame (view fractions) at its middle
     private var magnify = 1f
@@ -215,6 +221,7 @@ class MainActivity : Activity() {
         focusChips.onSelect = onSelect@{ pos -> if (pos != focusMode) setFocusMode(pos) }
         focusScale.isEnabled = focusMode == 2
         focusScale.onChange = { p ->
+            stopPull()
             if (focusMode == 2) {
                 mfDiopters = barToDiopters(p)
                 focusScale.valueText = focusLabel(mfDiopters)
@@ -222,6 +229,31 @@ class MainActivity : Activity() {
             }
         }
         focusScale.onRelease = { prefs.edit().putFloat("focusD", mfDiopters).apply() }
+        // MF's marks: set, cleared, the pull's settings (after the modes in its drop-down); a tap on
+        // one pulls the focus to it, a long press clears it
+        pullSeconds = prefs.getFloat("pullS", 2f)
+        pullIn = prefs.getInt("pullIn", 30)
+        pullOut = prefs.getInt("pullOut", 30)
+        focusChips.actions = { k -> if (k == 2 && focusInfo[0] > 0) listOf("Set mark", "Clear", "Speed") else emptyList() }
+        focusChips.onAction = { i ->
+            when (i) {
+                0 -> setMark()
+                1 -> { stopPull(); marks.clear(); saveMarks(); hud.message("marks cleared") }
+                2 -> hud.openPull(pullSeconds, pullIn, pullOut) { t, a, b ->
+                    pullSeconds = t; pullIn = a; pullOut = b
+                    prefs.edit().putFloat("pullS", t).putInt("pullIn", a).putInt("pullOut", b).apply()
+                }
+            }
+        }
+        focusScale.onMark = { i -> marks.getOrNull(i)?.let { pullTo(it, i) } }
+        focusScale.onMarkHeld = { i ->
+            if (i in marks.indices) {
+                stopPull()
+                marks.removeAt(i)
+                saveMarks()
+                hud.message("mark cleared")
+            }
+        }
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapUp(e: MotionEvent): Boolean {
@@ -359,6 +391,7 @@ class MainActivity : Activity() {
         resumed = false
         orientation.disable()
         ui.removeCallbacks(statusTick)
+        stopPull()
         closeCamera()
         super.onPause()
     }
@@ -553,6 +586,7 @@ class MainActivity : Activity() {
     // A lens just opened: its focus controls (none: fixed focus), no point, not magnified
     private fun focusOpened(info: FloatArray) {
         focusInfo = info
+        stopPull()
         magnify = 1f
         overlay.cropHidden = false
         hud.focusShown = info[0] > 0
@@ -560,6 +594,7 @@ class MainActivity : Activity() {
         focusPoint = null
         focusPointView = null
         overlay.showFocus(-1f, -1f)
+        loadMarks()
         if (info[0] <= 0) return
         mfDiopters = mfDiopters.coerceIn(0f, info[1])
         if (focusMode == 2) {
@@ -578,6 +613,7 @@ class MainActivity : Activity() {
             focusPoint = null
             focusPointView = null
         }
+        if (mode != 2) stopPull()
         focusMode = mode
         prefs.edit().putInt("focus", mode).apply()
         if (focusChips.selection != mode) focusChips.setSelection(mode)
@@ -588,6 +624,93 @@ class MainActivity : Activity() {
             focusScale.valueColor = 0xFFFFFFFF.toInt()
         }
         applyFocus(mode == 1)
+    }
+
+    // --- MF's marks and the pull ---
+
+    private fun marksKey() = cameras.getOrNull(cameraIndex)?.let { "marks ${it.id}/${it.physicalId}" }
+
+    private fun loadMarks() {
+        marks.clear()
+        val key = marksKey()
+        if (key != null && focusInfo[0] > 0)
+            prefs.getString(key, "")!!.split(',').mapNotNullTo(marks) { it.toFloatOrNull()?.coerceIn(0f, focusInfo[1]) }
+        showMarks()
+    }
+
+    private fun saveMarks() {
+        marksKey()?.let { prefs.edit().putString(it, marks.joinToString(",")).apply() }
+        showMarks()
+    }
+
+    // (along the bar, the closest focus first)
+    private fun showMarks() {
+        marks.sortByDescending { it }
+        focusScale.marks = if (focusInfo[0] > 0) marks.map { dioptersToBar(it) } else emptyList()
+    }
+
+    private fun setMark() {
+        if (focusInfo[0] <= 0 || focusMode != 2) return
+        val at = dioptersToBar(mfDiopters)
+        if (marks.any { kotlin.math.abs(dioptersToBar(it) - at) < 6 }) return hud.message("marked already")
+        marks.add(mfDiopters)
+        saveMarks()
+        hud.message("mark set: ${focusScale.valueText}")
+    }
+
+    // From where the lens is to the mark, along the bar, in the pull's time: speeding up for its
+    // ease in's share of it, slowing down for its ease out's (in between, at an even speed)
+    private fun pullTo(d: Float, index: Int) {
+        if (focusInfo[0] <= 0 || focusMode != 2) return
+        stopPull()
+        val max = focusInfo[1]
+        fun bar(x: Float) = 1 - sqrt((x / max).coerceIn(0f, 1f))   // (0 .. 1: the closest .. infinity)
+        val from = bar(mfDiopters)
+        val to = bar(d)
+        var a = pullIn / 100f
+        var b = pullOut / 100f
+        if (a + b > 1) { val k = a + b; a /= k; b /= k }
+        val peak = 1 / (1 - a / 2 - b / 2)
+        val ease = android.animation.TimeInterpolator { t ->
+            when {
+                t < a -> peak * t * t / (2 * a)
+                t > 1 - b -> 1 - peak * (1 - t) * (1 - t) / (2 * b)
+                else -> peak * (a / 2 + (t - a))
+            }
+        }
+        focusScale.target = index
+        // (timed by the display's frames themselves: not the animators', which the system's
+        // animation scale speeds up, or skips)
+        val length = (pullSeconds * 1e9).toLong()
+        var start = -1L
+        val frame = object : android.view.Choreographer.FrameCallback {
+            override fun doFrame(now: Long) {
+                if (pulling !== this) return
+                if (start < 0) start = now
+                val t = ((now - start).toFloat() / length).coerceIn(0f, 1f)
+                val u = from + (to - from) * ease.getInterpolation(t)
+                mfDiopters = max * (1 - u) * (1 - u)
+                focusScale.progress = (u * 1000).roundToInt()
+                focusScale.valueText = focusLabel(mfDiopters)
+                applyFocus(false)
+                if (t < 1) android.view.Choreographer.getInstance().postFrameCallback(this)
+                else {
+                    pulling = null
+                    focusScale.target = -1
+                    prefs.edit().putFloat("focusD", mfDiopters).apply()
+                }
+            }
+        }
+        pulling = frame
+        android.view.Choreographer.getInstance().postFrameCallback(frame)
+    }
+
+    private fun stopPull() {
+        val p = pulling ?: return
+        pulling = null
+        android.view.Choreographer.getInstance().removeFrameCallback(p)
+        focusScale.target = -1
+        prefs.edit().putFloat("focusD", mfDiopters).apply()
     }
 
     private fun applyFocus(trigger: Boolean) {

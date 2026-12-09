@@ -231,7 +231,13 @@ holds) or **MF** (the bar: the closest focus on the left, infinity on the right;
 AF had the lens). The distance beside it is the lens's, from the camera (green: in focus, red:
 not found). A tap on the picture focuses there (AF-C keeps to it, AF-S focuses on it once), shown
 by a box a twelfth of the frame's short side, the region the camera measures; a double tap: AF-C on
-the whole frame. A long press magnifies the preview 4x about that point at the sensor's
+the whole frame. **Focus marks** (MF): under the focus drop-down's wheel, while MF is at its centre, three
+actions, in full (a tap does one): *Set mark*
+(a small red circle inside the arch at the lens's distance; kept per lens), *Clear* (all of them)
+and *Speed* (a panel: the pull's time, 0.3 to 10 s, and its ease in and out, the share of the time
+it speeds up and slows down). A tap on a mark pulls the focus to it in that time (along the bar;
+the mark ringed meanwhile, timed by the display's frames, not the system's animation scale); a
+long press clears it; touching the bar stops a pull. A long press magnifies the preview 4x about that point at the sensor's
 resolution (the camera's crop region, which RAW outputs don't take: a DNG taken magnified is the
 whole frame), holding auto exposure and white balance meanwhile (they'd measure the part shown
 alone); another long press: the whole. All of it works while recording; each frame's PFRM says

@@ -94,6 +94,10 @@ class Pill(context: Context, val label: String) : TextView(context) {
         private set
     var onSelect: ((Int) -> Unit)? = null
     var opener: ((Pill) -> Unit)? = null
+    // things to do with a choice (none: an empty list), shown under its drop-down while that
+    // choice is at the wheel's centre, and what does them
+    var actions: (Int) -> List<String> = { emptyList() }
+    var onAction: ((Int) -> Unit)? = null
     // its width with its longest choice (what the layer keeps room for, as it changes)
     var widest = 0
         private set
@@ -180,6 +184,28 @@ class FocusScale(context: Context) : View(context) {
         set(v) { if (v != field) { field = v; invalidate() } }
     var onChange: ((Int) -> Unit)? = null   // (dragged)
     var onRelease: (() -> Unit)? = null
+    // the focus marks (bar positions): small red circles inside the arch; a tap: `onMark` (the
+    // pull to it), a long press: `onMarkHeld` (cleared); `target`: the one pulled to (-1: none)
+    var marks: List<Int> = emptyList()
+        set(v) { field = v; invalidate() }
+    var target = -1
+        set(v) { if (v != field) { field = v; invalidate() } }
+    var onMark: ((Int) -> Unit)? = null
+    var onMarkHeld: ((Int) -> Unit)? = null
+    private var pressedMark = -1
+    private var markTouch = false   // (a touch begun on a mark: all of it the mark's, never the bar's)
+    private var markDownX = 0f
+    private var markDownY = 0f
+    private val markHeld = Runnable {
+        val i = pressedMark
+        pressedMark = -1
+        if (i in marks.indices) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            onMarkHeld?.invoke(i)
+        }
+    }
+    private val markR get() = dp(6f)
+    private fun markAt(i: Int) = at(angleOf(marks[i]), inner - dp(11f))
 
     override fun setEnabled(enabled: Boolean) {
         val was = isEnabled
@@ -213,6 +239,8 @@ class FocusScale(context: Context) : View(context) {
     private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.REC; strokeWidth = dp(3f); strokeCap = Paint.Cap.ROUND }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; textSize = dp(10f); typeface = Look.SANS; textAlign = Paint.Align.CENTER }
     private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(12f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER }
+    private val markFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.REC }
+    private val markEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1.25f) }
     private var bandPath: android.graphics.Path? = null
 
     private fun angleOf(p: Int) = from + (to - from) * p / max
@@ -277,12 +305,50 @@ class FocusScale(context: Context) : View(context) {
             }
         }
         line(c, now, inner + dp(3f), outer - dp(1f), mark)
+        for (i in marks.indices) {
+            val (x, y) = markAt(i)
+            markEdge.color = if (i == target) 0xFFFFFFFF.toInt() else 0x99000000.toInt()
+            c.drawCircle(x, y, markR, markFill)
+            c.drawCircle(x, y, markR + (if (i == target) dp(2f) else 0f), markEdge)
+        }
         value.color = if (isEnabled) valueColor else Look.DIM
         text(c, valueText, valueAt, labelR, value)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!isEnabled || outer <= 0) return false
+        // a mark: a tap or a long press
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            pressedMark = marks.indices.minByOrNull { val (x, y) = markAt(it); hypot(e.x - x, e.y - y) }
+                ?.takeIf { val (x, y) = markAt(it); hypot(e.x - x, e.y - y) < dp(18f) } ?: -1
+            markTouch = pressedMark >= 0
+            if (markTouch) {
+                markDownX = e.x
+                markDownY = e.y
+                parent?.requestDisallowInterceptTouchEvent(true)
+                postDelayed(markHeld, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                return true
+            }
+        } else if (markTouch) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> if (pressedMark >= 0 && hypot(e.x - markDownX, e.y - markDownY) > dp(12f)) {
+                    removeCallbacks(markHeld)
+                    pressedMark = -1
+                }
+                MotionEvent.ACTION_UP -> {
+                    removeCallbacks(markHeld)
+                    val i = pressedMark
+                    pressedMark = -1
+                    markTouch = false
+                    if (i in marks.indices) {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        onMark?.invoke(i)
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> { removeCallbacks(markHeld); pressedMark = -1; markTouch = false }
+            }
+            return true
+        }
         val dx = e.x - cx
         val dy = e.y - cy
         var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
@@ -368,6 +434,106 @@ class RecordButton(context: Context) : View(context) {
     override fun drawableStateChanged() {
         super.drawableStateChanged()
         invalidate()
+    }
+}
+
+// The focus pull's settings: its time (from a mark's distance to another's) and how gently it
+// starts and stops (ease in, ease out: the share of the time it speeds up, slows down)
+class PullPanel(context: Context) : LinearLayout(context) {
+    var done: (() -> Unit)? = null
+    private var changed: ((Float, Int, Int) -> Unit)? = null
+    private var seconds = 2f
+    private var easeIn = 30
+    private var easeOut = 30
+    private val time = row("Time")
+    private val inRow = row("Ease in")
+    private val outRow = row("Ease out")
+
+    init {
+        orientation = VERTICAL
+        background = panelDrawable(this, 16f, 0xB3000000.toInt())
+        setPadding(dpi(16f), dpi(12f), dpi(16f), dpi(8f))
+        isClickable = true   // (a tap on it: not the scrim's)
+        addView(TextView(context).apply {
+            text = "Focus pull"
+            textSize = 13f
+            typeface = Look.SANS_BOLD
+            setTextColor(Look.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dpi(6f))
+        })
+        for (r in listOf(time, inRow, outRow)) addView(r.first)
+        addView(TextView(context).apply {
+            text = "Done"
+            textSize = 12.5f
+            typeface = Look.SANS_BOLD
+            setTextColor(Look.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(0, dpi(10f), 0, dpi(6f))
+            setOnClickListener { done?.invoke() }
+        })
+        // time: 0.3 .. 10 s by 0.1; ease: 0 .. 100 % by 5
+        time.third.max = 97
+        inRow.third.max = 20
+        outRow.third.max = 20
+        time.third.setOnSeekBarChangeListener(listener { seconds = 0.3f + it * 0.1f })
+        inRow.third.setOnSeekBarChangeListener(listener { easeIn = it * 5 })
+        outRow.third.setOnSeekBarChangeListener(listener { easeOut = it * 5 })
+    }
+
+    fun set(seconds: Float, easeIn: Int, easeOut: Int, changed: (Float, Int, Int) -> Unit) {
+        this.changed = null
+        this.seconds = seconds
+        this.easeIn = easeIn
+        this.easeOut = easeOut
+        time.third.progress = ((seconds - 0.3f) / 0.1f).roundToInt().coerceIn(0, 97)
+        inRow.third.progress = easeIn / 5
+        outRow.third.progress = easeOut / 5
+        show()
+        this.changed = changed
+    }
+
+    private fun show() {
+        time.second.text = String.format(java.util.Locale.US, "%.1f s", seconds)
+        inRow.second.text = "$easeIn %"
+        outRow.second.text = "$easeOut %"
+    }
+
+    private fun listener(set: (Int) -> Unit) = object : android.widget.SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(b: android.widget.SeekBar, p: Int, user: Boolean) {
+            set(p)
+            show()
+            if (user) changed?.invoke(seconds, easeIn, easeOut)
+        }
+        override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+        override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+    }
+
+    // a line: its name, its value, its slider
+    private fun row(name: String): Triple<LinearLayout, TextView, android.widget.SeekBar> {
+        fun label(t: String, w: Float) = TextView(context).apply {
+            text = t
+            textSize = 11.5f
+            typeface = Look.SANS
+            fontFeatureSettings = "tnum"
+            setTextColor(Look.TEXT)
+            layoutParams = LayoutParams(dpi(w), LayoutParams.WRAP_CONTENT)
+        }
+        val value = label("", 48f).apply { gravity = Gravity.END }
+        val bar = android.widget.SeekBar(context).apply {
+            progressTintList = android.content.res.ColorStateList.valueOf(Look.REC)
+            thumbTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x66FFFFFF)
+            layoutParams = LayoutParams(0, dpi(36f), 1f)
+        }
+        val line = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label(name, 58f))
+            addView(bar)
+            addView(value)
+        }
+        return Triple(line, value, bar)
     }
 }
 
@@ -583,11 +749,13 @@ class Seg(val text: String, val key: String? = null, val color: Int? = null, val
 // one in a balloon at the centre (near the list's ends, the list stays and the balloon moves to its
 // place); the others smaller and fainter toward the wheel's ends. Turned (dragged or flung) it stops on a choice and
 // takes it (`chosen`); a tap on another turns it there; a tap on the centre's closes it (`done`).
+// `onCentre`: the choice at the centre, as it changes (turning too).
 class Wheel(context: Context) : View(context) {
     var done: (() -> Unit)? = null
     private var items: List<String> = emptyList()
     private var selection = 0
     private var chosen: ((Int) -> Unit)? = null
+    var onCentre: ((Int) -> Unit)? = null
     private var minW = 0f
     private val rowH = dp(34f)
     private val rows = 5
@@ -666,6 +834,7 @@ class Wheel(context: Context) : View(context) {
         val k = index()
         if (k != ticked) {
             ticked = k
+            onCentre?.invoke(k)
             performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
         }
     }
@@ -803,6 +972,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     private val scrim = View(context).apply { visibility = GONE; setOnClickListener { closePicker() } }
     private val picker = Wheel(context).apply { visibility = GONE; done = { closePicker() } }
+    private val pull = PullPanel(context).apply { visibility = GONE; done = { closePicker() } }
+    private val extras = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = GONE }
     private var pickerAt: RectF? = null   // (the toolbar's part it opened from, the layer's coordinates)
     private val note = TextView(context).apply {
         visibility = GONE
@@ -841,6 +1012,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         }
         addView(scrim)
         addView(picker)
+        addView(extras)
+        addView(pull)
         addView(note)
     }
 
@@ -915,7 +1088,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             p != null -> {
                 if (!p.isEnabled) { message("${p.label.lowercase()}: not now"); return }
                 if (p.items.isEmpty()) return
-                openPicker(p.label, p.items, p.selection, anchor) { p.choose(it) }
+                openPicker(p.label, p.items, p.selection, anchor, p.actions, { p.onAction?.invoke(it) }) { p.choose(it) }
             }
             t != null -> {
                 val (box, off, on) = t
@@ -1047,10 +1220,14 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     }
 
     // the choices under the balloon `anchor`, as a wheel; a new choice: `chosen`
-    private fun openPicker(title: String, items: List<String>, selection: Int, anchor: RectF, chosen: (Int) -> Unit) {
+    private fun openPicker(title: String, items: List<String>, selection: Int, anchor: RectF,
+                           actions: (Int) -> List<String> = { emptyList() }, act: ((Int) -> Unit)? = null, chosen: (Int) -> Unit) {
         pickerAt = anchor
         picker.contentDescription = title
         picker.set(items, selection, chosen, anchor.width())
+        // (the centre's choice's actions under the wheel, as it turns)
+        picker.onCentre = { k -> showExtras(actions(k), act) }
+        showExtras(actions(selection), act)
         scrim.visibility = VISIBLE
         picker.visibility = VISIBLE
         requestLayout()
@@ -1060,6 +1237,45 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         pickerAt = null
         scrim.visibility = GONE
         picker.visibility = GONE
+        picker.onCentre = null
+        extras.visibility = GONE
+        pull.visibility = GONE
+    }
+
+    // the actions under the wheel: in full, as its centre's choice is drawn, a tap does one (and
+    // closes the drop-down)
+    private var extrasShown: List<String> = emptyList()
+    private fun showExtras(actions: List<String>, act: ((Int) -> Unit)?) {
+        if (actions != extrasShown) {
+            extrasShown = actions
+            extras.removeAllViews()
+            for ((i, a) in actions.withIndex()) extras.addView(TextView(context).apply {
+                text = a
+                textSize = 14f
+                typeface = Look.SANS_BOLD
+                setTextColor(0xFFFFFFFF.toInt())
+                setShadowLayer(dp(3f), 0f, dp(0.5f), 0xE6000000.toInt())
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    closePicker()   // (first: the action may open something of its own)
+                    act?.invoke(i)
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpi(34f)))
+        }
+        val v = if (actions.isEmpty()) GONE else VISIBLE
+        if (extras.visibility != v) {
+            extras.visibility = v
+            requestLayout()
+        }
+    }
+
+    // The focus pull's settings, a small panel at the centre: its time, its ease in and out
+    fun openPull(seconds: Float, easeIn: Int, easeOut: Int, changed: (Float, Int, Int) -> Unit) {
+        closePicker()
+        pull.set(seconds, easeIn, easeOut, changed)
+        scrim.visibility = VISIBLE
+        pull.visibility = VISIBLE
+        requestLayout()
     }
 
     // --- measuring and placing ---
@@ -1087,6 +1303,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         at(still, dpi(44f), dpi(44f))
         at(scrim, w, h)
         picker.measure(MeasureSpec.makeMeasureSpec(dpi(240f), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.62f).toInt(), MeasureSpec.AT_MOST))
+        pull.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
+        extras.measure(MeasureSpec.makeMeasureSpec(picker.measuredWidth, MeasureSpec.EXACTLY), any)
     }
 
     // the margin at either side, the same both sides (the larger: the camera's hole's)
@@ -1158,8 +1376,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             // under its part of the toolbar, within the layer
             val px = (a.centerX().toInt() - picker.measuredWidth / 2).coerceIn(left, max(left, right - picker.measuredWidth))
             place(picker, px, statusBottom + gap)
+            place(extras, px, statusBottom + gap + picker.measuredHeight)
         }
         place(note, (w - note.measuredWidth) / 2, statusBottom + dpi(14f))
+        place(pull, (w - pull.measuredWidth) / 2, (h - pull.measuredHeight) / 2)
     }
 
     // (touches the controls don't take go on to the preview below)
