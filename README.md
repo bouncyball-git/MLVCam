@@ -160,7 +160,9 @@ camera/microphone indicator.
   round, open to the edge, the lens's distance along it, dragged; the distance by the red marker.
   The record button (pale at rest, bright with a breathing glow while recording) and the still
   button ("Still" on it) side by side, a little in from the arch's opening, centred along it. Stills (DNG) are compressed as the video is: LJ92, or uncompressed.
-- The recorded frame: corner marks and a centre cross.
+- The recorded frame: corner marks and a centre cross. Full screen (a crop's format, under its
+  choices: "Full screen"; or a pinch out, in to leave): the recorded part as large as the screen
+  takes, the rest round it dimmed as far as the screen goes.
 - Every balloon as wide as the most it can say (its widest choice, "888 GB ≈888 min", "⌖ 88.8 m"):
   a value changing moves nothing; each is always there. Warnings (magnified, frames dropped, the
   buffer filling, saving) have a line of their own under the settings.
@@ -185,13 +187,21 @@ drawn with OpenGL ES into a surface that fills the screen and never changes size
 format or rate keeps the camera and microphone open (only the capture session is made again: no
 system status bar), and the picture keeps its last frame until the new session's first, which
 brings the new shape with it (the frames' sensor timestamps tell the sessions apart): no black, no
-squeezed frames, no layout. The recorded frame's marks are placed the same way.
+squeezed frames, no layout. The recorded frame's marks are placed the same way. The preview stream
+has the output's shape, or the nearest the camera offers (the front lens's 3440 x 2448 has none: 4:3),
+which the camera crops from the sensor's middle; the marks, a tap's focus point and the magnifier
+are mapped through that crop.
 
 **Format**: the frame recorded, from the lens's RAW16 outputs: each whole (4080 x 3072 4:3),
 at 16:9 and 2.39:1, the sensor's own binned outputs (2032 x 1536 and its crops: 60 fps, less
 rolling shutter), and centred windows pixel for pixel of the 12.5 MP output (3840 x 2160, 2560 x 1440, 1920 x 1080
 "crop": a narrower view). The same frame from two outputs (16:9 from 4:3, a 16:9 output) is
-listed once, from the faster one. A window is drawn over the preview; the status shows the
+listed once, from the faster one. Last, a **free** crop in each output not binned ("4080 x 3072
+free"): any size and place in it. "Edit crop" (under its choices) shows its frame on the preview to
+drag: an edge or a corner to size it, inside it to move it; a bar in the record buttons' place keeps
+a shape (Free, 16:9, 1.85, 2.39, 4:3, 1:1), says the size and MB/s as it changes, centres it, and
+is closed by Done. The width goes by 8 pixels, the height by 2, at least 256 x 128; each lens and
+output keeps its own. A window is drawn over the preview; the status shows the
 recording's MB/s and the minutes the destination holds. (On the Pixel 9 Pro the 12.5 MP output
 is itself the 50 MP quad-Bayer sensor binned 2x2 on the chip: a regular Bayer frame; its 50 MP
 readout isn't offered to apps.)

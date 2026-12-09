@@ -33,6 +33,7 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -544,6 +545,76 @@ fun panelDone(context: Context, done: () -> Unit) = TextView(context).apply {
     gravity = Gravity.CENTER
     setPadding(0, context.dpx(10f), 0, context.dpx(6f))
     setOnClickListener { done() }
+}
+
+// A free crop's editing, a bar where the record buttons are (they are hidden meanwhile): the
+// frame's shape kept (Free or a ratio), its size and data rate, Centre, Done
+class CropBar(context: Context) : LinearLayout(context) {
+    var onRatio: ((Float) -> Unit)? = null
+    var onCentre: (() -> Unit)? = null
+    var done: (() -> Unit)? = null
+    private val ratios = listOf("Free" to 0f, "16:9" to 16f / 9, "1.85" to 1.85f, "2.39" to 2.39f, "4:3" to 4f / 3, "1:1" to 1f)
+    private var ratio = 0f
+    private val chips = ratios.map { (t, r) ->
+        TextView(context).apply {
+            text = t
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            setPadding(0, dpi(7f), 0, dpi(7f))
+            setOnClickListener { ratio = r; show(); onRatio?.invoke(r) }
+        }
+    }
+    private val info = TextView(context).apply {
+        textSize = 11.5f
+        typeface = Look.SANS
+        fontFeatureSettings = "tnum"
+        setTextColor(Look.TEXT)
+        gravity = Gravity.CENTER_VERTICAL
+        isSingleLine = true
+    }
+    private fun action(t: String, act: () -> Unit) = TextView(context).apply {
+        text = t
+        textSize = 12.5f
+        typeface = Look.SANS_BOLD
+        setTextColor(Look.TEXT)
+        gravity = Gravity.CENTER
+        setPadding(dpi(12f), dpi(8f), dpi(12f), dpi(8f))
+        setOnClickListener { act() }
+    }
+
+    init {
+        orientation = VERTICAL
+        background = panelDrawable(this, 16f, 0xB3000000.toInt())
+        setPadding(dpi(10f), dpi(8f), dpi(10f), dpi(2f))
+        isClickable = true
+        val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+        for (c in chips) row.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(2f), 0, dpi(2f), 0) })
+        addView(row)
+        val line = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(4f), dpi(2f), 0, 0) }
+        line.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        line.addView(action("Centre") { onCentre?.invoke() })
+        line.addView(action("Done") { done?.invoke() })
+        addView(line)
+    }
+
+    fun set(r: Float) {
+        ratio = r
+        show()
+    }
+
+    fun setInfo(t: String) {
+        if (info.text.toString() != t) info.text = t
+    }
+
+    private fun show() {
+        chips.forEachIndexed { i, c ->
+            val on = abs(ratios[i].second - ratio) < 0.001f
+            c.typeface = if (on) Look.SANS_BOLD else Look.SANS
+            c.setTextColor(if (on) Look.ON_TEXT else Look.TEXT)
+            c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
+        }
+    }
 }
 
 // The sound's settings, a small panel at the centre (a tap on the meter): the microphone
@@ -1109,6 +1180,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     private val picker = Wheel(context).apply { visibility = GONE; done = { closePicker() } }
     private val pull = PullPanel(context).apply { visibility = GONE; done = { closePicker() } }
     private val soundPanel = SoundPanel(context).apply { visibility = GONE; done = { closePicker() } }
+    val cropBar = CropBar(context).apply { visibility = GONE }
     // (a tap on the sound's meter: its panel)
     var onMeter: (() -> Unit)? = null
     private val extras = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = GONE }
@@ -1156,6 +1228,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         addView(extras)
         addView(pull)
         addView(soundPanel)
+        addView(cropBar)
         addView(note)
     }
 
@@ -1429,6 +1502,20 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         }
     }
 
+    // A free crop's editing: its bar (`ratio`: the shape kept, 0 free); and its end
+    fun openCrop(ratio: Float) {
+        closePicker()
+        cropBar.set(ratio)
+        cropBar.visibility = VISIBLE
+        requestLayout()
+    }
+
+    fun closeCrop() {
+        if (cropBar.visibility == GONE) return
+        cropBar.visibility = GONE
+        requestLayout()
+    }
+
     // The focus pull's settings, a small panel at the centre: its time, its ease in and out
     fun openPull(seconds: Float, easeIn: Int, easeOut: Int, changed: (Float, Int, Int) -> Unit) {
         closePicker()
@@ -1466,6 +1553,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         picker.measure(MeasureSpec.makeMeasureSpec(dpi(240f), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.62f).toInt(), MeasureSpec.AT_MOST))
         pull.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
         soundPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
+        cropBar.measure(MeasureSpec.makeMeasureSpec(min(dpi(360f), inner), MeasureSpec.EXACTLY), any)
         extras.measure(MeasureSpec.makeMeasureSpec(picker.measuredWidth, MeasureSpec.EXACTLY), any)
     }
 
@@ -1534,8 +1622,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             place(still, (ox - stillAt - still.measuredWidth / 2).toInt(), (oy - inward - still.measuredHeight / 2).toInt())
             place(record, (ox - recAt - record.measuredWidth / 2).toInt(), (oy - inward - record.measuredHeight / 2).toInt())
         }
-        // (the dial: in MF alone)
-        focus.visibility = if (focusShown && focus.isEnabled) VISIBLE else INVISIBLE
+        // (the dial: in MF alone; while a crop is edited, its bar in the buttons' place)
+        val editing = cropBar.visibility == VISIBLE
+        focus.visibility = if (focusShown && focus.isEnabled && !editing) VISIBLE else INVISIBLE
+        record.visibility = if (editing) INVISIBLE else VISIBLE
+        still.visibility = if (editing) INVISIBLE else VISIBLE
+        place(cropBar, (w - cropBar.measuredWidth) / 2, infoTop - gap - cropBar.measuredHeight)
 
         scrim.layout(0, 0, w, h)
         pickerAt?.let { a ->

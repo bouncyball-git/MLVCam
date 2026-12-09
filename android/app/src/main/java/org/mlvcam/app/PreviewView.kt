@@ -10,6 +10,7 @@
 package org.mlvcam.app
 
 import android.content.Context
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -65,6 +66,8 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
     private var nextH = 0
     private var boundaryNs = -1L
     private var frames = 0L
+    private val viewport = RectF(0f, 0f, 1f, 1f)   // the part of the picture fitted (CropOverlay's)
+    private val placed = RectF()
     private val vertices: FloatBuffer = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
     init {
@@ -93,6 +96,15 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         nextW = w
         nextH = h
         boundaryNs = boundary
+    }
+
+    // The part of the picture fitted to the view (fractions; full screen: the recorded area)
+    fun setViewport(v: RectF) {
+        val r = RectF(v)
+        gl.post {
+            viewport.set(r)
+            draw()
+        }
     }
 
     fun release() {
@@ -209,18 +221,18 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         GLES20.glViewport(0, 0, windowW, windowH)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        // (the sensor's landscape shown portrait: the picture's width / height = the stream's h / w)
-        val ratio = shownH.toDouble() / shownW
-        var pw = windowW.toDouble()
-        var ph = windowH.toDouble()
-        if (pw > ph * ratio) pw = ph * ratio else ph = pw / ratio
-        val x0 = (-pw / windowW).toFloat()
-        val y0 = (-ph / windowH).toFloat()
+        // (the sensor's landscape shown portrait; the whole picture placed, past the window when a
+        // part of it is fitted: the window cuts it)
+        if (!CropOverlay.placePicture(windowW, windowH, shownW, shownH, viewport, placed)) return
+        val x0 = placed.left / windowW * 2 - 1
+        val x1 = placed.right / windowW * 2 - 1
+        val y0 = 1 - placed.bottom / windowH * 2
+        val y1 = 1 - placed.top / windowH * 2
         val quad = floatArrayOf(
             x0, y0, 0f, 0f,
-            -x0, y0, 1f, 0f,
-            x0, -y0, 0f, 1f,
-            -x0, -y0, 1f, 1f)
+            x1, y0, 1f, 0f,
+            x0, y1, 0f, 1f,
+            x1, y1, 1f, 1f)
         vertices.position(0)
         vertices.put(quad).position(0)
         GLES20.glUseProgram(program)

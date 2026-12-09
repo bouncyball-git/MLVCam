@@ -69,9 +69,11 @@ fun findCameras(cm: CameraManager): List<CameraChoice> {
 
 data class RawSize(val width: Int, val height: Int, val maxFps: Int)
 
-// A recorded frame: a RAW16 output, a centred crop of it (the stored size), as fast as the output goes
-data class Format(val raw: RawSize, val cropWidth: Int, val cropHeight: Int, val label: String) {
-    val key get() = "${raw.width}x${raw.height}/${cropWidth}x$cropHeight"
+// A recorded frame: a RAW16 output, a centred crop of it (the stored size), as fast as the output goes.
+// `free`: a crop of any size and place in the output, drawn on the preview (its size: the output's here)
+data class Format(val raw: RawSize, val cropWidth: Int, val cropHeight: Int, val label: String, val free: Boolean = false) {
+    val key get() = if (free) "${raw.width}x${raw.height}/free" else "${raw.width}x${raw.height}/${cropWidth}x$cropHeight"
+    val cropped get() = free || cropWidth < raw.width || cropHeight < raw.height
 }
 
 // A camera's RAW16 outputs (largest first) with their fastest frame rate, its fixed AE frame
@@ -85,6 +87,7 @@ class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorO
     val formats: List<Format> by lazy {
         class F(val f: Format, val fov: Int, val fps: Int)
         val all = mutableListOf<F>()
+        val free = mutableListOf<Format>()
         for (s in sizes) {
             val scale = if (activeWidth > 0) (activeWidth.toDouble() / s.width).roundToInt().coerceAtLeast(1) else 1
             val binned = if (scale > 1) " binned" else ""
@@ -97,9 +100,13 @@ class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorO
             add(s.width, s.height, when { abs(a - 4.0 / 3) < 0.03 -> "4:3"; abs(a - 16.0 / 9) < 0.03 -> "16:9"; else -> "" })
             for ((tag, r) in listOf("16:9" to 16.0 / 9, "2.39:1" to 2.39))
                 if (r > a + 0.03) add(s.width, (s.width / r).toInt(), tag)
-            if (scale == 1)
+            if (scale == 1) {
                 for ((w, h) in listOf(3840 to 2160, 2560 to 1440, 1920 to 1080))
                     if (w < s.width && h < s.height) add(w, h, "crop")
+                // (a free crop in each output not binned: the larger the frame, the slower it may be)
+                if (free.none { it.raw.width == s.width && it.raw.height == s.height })
+                    free.add(Format(s, s.width, s.height, "${s.width}×${s.height} free", true))
+            }
         }
         val kept = mutableListOf<F>()
         for (c in all.sortedWith(compareByDescending<F> { it.fps }.thenByDescending { it.f.cropWidth.toLong() * it.f.cropHeight })) {
@@ -108,7 +115,7 @@ class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorO
                         abs(it.f.cropWidth - c.f.cropWidth) < 0.03 * c.f.cropWidth })
                 kept.add(c)
         }
-        kept.sortedWith(compareByDescending<F> { it.fov }.thenByDescending { it.f.cropWidth.toLong() * it.f.cropHeight }).map { it.f }
+        kept.sortedWith(compareByDescending<F> { it.fov }.thenByDescending { it.f.cropWidth.toLong() * it.f.cropHeight }).map { it.f } + free
     }
 
     companion object {

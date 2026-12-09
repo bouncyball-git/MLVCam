@@ -35,6 +35,7 @@ import android.util.Size
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.OrientationEventListener
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -80,6 +81,11 @@ class MainActivity : Activity() {
     private var modes = CameraModes(emptyList(), emptyList(), 90, false, false, 100, 100, 0)
     private var format: Format? = null     // the recorded frame
     private val size get() = format?.raw ?: RawSize(0, 0, 30)   // its RAW16 output
+    // a free format's crop: width, height and its centre off the output's (raw pixels; width 0: none
+    // set yet), kept per lens and output; the shape its editing keeps (0: free)
+    private var freeCrop = intArrayOf(0, 0, 0, 0)
+    private var freeRatio = 0f
+    private var rawBits = 10   // (the camera's, lately: the data rate's estimate)
     private var fps = 30
     // exposure: auto (AE, AE lock as the box says) unless ISO and shutter are set: manual
     private var isoChoices = listOf(100)
@@ -163,7 +169,9 @@ class MainActivity : Activity() {
             val f = modes.formats.getOrNull(pos)
             if (f != null && f != format && !recording) {
                 val output = f.raw != format?.raw
+                stopCropEdit()
                 format = f
+                if (f.free) loadFree()
                 prefs.edit().putString("format", f.key).apply()
                 if (output) {   // another RAW16 output: the camera opened again
                     fillFps()
@@ -172,6 +180,20 @@ class MainActivity : Activity() {
                 } else {
                     updateOverlay()
                 }
+            }
+        }
+        // under the format's choices: a free crop's editing; a crop's full screen (a pinch too)
+        var formatActions = listOf<String>()
+        formatPill.actions = { k ->
+            val f = modes.formats.getOrNull(k)
+            formatActions = listOfNotNull(if (f?.free == true) "Edit crop" else null,
+                if (f?.cropped == true) (if (overlay.fullScreen) "Exit full screen" else "Full screen") else null)
+            formatActions
+        }
+        formatPill.onAction = { i ->
+            when (formatActions.getOrNull(i)) {
+                "Edit crop" -> editCrop()
+                "Full screen", "Exit full screen" -> setFullScreen(!overlay.fullScreen)
             }
         }
         fpsPill.onSelect = onSelect@{ pos ->
@@ -296,7 +318,40 @@ class MainActivity : Activity() {
                 return true
             }
         })
-        overlay.setOnTouchListener { _, e -> gestures.onTouchEvent(e) }
+        // (a pinch: full screen in, out of it; while a free crop is edited, the touches are its)
+        var pinch = 1f
+        val pinches = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: ScaleGestureDetector): Boolean { pinch = 1f; return true }
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                pinch *= d.scaleFactor
+                if (pinch > 1.25f && !overlay.fullScreen) setFullScreen(true)
+                if (pinch < 0.8f && overlay.fullScreen) setFullScreen(false)
+                return true
+            }
+        })
+        overlay.setOnTouchListener { _, e ->
+            if (overlay.editing) overlay.editTouch(e)
+            else {
+                pinches.onTouchEvent(e)
+                if (!pinches.isInProgress) gestures.onTouchEvent(e)
+                true
+            }
+        }
+        overlay.fullScreen = prefs.getBoolean("fullScreen", false)
+        overlay.onViewport = { preview.setViewport(it) }
+        hud.cropBar.onRatio = { r ->
+            freeRatio = r
+            prefs.edit().putFloat("freeRatio", r).apply()
+            overlay.setRatio(r)
+        }
+        hud.cropBar.onCentre = { overlay.centreEdit() }
+        hud.cropBar.done = { stopCropEdit() }
+        overlay.onEdit = { r, done ->
+            val raw = size
+            freeCrop = intArrayOf(r.width(), r.height(), r.left - (raw.width - r.width()) / 2, r.top - (raw.height - r.height()) / 2)
+            showCropInfo()
+            if (done) saveFree()
+        }
 
         // (the camera opens once the preview's texture is made; a new picture's shape shown: the
         // recorded frame's marks shaped as it, with it)
@@ -463,6 +518,8 @@ class MainActivity : Activity() {
         hud.ois.isEnabled = modes.ois   // (a lens without it: its balloon says "no OIS")
         val saved = prefs.getString("format", "")
         format = modes.formats.firstOrNull { it.key == saved } ?: modes.formats.firstOrNull()
+        stopCropEdit()
+        if (format?.free == true) loadFree()
         formatPill.items = modes.formats.map { it.label }
         formatPill.setSelection(modes.formats.indexOf(format).coerceAtLeast(0))
         Log.i(TAG, "${cam.label}: " + modes.formats.joinToString { "${it.label} ≤${it.raw.maxFps}" })
@@ -543,8 +600,10 @@ class MainActivity : Activity() {
         val aspect = if (size.height > 0) size.width.toDouble() / size.height else 4.0 / 3
         val sizes = map.getOutputSizes(android.graphics.SurfaceTexture::class.java) ?: return
         val fit = sizes.filter { it.width <= 1920 && it.height <= 1080 }
-        val chosen = fit.filter { abs(it.width.toDouble() / it.height - aspect) < 0.02 }.maxByOrNull { it.width * it.height }
-            ?: fit.maxByOrNull { it.width * it.height } ?: sizes.last()
+        // (the output's shape, else the nearest: the camera crops the preview to its shape from the
+        // sensor's, the overlay maps the marks through that)
+        val shape = { s: Size -> (s.width.toDouble() / s.height - aspect).let { d -> (abs(d) / 0.02).toInt() } }
+        val chosen = fit.minWithOrNull(compareBy<Size> { shape(it) }.thenByDescending { it.width * it.height }) ?: sizes.last()
         previewSize = chosen   // (the stream's size: given to the preview's texture as the session is made)
     }
 
@@ -841,8 +900,62 @@ class MainActivity : Activity() {
     // {width, height, x, y} of the recording in the raw frame, for the format chosen (null: no camera)
     private fun recordArea(): IntArray? {
         val f = format ?: return null
-        val a = Native.recordArea(f.cropWidth, f.cropHeight, 1)
+        val a = if (f.free) Native.recordArea(freeCrop[0], freeCrop[1], freeCrop[2], freeCrop[3], 1)
+            else Native.recordArea(f.cropWidth, f.cropHeight, 0, 0, 1)
         return if (a[4] == 0) null else a
+    }
+
+    // --- the free crop, full screen ---
+
+    private fun freeKey() = cameras.getOrNull(cameraIndex)?.let { "free ${it.id}/${it.physicalId} ${size.width}x${size.height}" }
+
+    // the lens's and output's free crop; at first, 16:9 three quarters of the width across, centred
+    private fun loadFree() {
+        freeRatio = prefs.getFloat("freeRatio", 0f)
+        val v = freeKey()?.let { prefs.getString(it, null) }?.split(' ')?.mapNotNull { it.toIntOrNull() }
+        freeCrop = if (v != null && v.size == 4) v.toIntArray() else {
+            val w = size.width * 3 / 4 / 8 * 8
+            intArrayOf(w, minOf(size.height, w * 9 / 16) / 2 * 2, 0, 0)
+        }
+    }
+
+    private fun saveFree() {
+        freeKey()?.let { prefs.edit().putString(it, freeCrop.joinToString(" ")).apply() }
+    }
+
+    // The free crop's frame dragged on the preview (its bar in the record buttons' place)
+    private fun editCrop() {
+        if (format?.free != true) return hud.message("a free format first")
+        if (recording) return hud.message("not while recording")
+        val a = recordArea() ?: return hud.message("the camera isn't ready")
+        if (magnify > 1) setMagnify(1f, 0.5f, 0.5f)
+        overlay.startEdit(a[2], a[3], a[0], a[1], size.width, size.height, modes.sensorOrientation, modes.front)
+        // (the shape kept as it was locked, if the frame has it still; else free: the frame not changed)
+        if (freeRatio > 0 && kotlin.math.abs(a[0].toFloat() / a[1] - freeRatio) > 0.02f * freeRatio) freeRatio = 0f
+        hud.openCrop(freeRatio)
+        overlay.setRatio(freeRatio)
+        showCropInfo()
+    }
+
+    private fun stopCropEdit() {
+        if (!overlay.editing) return
+        overlay.stopEdit()
+        hud.closeCrop()
+        updateOverlay()
+        showStatus()
+    }
+
+    // the frame's size, shape and data rate, as it is dragged
+    private fun showCropInfo() {
+        val (w, h) = freeCrop[0] to freeCrop[1]
+        if (h <= 0) return
+        hud.cropBar.setInfo(String.format(Locale.US, "%d×%d · %.2f:1 · ≈%.0f MB/s", w, h, w.toDouble() / h, estimateMBs(w, h, rawBits)))
+    }
+
+    private fun setFullScreen(on: Boolean) {
+        overlay.fullScreen = on
+        prefs.edit().putBoolean("fullScreen", on).apply()
+        if (on && format?.cropped != true) hud.message("full screen: in a crop")
     }
 
     private fun updateOverlay() {
@@ -1041,11 +1154,12 @@ class MainActivity : Activity() {
         val split = if (dest.removable) (4L shl 30) - (1L shl 20) else 0L
         val c = codec
         val ring = ringMb()
+        val (sx, sy) = if (format?.free == true) freeCrop[2] to freeCrop[3] else 0 to 0
         recording = true
         recordButton.isActivated = true
         setModeControls(false)
         worker.execute {
-            if (!Native.startRecording(path, a[0], a[1], 1, c, false, ring, split, recordDest?.drive)) {
+            if (!Native.startRecording(path, a[0], a[1], sx, sy, 1, c, false, ring, split, recordDest?.drive)) {
                 val e = Native.lastError()
                 recording = false
                 ui.post { recordButton.isActivated = false; setModeControls(true); toast("Record: $e") }
@@ -1118,6 +1232,7 @@ class MainActivity : Activity() {
     private fun showStatus() {
         val s = Status(Native.status())
         if (s.open && !manual && s.iso > 0) { lastIso = s.iso; lastExposureNs = s.exposureNs }
+        if (s.bits > 0) rawBits = s.bits
         if (ticks % 4 == 0) updateFree()
         if (!s.recording && ticks % 8 == 0) checkDrive()
         if (!s.recording) ++ticks   // (recording: counted below)

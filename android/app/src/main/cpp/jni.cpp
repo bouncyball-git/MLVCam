@@ -143,13 +143,16 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_rawSize(JNIEnv* env, jcla
 }
 
 JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_startRecording(JNIEnv* env, jclass, jstring path, jint cropWidth,
-                                                                     jint cropHeight, jint bin, jint codec, jboolean nativeMeta,
+                                                                     jint cropHeight, jint shiftX, jint shiftY, jint bin, jint codec,
+                                                                     jboolean nativeMeta,
                                                                      jint ringMb, jlong splitBytes, jobject opener) {
     std::lock_guard<std::mutex> lk(gMutex);
     if (!gCamera) return Fail("no camera open");
     mlvcam::app::RecordOptions o;
     o.cropWidth = cropWidth;
     o.cropHeight = cropHeight;
+    o.shiftX = shiftX;
+    o.shiftY = shiftY;
     o.bin = bin;
     o.codec = codec;
     o.nativeMeta = nativeMeta;
@@ -160,13 +163,15 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_startRecording(JNIEnv* env
     return gCamera->startRecording(Str(env, path), o, &err) ? JNI_TRUE : Fail(err);
 }
 
-// {width, height, x, y, bin} of a recording of these crop and binning (zeros: no camera open)
-JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_recordArea(JNIEnv* env, jclass, jint cropWidth, jint cropHeight, jint bin) {
+// {width, height, x, y, bin} of a recording of these crop, shift and binning
+// (zeros: no camera open)
+JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_recordArea(JNIEnv* env, jclass, jint cropWidth, jint cropHeight, jint shiftX,
+                                                                  jint shiftY, jint bin) {
     mlvcam::app::Camera::Area a;
     a.bin = 0;
     {
         std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
-        if (lk.owns_lock() && gCamera) a = gCamera->recordArea(cropWidth, cropHeight, bin);
+        if (lk.owns_lock() && gCamera) a = gCamera->recordArea(cropWidth, cropHeight, bin, shiftX, shiftY);
     }
     const jint v[5] = {a.outWidth, a.outHeight, a.x, a.y, a.bin};
     jintArray r = env->NewIntArray(5);

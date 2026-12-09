@@ -708,7 +708,7 @@ void Camera::OnError(void* self, ACameraDevice*, int error) {
 
 // --- recording ---
 
-Camera::Area Camera::recordArea(int cropWidth, int cropHeight, int bin) const {
+Camera::Area Camera::recordArea(int cropWidth, int cropHeight, int bin, int shiftX, int shiftY) const {
     Area a;
     a.bin = bin == 2 ? 2 : 1;
     // as large as it goes from the first R on, symmetric (a column or row in: as many fewer at the end)
@@ -719,8 +719,9 @@ Camera::Area Camera::recordArea(int cropWidth, int cropHeight, int bin) const {
     if (cropHeight > 0) h = std::min(h, cropHeight * a.bin / unit * unit);
     a.outWidth = w / a.bin;
     a.outHeight = h / a.bin;
-    a.x = offX_ + (availW - w) / 4 * 2;   // centred, on an R
-    a.y = offY_ + (availH - h) / 4 * 2;
+    // centred, then moved as asked (inside the frame), on an R
+    a.x = offX_ + std::clamp((availW - w) / 2 + shiftX, 0, availW - w) / 2 * 2;
+    a.y = offY_ + std::clamp((availH - h) / 2 + shiftY, 0, availH - h) / 2 * 2;
     return a;
 }
 
@@ -739,7 +740,7 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
         if (!results_.empty()) latest = results_.back();
         else std::copy_n(blackPattern_, 4, latest.black);
     }
-    const Area area = recordArea(o.cropWidth, o.cropHeight, o.bin);
+    const Area area = recordArea(o.cropWidth, o.cropHeight, o.bin, o.shiftX, o.shiftY);
     if (area.outWidth < 16 || area.outHeight < 16) {
         if (error) *error = "the crop is too small";
         return false;

@@ -36,7 +36,8 @@ namespace mlvcam::app {
 using FileOpener = std::function<int(const std::string& name, std::string* error)>;
 
 struct RecordOptions {
-    int cropWidth = 0, cropHeight = 0;   // the recorded frame (after binning), centred; 0: as large as it goes
+    int cropWidth = 0, cropHeight = 0;   // the recorded frame (after binning); 0: as large as it goes
+    int shiftX = 0, shiftY = 0;          // its centre off the frame's (raw pixels; held inside the frame)
     int bin = 1;                         // 2: binned 2x2 (sums: two bits more)
     // 0 bit-packed, 1 LJ92, 2 LJ92 fine, 3 LJ92 small (lossy: lj92/lj92_curve.h)
     int codec = 1;
@@ -149,7 +150,7 @@ public:
     struct Area {
         int outWidth = 0, outHeight = 0, x = 0, y = 0, bin = 1;
     };
-    Area recordArea(int cropWidth, int cropHeight, int bin) const;
+    Area recordArea(int cropWidth, int cropHeight, int bin, int shiftX = 0, int shiftY = 0) const;
 
     Status status();
     std::string takeError();   // the camera's last error, once (empty: none)
