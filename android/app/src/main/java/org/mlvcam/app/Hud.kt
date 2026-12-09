@@ -813,7 +813,7 @@ class MuteButton(context: Context) : View(context) {
 // A row of balloons (the bars' parts, each its own), centred or from the left, in as many lines as
 // it needs
 class Balloons(context: Context, private val centred: Boolean) : ViewGroup(context) {
-    private val gap get() = dpi(6f)
+    private val gap get() = dpi(4f)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -1161,6 +1161,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val fps = Pill(context, "FPS")
     val shutter = Pill(context, "SHUTTER")
     val iso = Pill(context, "ISO")
+    val wb = Pill(context, "WB")
     val lock = Toggle(context, "AE·WB LOCK")
     val ois = Toggle(context, "OIS")
     val codec = Pill(context, "CODEC")
@@ -1171,7 +1172,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val record = RecordButton(context)
     val still = StillButton(context)
 
-    private val pills = mapOf("lens" to lenses, "format" to format, "fps" to fps, "shutter" to shutter, "iso" to iso,
+    private val pills = mapOf("lens" to lenses, "format" to format, "fps" to fps, "shutter" to shutter, "iso" to iso, "wb" to wb,
         "codec" to codec, "focus" to focusModes)
     // (off and on, said as their drop-downs say them)
     private val toggles = mapOf("lock" to Triple(lock, "AE·WB auto", "AE·WB locked"), "ois" to Triple(ois, "OIS off", "OIS on"))
@@ -1270,7 +1271,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 gravity = Gravity.CENTER
                 isSingleLine = true
                 includeFontPadding = false
-                setPadding(dpi(12f), 0, dpi(12f), 0)
+                setPadding(dpi(9f), 0, dpi(9f), 0)
                 minHeight = dpi(30f)
                 minimumHeight = dpi(30f)
                 setOnClickListener { v ->

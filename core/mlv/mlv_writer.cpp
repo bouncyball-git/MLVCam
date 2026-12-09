@@ -168,6 +168,7 @@ void Writer::fileHeaders(uint16_t fileNum, std::vector<uint8_t>& out) const {
         wbal.wbgain_r = gain(r.asShotNeutral[0]);
         wbal.wbgain_g = 1024;
         wbal.wbgain_b = gain(r.asShotNeutral[2]);
+        wbal.kelvin = r.kelvin;
         Append(out, wbal);
 
         if (r.audioChannels) {

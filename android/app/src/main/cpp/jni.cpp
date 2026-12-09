@@ -24,6 +24,7 @@ std::atomic<int> gRotation{0};
 mlvcam::app::Exposure gExposure;   // (under gMutex)
 mlvcam::app::Focus gFocus;         // (under gMutex)
 bool gOis = true;                   // (under gMutex)
+mlvcam::app::WhiteBalance gWb;      // (under gMutex)
 bool gSoundProcessed = false;       // (under gMutex)
 float gSoundGain = 0;               // (dB; under gMutex)
 int gSoundBits = 24;                // (under gMutex)
@@ -103,6 +104,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     cam->setDeviceRotation(gRotation);
     cam->setExposure(gExposure, nullptr);   // (kept: applied as the preview starts)
     cam->setStabilization(gOis, nullptr);
+    cam->setWhiteBalance(gWb, nullptr);
     gFocus.x = gFocus.y = -1;               // (a point of the last camera's: none)
     cam->setFocus(gFocus, false, nullptr);
     if (!cam->startPreview(window, &err)) return Fail(err);
@@ -125,6 +127,17 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setStabilization(JNIEnv*, 
     if (!gCamera) return JNI_TRUE;
     std::string err;
     return gCamera->setStabilization(on, &err) ? JNI_TRUE : Fail(err);
+}
+
+// White balance: AWB mode (1 auto, 2-8 the camera's presets), or a temperature (kelvin > 0); kept
+// for the next open. False: lastError()
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setWhiteBalance(JNIEnv*, jclass, jint awbMode, jint kelvin) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    gWb.awbMode = awbMode;
+    gWb.kelvin = kelvin;
+    if (!gCamera) return JNI_TRUE;
+    std::string err;
+    return gCamera->setWhiteBalance(gWb, &err) ? JNI_TRUE : Fail(err);
 }
 
 // When the current session began, on the sensor timestamps' clock (0: none open)
@@ -299,7 +312,7 @@ JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setDeviceRotation(JNIEnv*, jcl
 // The status as numbers (Native.kt names them). Never waits for a call in progress (opening the
 // camera, a recording's last frames being written): then the last numbers again.
 JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_status(JNIEnv* env, jclass) {
-    static std::vector<jdouble> last(31, 0.0);
+    static std::vector<jdouble> last(32, 0.0);
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
     if (lk.owns_lock()) {
         mlvcam::app::Status s;
@@ -311,7 +324,7 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_status(JNIEnv* env, jc
                 double(s.rec.stagingSize), s.rec.encodeMs, s.recordSeconds, double(s.stillsPending),
                 double(s.sound ? s.soundChannels : 0), s.soundDb, double(s.soundOverruns),
                 double(s.rec.soundSilence + s.rec.soundSkipped), double(s.rec.soundCorrections), double(s.rec.encoders),
-                double(s.rec.failed), double(s.focusDiopters), double(s.afState), double(s.lensMoving)};
+                double(s.rec.failed), double(s.focusDiopters), double(s.afState), double(s.lensMoving), double(s.wbKelvin)};
         const std::string e = gCamera ? gCamera->takeError() : std::string();
         std::lock_guard<std::mutex> tl(gTextMutex);
         gLastStill = s.lastStill;

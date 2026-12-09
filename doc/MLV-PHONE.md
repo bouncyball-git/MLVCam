@@ -108,7 +108,8 @@ Before each VIDF, in the same file, with that frame's number.
   frame.
 - WBAL: `wb_mode` 6 (custom), `wbgain_r/g/b` the first frame's as-shot neutral over its green, 1024 = 1
   (Magic Lantern's "1/canon_gain": the inverse of dcraw's multipliers; mlv_dump writes them as
-  AsShotNeutral).
+  AsShotNeutral); `kelvin` the colour temperature set (0: the camera's auto or a preset), the
+  gains still the white balance.
 - RAWC: `sensor_res` the active array, `binning_x/y` as PCAM's, the offsets where `recordedArea` starts.
 - MLV-App ignores `cfa_pattern` and takes every frame as RGGB. MLVCam starts a non-RGGB sensor's
   frames one row and/or column in, so they are RGGB (`storedCfa`), and PCAM's `recordedArea` says

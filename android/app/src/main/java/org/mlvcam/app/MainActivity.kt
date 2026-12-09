@@ -86,6 +86,7 @@ class MainActivity : Activity() {
     private var freeCrop = intArrayOf(0, 0, 0, 0)
     private var freeRatio = 0f
     private var rawBits = 10   // (the camera's, lately: the data rate's estimate)
+    private var wbIndex = 0    // WBS
     private var fps = 30
     // exposure: auto (AE, AE lock as the box says) unless ISO and shutter are set: manual
     private var isoChoices = listOf(100)
@@ -242,6 +243,19 @@ class MainActivity : Activity() {
         hud.ois.setOnCheckedChangeListener { _, on ->
             prefs.edit().putBoolean("ois", on).apply()
             worker.execute { if (!Native.setStabilization(on)) ui.post { toast("OIS: ${Native.lastError()}") } }
+        }
+        // white balance: the camera's auto or presets, or a temperature (kept by the native side for each open)
+        val wbSaved = prefs.getString("wb", "Auto")
+        wbIndex = WBS.indexOfFirst { it.label == wbSaved }.coerceAtLeast(0)
+        hud.wb.items = WBS.map { it.label }
+        hud.wb.setSelection(wbIndex)
+        WBS[wbIndex].let { Native.setWhiteBalance(it.awbMode, it.kelvin) }
+        hud.wb.onSelect = { pos ->
+            WBS.getOrNull(pos)?.let { w ->
+                wbIndex = pos
+                prefs.edit().putString("wb", w.label).apply()
+                worker.execute { if (!Native.setWhiteBalance(w.awbMode, w.kelvin)) ui.post { toast("WB: ${Native.lastError()}") } }
+            }
         }
         shutterPill.items = listOf("auto") + SHUTTERS.map { it.first }
         shutterPill.onSelect = onSelect@{ pos ->
@@ -1273,6 +1287,14 @@ class MainActivity : Activity() {
             line.add(Seg(shutter, "shutter", samples = listOf("1/8888")))
             line.add(Seg("ISO ${s.iso}", "iso", samples = listOf("ISO 88888")))
             line.add(Seg(if (manual) "M" else if (lockBox.isChecked) "AE·L" else "AE", "lock", samples = listOf("AE·L")))
+            // (auto: the temperature it has, to a hundred; a preset by its name; a temperature as set)
+            val w = WBS[wbIndex]
+            val k = (s.wbKelvin + 50) / 100 * 100
+            line.add(Seg(when {
+                w.kelvin > 0 -> "${w.kelvin}K"
+                w.awbMode == 1 -> if (k > 0) "AWB ${k}K" else "AWB"
+                else -> w.label
+            }, "wb", samples = listOf("AWB 88800K", "Fluorescent")))
             // (the back ones by their zoom, the front ones whole: "front 18mm")
             fun lensText(c: CameraChoice) = if (c.label.startsWith("front")) c.label else c.label.substringBefore(' ')
             cameras.getOrNull(cameraIndex)?.let { line.add(Seg(lensText(it), "lens", samples = cameras.map { c -> lensText(c) })) }

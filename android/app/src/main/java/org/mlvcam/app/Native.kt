@@ -36,6 +36,7 @@ object Native {
     @JvmStatic external fun setStabilization(on: Boolean): Boolean   // (the lens's OIS)
     @JvmStatic external fun sessionStart(): Long
     @JvmStatic external fun setSoundMode(processed: Boolean, gainDb: Float): Boolean   // (unprocessed or Google's; our gain)
+    @JvmStatic external fun setWhiteBalance(awbMode: Int, kelvin: Int): Boolean   // (AWB mode 1 auto, 2-8 presets; kelvin > 0: a temperature)
     @JvmStatic external fun setSoundBits(bits: Int)   // (16 or 24: the next recording's)   // (the current session's start, the sensor timestamps' clock)
     @JvmStatic external fun setDeviceRotation(degrees: Int)
 
@@ -91,4 +92,5 @@ class Status(v: DoubleArray) {
     val focusDiopters = v[28].toFloat()   // the lens's, lately (0: infinity)
     val afState = v[29].toInt()           // CONTROL_AF_STATE: 4 focused and locked, 5 not focused, locked
     val lensMoving = v[30] != 0.0
+    val wbKelvin = v.getOrElse(31) { 0.0 }.toInt()   // the white balance's temperature, lately (0: unknown)
 }

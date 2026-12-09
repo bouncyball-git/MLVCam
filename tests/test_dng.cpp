@@ -5,12 +5,14 @@
 // reads them with LibRaw).
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "color/white_balance.h"
 #include "dng/dng_writer.h"
 #include "lj92.h"
 #include "mlv/mlv_blocks.h"
 #include "synth.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -200,6 +202,39 @@ void Check(const std::string& dir, int bits, uint32_t cfa, bool lossless, size_t
 
 }  // namespace
 
+// White balance by temperature: the locus against known points, a camera's neutral back to its
+// temperature, warm light redder than cool (a two-illuminant camera: standard A and D65)
+void WhiteBalance() {
+    auto near = [](double a, double b, double tol) { return std::fabs(a - b) <= tol; };
+    const auto a = color::planckXy(2856), d = color::planckXy(6504);
+    CHECK(near(a[0], 0.4476, 0.001) && near(a[1], 0.4074, 0.001));
+    CHECK(near(d[0], 0.3135, 0.001) && near(d[1], 0.3236, 0.001));
+    PhoneCamera c;
+    const int m1[9] = {7234, -1413, -600, -3631, 11150, 2850, -382, 1335, 6437};   // (standard A)
+    const int m2[9] = {6722, -635, -963, -4287, 12460, 2028, -908, 2162, 5668};    // (D65)
+    for (int i = 0; i < 9; ++i) {
+        c.colorMatrix1[i] = {m1[i], 10000};
+        c.colorMatrix2[i] = {m2[i], 10000};
+    }
+    c.illuminant1 = 17;
+    c.illuminant2 = 21;
+    c.flags = PhoneCamera::kIlluminant2;
+    bool ok = true;
+    for (double t : {2000.0, 2500.0, 3200.0, 4300.0, 5600.0, 6500.0, 8000.0, 10000.0, 14000.0}) {
+        const auto n = color::neutralAt(c, t);
+        const double back = color::kelvinOf(c, n.data());
+        if (!near(back, t, t * 0.002)) {
+            std::fprintf(stderr, "white balance: %.0f K came back %.1f K\n", t, back);
+            ok = false;
+        }
+    }
+    CHECK(ok);
+    const auto warm = color::neutralAt(c, 3000), cool = color::neutralAt(c, 7500);
+    CHECK(warm[1] == 1 && warm[0] / warm[2] > cool[0] / cool[2]);
+    const double none[3] = {0, 1, 1};
+    CHECK(color::kelvinOf(c, none) == 0);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "test-out";
     std::filesystem::create_directories(dir);
@@ -208,6 +243,7 @@ int main(int argc, char** argv) {
     for (uint32_t cfa : {MLV_CFA_GRBG, MLV_CFA_GBRG, MLV_CFA_BGGR}) Check(dir, 10, cfa, true, 8, 0);
     CHECK(dng::tiffOrientation(0) == 1 && dng::tiffOrientation(90) == 6 && dng::tiffOrientation(180) == 3 &&
           dng::tiffOrientation(270) == 8 && dng::tiffOrientation(-90) == 8);
+    WhiteBalance();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

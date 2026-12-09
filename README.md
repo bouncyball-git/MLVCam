@@ -24,6 +24,8 @@ screen, the camera's automatic exposure).
   for FAT32), `writev`, optional `O_DIRECT` and preallocation; the counts set at the end.
 - `core/mlv/mlv_reader.h`: reads a recording strictly (what MLV-App would take as damage is an
   error); the tests' and `mlvcheck`'s.
+- `core/color/white_balance.h`: a colour temperature's neutral from a camera's calibration, and a
+  neutral's temperature.
 - `core/lj92/lj92_encoder.h`: the lossless JPEG encoder, writing into the slot, in the two layouts
   LJ92 MLVs are known to have (Canon's: 2 components, predictor 1; MLV-App's: 1 component,
   predictor 6), one pass (the table from the thread's previous frame) or two.
@@ -211,7 +213,17 @@ up to the format's fastest, all exact on the Pixel).
 
 **ISO, shutter**: auto, or either set: the exposure manual, the other taken on from auto's (no
 jump); either back to auto: both. Shutter 180 degrees or 1/24 to 1/8000. "AE lock" holds auto
-exposure and white balance (focus is its own, below). In low light the Pixel's AE lengthens
+exposure and auto white balance (focus is its own, below).
+
+**WB**: Auto (the balloon says the temperature it has, "AWB 7200K"), the camera's presets
+(Daylight, Cloudy, Shade, Twilight, Tungsten, Fluorescent, Warm fluorescent), or a temperature,
+2500 K to 10000 K (`core/color/white_balance.h`): the lens's own calibration (its XYZ -> camera
+matrices weighted by 1/CCT between their illuminants, DNG's rule) gives the camera's white at that
+temperature on the Planckian locus; its gains are set with AWB off, and the frames carry that
+neutral (PFRM, WBAL with its kelvin, the stills' AsShotNeutral). For raw only the neutral is
+recorded: a white balance can always be changed afterwards. The camera's presets preview with its
+own, stronger colour matrices: Tungsten looks bluer than 3200 K, though their neutrals (2896 K,
+as the camera reports it) are close. Auto white balance runs with manual exposure too. In low light the Pixel's AE lengthens
 frames past its fixed range (30 fps comes at 29.73); the file then says the rate the frames come
 at, as of the start.
 

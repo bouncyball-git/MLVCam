@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "camera.h"
 
+#include "color/white_balance.h"
 #include "dng/dng_writer.h"
 #include "mlv/mlv_blocks.h"
 
@@ -444,6 +445,24 @@ bool Camera::setFocus(const Focus& f, bool trigger, std::string* error) {
     return true;
 }
 
+bool Camera::setWhiteBalance(const WhiteBalance& w, std::string* error) {
+    wb_ = w;
+    if (!session_) return true;   // (applied as the session starts)
+    if (!ApplyExposure(error)) return false;
+    LOGI("white balance: %s%d", w.kelvin > 0 ? "K " : "AWB mode ", w.kelvin > 0 ? w.kelvin : w.awbMode);
+    return true;
+}
+
+// The camera's colour transform while its white balance is its own (a temperature's then takes it on)
+void Camera::KeepTransform(const ACameraMetadata* r) {
+    ACameraMetadata_const_entry e;
+    if (!Entry(r, ACAMERA_COLOR_CORRECTION_TRANSFORM, &e) || e.count < 9) return;
+    std::lock_guard<std::mutex> lk(wbMutex_);
+    if (wbKelvinNow_ > 0) return;
+    std::copy_n(e.data.r, 9, wbTransform_);
+    wbTransformKnown_ = true;
+}
+
 bool Camera::setStabilization(bool on, std::string* error) {
     ois_ = on;
     if (!request_) return true;   // (applied as the session starts)
@@ -465,8 +484,35 @@ bool Camera::ApplyExposure(std::string* error) {
     // (magnified: AE and AWB would measure the part shown alone, so they hold)
     const bool hold = e.mode == Exposure::kLocked || magnify_ > 1;
     const uint8_t lock = hold ? ACAMERA_CONTROL_AE_LOCK_ON : ACAMERA_CONTROL_AE_LOCK_OFF;
-    const uint8_t awbLock = e.mode == Exposure::kAuto && !hold ? ACAMERA_CONTROL_AWB_LOCK_OFF : ACAMERA_CONTROL_AWB_LOCK_ON;
-    ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AWB_LOCK, 1, &awbLock);
+    // White balance: the camera's (auto held with AE, or magnified), or a temperature: AWB off, the
+    // calibration's gains at it, the camera's colour transform lately (the preview's colours alone:
+    // the raw frames carry the neutral)
+    if (wb_.kelvin > 0) {
+        const auto n = color::neutralAt(camera_, wb_.kelvin);
+        const float gains[4] = {float(1 / n[0]), 1, 1, float(1 / n[2])};
+        ACameraMetadata_rational t[9];
+        {
+            std::lock_guard<std::mutex> lk(wbMutex_);
+            wbKelvinNow_ = wb_.kelvin;
+            std::copy_n(n.data(), 3, wbNeutral_);
+            for (int i = 0; i < 9; ++i) t[i] = wbTransformKnown_ ? wbTransform_[i] : ACameraMetadata_rational{i % 4 == 0 ? 1 : 0, 1};
+        }
+        const uint8_t off = ACAMERA_CONTROL_AWB_MODE_OFF, manual = ACAMERA_COLOR_CORRECTION_MODE_TRANSFORM_MATRIX;
+        ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AWB_MODE, 1, &off);
+        ACaptureRequest_setEntry_u8(request_, ACAMERA_COLOR_CORRECTION_MODE, 1, &manual);
+        ACaptureRequest_setEntry_float(request_, ACAMERA_COLOR_CORRECTION_GAINS, 4, gains);
+        ACaptureRequest_setEntry_rational(request_, ACAMERA_COLOR_CORRECTION_TRANSFORM, 9, t);
+    } else {
+        {
+            std::lock_guard<std::mutex> lk(wbMutex_);
+            wbKelvinNow_ = 0;
+        }
+        const uint8_t mode = uint8_t(std::clamp(wb_.awbMode, 1, 8)), fast = ACAMERA_COLOR_CORRECTION_MODE_FAST;
+        const uint8_t awbLock = hold ? ACAMERA_CONTROL_AWB_LOCK_ON : ACAMERA_CONTROL_AWB_LOCK_OFF;
+        ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AWB_MODE, 1, &mode);
+        ACaptureRequest_setEntry_u8(request_, ACAMERA_COLOR_CORRECTION_MODE, 1, &fast);
+        ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AWB_LOCK, 1, &awbLock);
+    }
     if (e.mode == Exposure::kManual) {
         const int64_t frame = int64_t(1e9 / wantFps_ + 0.5);
         const int64_t exposure = std::min(e.exposureNs > 0 ? e.exposureNs : frame / 2, frame);
@@ -600,6 +646,12 @@ PhoneFrame Camera::FrameOf(const ACameraMetadata* r, const ACameraMetadata* fall
     if (Entry(r, ACAMERA_LENS_APERTURE, &e)) f.aperture = e.data.f[0];
     if (Entry(r, ACAMERA_SENSOR_NEUTRAL_COLOR_POINT, &e) && e.count >= 3)
         for (int i = 0; i < 3; ++i) f.asShotNeutral[i] = {e.data.r[i].numerator, e.data.r[i].denominator};
+    {
+        // (a temperature set: its neutral, not what the camera says)
+        std::lock_guard<std::mutex> lk(wbMutex_);
+        if (wbKelvinNow_ > 0)
+            for (int i = 0; i < 3; ++i) f.asShotNeutral[i] = {int32_t(std::lround(wbNeutral_[i] * 1e6)), 1000000};
+    }
     std::copy_n(blackPattern_, 4, f.black);
     if (Entry(r, ACAMERA_SENSOR_DYNAMIC_BLACK_LEVEL, &e) && e.count >= 4) std::copy_n(e.data.f, 4, f.black);
     f.white = camera_.whiteLevel;
@@ -663,6 +715,7 @@ void Camera::OnResult(void* self, ACameraCaptureSession*, ACaptureRequest*, cons
     ACameraMetadata_const_entry e;
     if (Entry(result, ACAMERA_CONTROL_AF_STATE, &e)) c->afState_ = e.data.u8[0];
     c->LogOis(result);
+    c->KeepTransform(result);
     c->Result(c->FrameOf(result));
 }
 
@@ -675,6 +728,7 @@ void Camera::OnLogicalResult(void* self, ACameraCaptureSession*, ACaptureRequest
     ACameraMetadata_const_entry e;
     if (Entry(mine, ACAMERA_CONTROL_AF_STATE, &e) || Entry(result, ACAMERA_CONTROL_AF_STATE, &e)) c->afState_ = e.data.u8[0];
     c->LogOis(mine ? mine : result);
+    c->KeepTransform(mine ? mine : result);
     c->Result(mine ? c->FrameOf(mine, result) : c->FrameOf(result));
 }
 
@@ -801,6 +855,7 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     i.iso = uint32_t(std::max(0, latest.iso));
     i.shutterUs = uint64_t(std::max<int64_t>(0, latest.exposureTime) / 1000);
     std::copy_n(latest.asShotNeutral, 3, i.asShotNeutral);
+    i.kelvin = uint32_t(std::max(0, wb_.kelvin));
     i.startUnixSeconds = int64_t(std::time(nullptr));
     i.software = camera_.software;
     i.metaForm = o.nativeMeta ? MetaForm::Native : MetaForm::Debg;
@@ -1017,6 +1072,8 @@ Status Camera::status() {
             s.iso = f.iso, s.exposureNs = f.exposureTime;
             s.focusDiopters = f.focusDistance;
             s.lensMoving = f.flags & PhoneFrame::kLensMoving;
+            const double n[3] = {f.asShotNeutral[0].value(), f.asShotNeutral[1].value(), f.asShotNeutral[2].value()};
+            s.wbKelvin = int(std::lround(color::kelvinOf(camera_, n)));
         }
         s.afState = afState_;
         s.lastStill = lastStill_;

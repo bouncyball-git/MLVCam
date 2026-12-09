@@ -59,6 +59,7 @@ struct RecordingInfo {
     uint32_t iso = 0;
     uint64_t shutterUs = 0;
     Rational asShotNeutral[3] = {{1, 1}, {1, 1}, {1, 1}};
+    uint32_t kelvin = 0;   // a colour temperature set (WBAL's, told: the gains are the neutral's)
 
     // Sound (WAVI; none if channels is 0)
     int audioChannels = 0, audioRate = 48000, audioBits = 16;

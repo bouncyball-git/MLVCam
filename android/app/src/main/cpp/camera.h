@@ -56,6 +56,14 @@ struct Exposure {
     int64_t exposureNs = 0;   // 0: half the frame (180 degrees)
 };
 
+// White balance: the camera's own (CONTROL_AWB_MODE: 1 auto, 2 to 8 its presets), or a colour
+// temperature (`kelvin` > 0: AWB off, the gains of the lens's calibration at it; the frames' as-shot
+// neutral that, as the stills' and recordings')
+struct WhiteBalance {
+    int awbMode = 1;
+    int kelvin = 0;
+};
+
 // Focus, apart from exposure: continuous (AF-C), once on a tap and then held (AF-S), or set (MF)
 struct Focus {
     enum Mode { kContinuous = 0, kSingle = 1, kManual = 2 };
@@ -89,6 +97,7 @@ struct Status {
     int soundChannels = 0;
     double soundDb = -99;          // its peak since the last status
     uint64_t soundOverruns = 0;
+    int wbKelvin = 0;              // the white balance's temperature, lately (the frames' neutral's; 0: unknown)
 };
 
 class Camera {
@@ -130,6 +139,7 @@ public:
     const std::string& cameraId() const { return id_; }
     // The lens's optical stabilization (OIS) on or off (kept: applied as a session starts)
     bool setStabilization(bool on, std::string* error);
+    bool setWhiteBalance(const WhiteBalance& w, std::string* error);
     // When the current session began, on the sensor timestamps' clock: its frames are later, the
     // last session's earlier (the preview tells them apart by it)
     int64_t sessionStartNs() const { return sessionStartNs_; }
@@ -233,6 +243,15 @@ private:
     std::atomic<bool> readerOpen_{false};
     std::mutex imageMutex_;
     bool ois_ = true;
+    WhiteBalance wb_;
+    // (the callbacks' and the request's: a temperature's neutral, else none; the camera's colour
+    // transform lately, for the preview of a temperature)
+    mutable std::mutex wbMutex_;
+    int wbKelvinNow_ = 0;
+    double wbNeutral_[3] = {1, 1, 1};
+    ACameraMetadata_rational wbTransform_[9] = {};
+    bool wbTransformKnown_ = false;
+    void KeepTransform(const ACameraMetadata* r);
     std::atomic<bool> oisLogged_{false};
     std::atomic<int> oisResults_{0};
     void LogOis(const ACameraMetadata* r);
