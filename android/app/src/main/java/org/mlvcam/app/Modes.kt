@@ -6,6 +6,7 @@
 package org.mlvcam.app
 
 import android.graphics.ImageFormat
+import android.os.Build
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
@@ -82,7 +83,10 @@ class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorO
                   val manual: Boolean, val isoMin: Int, val isoMax: Int, private val activeWidth: Int, val ois: Boolean = false,
                   // ISO: the base (isoMin: gain 1) to the analog gain's top (above it the sensor's
                   // digital gain alone: brighter numbers, no less noise, highlights clipped sooner)
-                  val isoAnalog: Int = isoMax) {
+                  val isoAnalog: Int = isoMax,
+                  // measured (ISO_MARKS): where a cleaner gain stage starts, and above which raising
+                  // ISO no longer lowers the noise against the light (none: not measured)
+                  val isoClean: List<Int> = emptyList(), val isoInvariant: Int = 0) {
 
     // Each output whole, at 16:9 and 2.39:1, and (not binned by the sensor) centred windows of
     // the usual sizes, pixel for pixel: the same frame twice (the same size, shape and field of
@@ -144,10 +148,25 @@ class CameraModes(val sizes: List<RawSize>, val fixedFps: List<Int>, val sensorO
                 (get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION) ?: intArrayOf())
                     .contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON),
                 (get(CameraCharacteristics.SENSOR_MAX_ANALOG_SENSITIVITY) ?: isoRange?.upper ?: 100)
-                    .coerceIn(isoRange?.lower ?: 100, isoRange?.upper ?: 100))
+                    .coerceIn(isoRange?.lower ?: 100, isoRange?.upper ?: 100),
+                ISO_MARKS[Build.MODEL]?.get(cam.key)?.first ?: emptyList(),
+                ISO_MARKS[Build.MODEL]?.get(cam.key)?.second ?: 0)
         }
     }
 }
+
+// ISO marks measured on a phone (dark frames, the noise a third stop at a time; Build.MODEL, then
+// the lens's key): the ISOs where the noise in raw levels falls though the gain rises (a cleaner
+// gain stage: cleaner than the step under it), and the ISO from which the noise against the light
+// stops falling (above it, raising ISO only costs highlights: the same shadows brightened later)
+val ISO_MARKS: Map<String, Map<String, Pair<List<Int>, Int>>> = mapOf(
+    "Pixel 9 Pro XL" to mapOf(
+        "0" to (listOf(50, 200) to 0),   // (main: still improving at 1250)
+        "0/4" to (listOf(80) to 640),
+        "0/6" to (emptyList<Int>() to 250),
+        "0/3" to (listOf(80) to 800),
+        "1" to (listOf(80) to 800),
+        "1/7" to (listOf(80) to 800)))   // ("0/5", 2x: its own mode, irregular)
 
 // The frames' codecs (native: RecordOptions.codec), with their bits a pixel at 10 bits, about (null: uncompressed)
 class Codec(val label: String, val bitsPerPixel: Double?)

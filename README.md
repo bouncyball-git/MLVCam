@@ -225,7 +225,13 @@ of a stop, more if it goes straight back over). The camera's AE knows no top, an
 doesn't hold it in the dark: the Pixel at 24 fps stops at its analog top itself, but at 60 fps
 (1/60 the longest) its main sensor goes to ISO 1410 even at -4 EV. Off: the camera's AE alone.
 The limits as the Pixel 9 Pro XL gives them: main 22 to 704 (ISO 11277 digital), tele 49 to 1103,
-ultrawide 53 to 1194, front 54 to 1212.
+ultrawide 53 to 1194, front 54 to 1212. On the Pixel 9 Pro XL alone (`ISO_MARKS` in `Modes.kt`, by its
+model name), two more marks from a dark-frame sweep (the frame-to-frame noise a third stop at a
+time, the lenses covered): "clean", where the noise in raw levels falls though the gain rises (a
+cleaner gain stage: tele, ultrawide and front at 80, main at 50 and 200), and "invariant", above
+which raising ISO no longer lowers the noise against the light, only the highlights' room (tele
+640, ultrawide and front 800, 9x 250; the main sensor still improves at 1250). Other phones: base,
+analog max and digital only, which every camera reports.
 
 **WB**: Auto (the balloon says the temperature it has, "AWB 7200K"), **Manual**, or the camera's
 presets (Daylight, Cloudy, Shade, Twilight, Tungsten, Fluorescent, Warm fluorescent). Manual opens

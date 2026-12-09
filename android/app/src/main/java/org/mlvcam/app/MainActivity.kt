@@ -646,6 +646,8 @@ class MainActivity : Activity() {
         v == modes.isoMin -> "$v base"
         v == modes.isoAnalog -> "$v analog max"
         v > modes.isoAnalog -> "$v digital"
+        v == modes.isoInvariant -> "$v invariant"
+        v in modes.isoClean -> "$v clean"
         else -> "$v"
     }
 
