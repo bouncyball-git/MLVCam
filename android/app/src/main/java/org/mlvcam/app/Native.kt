@@ -21,8 +21,9 @@ object Native {
     @JvmStatic external fun stopRecording(): Boolean
     // (opener: the files made through it, by the path's names: a USB drive's)
     @JvmStatic external fun takeStill(path: String, lossless: Boolean, opener: FileOpener?): Boolean
-    // mode 0 auto, 1 locked, 2 manual (iso, exposureNs: 0 half the frame); kept for the next open
-    @JvmStatic external fun setExposure(mode: Int, iso: Int, exposureNs: Long): Boolean
+    // mode 0 auto, 1 locked, 2 manual (iso, exposureNs: 0 half the frame); auto's compensation (the
+    // camera's steps); kept for the next open
+    @JvmStatic external fun setExposure(mode: Int, iso: Int, exposureNs: Long, compensation: Int): Boolean
     // focus: mode 0 AF-C, 1 AF-S, 2 MF (diopters); the point (fractions of the frame as the sensor
     // sees it; negative: the whole frame); trigger: AF-S focuses now. Kept for the next open.
     @JvmStatic external fun setFocus(mode: Int, diopters: Float, x: Float, y: Float, trigger: Boolean): Boolean

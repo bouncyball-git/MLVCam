@@ -28,6 +28,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -101,6 +102,9 @@ class MainActivity : Activity() {
     private var shutter = -1               // SHUTTERS' index (0: 180 degrees); -1: auto
     private val manual get() = iso > 0 && shutter >= 0
     private var lastIso = 0                // the camera's, lately (manual takes them on)
+    private var aeCap = true               // auto's ISO kept to the analog gain's top (by its compensation)
+    private var aeComp = 0                 // (that compensation, the camera's steps; 0 or less)
+    private var aeCompAt = 0L
     private var lastExposureNs = 0L
     private var previewSize: Size? = null
     // focus: 0 AF-C, 1 AF-S, 2 MF; the point tapped (the sensor's fractions, the view's for its box;
@@ -219,6 +223,7 @@ class MainActivity : Activity() {
         shutter = prefs.getInt("shutter", -1).coerceIn(-1, SHUTTERS.size - 1)
         if (!manual) { iso = 0; shutter = -1 }
         lockBox.isChecked = prefs.getBoolean("lock", false)
+        aeCap = prefs.getBoolean("aeCap", true)
         lockBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("lock", on).apply(); applyExposure() }
         // the sound: unprocessed (the default) or Google's processing, our gain; a tap on the meter:
         // its panel. (The Pixel doesn't say it has an unprocessed source, yet opens one: tried, and
@@ -295,6 +300,13 @@ class MainActivity : Activity() {
                 if (v < 0) setExposure(0, -1)
                 else setExposure(if (iso > 0) iso else isoChoices.minByOrNull { abs(ln(it.toDouble() / lastIso.coerceAtLeast(1))) } ?: 100, v)
             }
+        }
+        // (under auto: its cap at the analog gain's top, on or off)
+        isoPill.actions = { k -> if (k == 0) listOf(if (aeCap) "Cap ${modes.isoAnalog}: on" else "Cap ${modes.isoAnalog}: off") else emptyList() }
+        isoPill.onAction = {
+            aeCap = !aeCap
+            prefs.edit().putBoolean("aeCap", aeCap).apply()
+            if (!aeCap && aeComp != 0) { aeComp = 0; applyExposure() }
         }
         isoPill.onSelect = onSelect@{ pos ->
             val v = if (pos == 0) 0 else isoChoices.getOrNull(pos - 1) ?: return@onSelect
@@ -610,12 +622,42 @@ class MainActivity : Activity() {
         fpsPill.setSelection(choices.indexOf(fps))
     }
 
-    // ISO in third stops within the camera's range
+    // ISO in third stops within the camera's range, its base and the analog gain's top among them
+    // (in place of a third stop within a sixth of a stop of them); marked so, and the digital ones
     private fun fillIso() {
-        isoChoices = ISOS.filter { it >= modes.isoMin && it <= modes.isoMax }.ifEmpty { listOf(100) }
-        if (iso > 0) iso = isoChoices.minByOrNull { abs(it - iso) }!!
-        isoPill.items = listOf("auto") + isoChoices.map { "$it" }
+        val limits = listOf(modes.isoMin, modes.isoAnalog)
+        isoChoices = (ISOS.filter { v -> v in modes.isoMin..modes.isoMax && limits.none { abs(ln(v.toDouble() / it)) < ln(2.0) / 6 } } + limits)
+            .distinct().sorted()
+        if (iso > 0) iso = isoChoices.minByOrNull { abs(ln(it.toDouble() / iso)) }!!
+        isoPill.items = listOf("auto") + isoChoices.map { isoLabel(it) }
         showExposure()
+    }
+
+    private fun isoLabel(v: Int) = when {
+        v == modes.isoMin -> "$v base"
+        v == modes.isoAnalog -> "$v analog max"
+        v > modes.isoAnalog -> "$v digital"
+        else -> "$v"
+    }
+
+    // Auto's ISO kept to the analog gain's top: its compensation down by the stops over it, up
+    // again (to 0) as the light comes back; a step a 0.6 s at most, as AE settles
+    private fun capAe(s: Status) {
+        if (!aeCap || manual || lockBox.isChecked || !s.open || s.iso <= 0 || modes.aeCompStep <= 0f) return
+        val now = SystemClock.uptimeMillis()
+        if (now - aeCompAt < 600) return
+        val over = ln(s.iso.toDouble() / modes.isoAnalog) / ln(2.0)   // (stops over the top)
+        val ev = aeComp * modes.aeCompStep
+        val target = when {
+            over > 0.05 -> ev - over
+            aeComp < 0 && over < -0.2 -> minOf(0.0, ev - over)
+            else -> return
+        }
+        val steps = (target / modes.aeCompStep).roundToInt().coerceIn(modes.aeCompMin, 0)
+        if (steps == aeComp) return
+        aeComp = steps
+        aeCompAt = now
+        applyExposure()
     }
 
     private fun nearestShutter(ns: Long): Int {
@@ -649,8 +691,10 @@ class MainActivity : Activity() {
         val mode = if (manual) 2 else if (lockBox.isChecked) 1 else 0
         val ns = if (shutter >= 0) SHUTTERS[shutter].second else 0L
         val isoValue = iso
+        if (mode == 2) aeComp = 0
+        val comp = aeComp
         worker.execute {
-            if (!Native.setExposure(mode, isoValue, ns)) {
+            if (!Native.setExposure(mode, isoValue, ns, comp)) {
                 val e = Native.lastError()
                 ui.post { toast("Exposure: $e") }
             }
@@ -1381,6 +1425,7 @@ class MainActivity : Activity() {
     private fun showStatus() {
         val s = Status(Native.status())
         if (s.open && !manual && s.iso > 0) { lastIso = s.iso; lastExposureNs = s.exposureNs }
+        capAe(s)
         if (s.bits > 0) rawBits = s.bits
         // (auto's: a preset's, or Manual's before a white is set: auto runs then)
         if (s.wbKelvin > 0 && (wbIndex != WB_MANUAL || wbR <= 0 || wbB <= 0)) lastAutoKelvin = s.wbKelvin
@@ -1422,8 +1467,14 @@ class MainActivity : Activity() {
             if (area == null) info.add(Seg(rate, "rec", samples = rateSample))
             line.add(Seg("${s.fps} fps", "fps", samples = listOf("888 fps")))
             line.add(Seg(shutter, "shutter", samples = listOf("1/8888")))
-            line.add(Seg("ISO ${s.iso}", "iso", samples = listOf("ISO 88888")))
-            line.add(Seg(if (manual) "M" else if (lockBox.isChecked) "AE·L" else "AE", "lock", samples = listOf("AE·L")))
+            // (over the analog gain's top: amber; auto held under it: "AE cap" and how far down)
+            line.add(Seg("ISO ${s.iso}", "iso", if (s.iso > modes.isoAnalog * 1.02) Look.WARN else null, samples = listOf("ISO 88888")))
+            line.add(Seg(when {
+                manual -> "M"
+                lockBox.isChecked -> "AE·L"
+                aeComp < 0 -> String.format(Locale.US, "AE %.1f", aeComp * modes.aeCompStep)
+                else -> "AE"
+            }, "lock", samples = listOf("AE·L", "AE -0.0")))
             // (auto: the temperature it has, to a hundred; a preset by its name; Kelvin's as set;
             // Manual's, not measured yet: auto's meanwhile)
             val k = (s.wbKelvin + 50) / 100 * 100

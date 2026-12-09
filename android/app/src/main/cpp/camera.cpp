@@ -618,13 +618,15 @@ bool Camera::ApplyExposure(std::string* error) {
                 range[0] = r.first, range[1] = r.second;
         ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, range[1] ? 2 : 0, range[1] ? range : nullptr);
     } else {
+        const int32_t comp = e.compensation;
         ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AE_MODE, 1, &aeOn);
         ACaptureRequest_setEntry_u8(request_, ACAMERA_CONTROL_AE_LOCK, 1, &lock);
+        ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_EXPOSURE_COMPENSATION, 1, &comp);
         ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, fpsRange_);
     }
     if (!Repeat(error)) return false;
-    LOGI("exposure: %s, ISO %d, %lld ns, %d fps", e.mode == Exposure::kManual ? "manual" : e.mode == Exposure::kLocked ? "locked" : "auto",
-         e.iso, (long long)e.exposureNs, frameRate());
+    LOGI("exposure: %s, ISO %d, %lld ns, %d fps, compensation %d", e.mode == Exposure::kManual ? "manual" : e.mode == Exposure::kLocked ? "locked" : "auto",
+         e.iso, (long long)e.exposureNs, frameRate(), e.compensation);
     return true;
 }
 

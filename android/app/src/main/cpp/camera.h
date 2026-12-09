@@ -54,6 +54,7 @@ struct Exposure {
     int mode = kAuto;
     int iso = 100;
     int64_t exposureNs = 0;   // 0: half the frame (180 degrees)
+    int compensation = 0;     // auto's: CONTROL_AE_EXPOSURE_COMPENSATION, in the camera's steps
 };
 
 // White balance: the camera's own (CONTROL_AWB_MODE: 1 auto, 2 to 8 its presets), a colour

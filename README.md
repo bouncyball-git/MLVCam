@@ -213,7 +213,16 @@ up to the format's fastest, all exact on the Pixel).
 
 **ISO, shutter**: auto, or either set: the exposure manual, the other taken on from auto's (no
 jump); either back to auto: both. Shutter 180 degrees or 1/24 to 1/8000. "AE lock" holds auto
-exposure and auto white balance (focus is its own, below).
+exposure and auto white balance (focus is its own, below). ISO's choices: third stops within the lens's range, with its
+base (the lowest, gain 1: the most highlight room) and the top of its analog gain among them,
+marked ("22 base", "704 analog max"); above that, "digital": the sensor's digital gain alone,
+brighter numbers but no less noise and highlights clipped sooner (better: the analog top, raised
+afterwards). The ISO balloon turns amber over it. Auto keeps under it ("Cap 704: on", under auto
+in ISO's choices; on by default): over it, auto's exposure compensation goes down by as much (up
+to the camera's range: -4 EV on the Pixel), the balloon "AE -1.5"; it comes back to 0 as the light
+does. (The Pixel's own AE stops at the analog top already, in the dark: 705 on its main sensor.)
+The limits as the Pixel 9 Pro XL gives them: main 22 to 704 (ISO 11277 digital), tele 49 to 1103,
+ultrawide 53 to 1194, front 54 to 1212.
 
 **WB**: Auto (the balloon says the temperature it has, "AWB 7200K"), **Manual**, or the camera's
 presets (Daylight, Cloudy, Shade, Twilight, Tungsten, Fluorescent, Warm fluorescent). Manual opens
