@@ -619,39 +619,24 @@ class CropBar(context: Context) : LinearLayout(context) {
     }
 }
 
-// A white balance's panel, in the record buttons' place (landscape: at the side; the picture seen
-// meanwhile). Kelvin: the temperature (2000 to 10000 K by 50) and tint (Adobe's, -50 green to +50
-// magenta), a few usual temperatures. Manual: the white's R and B gains (1 / its R/G, B/G) and its
-// temperature and tint, either pair setting the other; Measure: the white of something white or
-// grey filling the box at the picture's centre
+// Manual white balance's panel, in the record buttons' place (landscape: at the side; the picture
+// seen meanwhile): the white's temperature (2000 to 10000 K by 50) and tint (Adobe's, -50 green to
+// +50 magenta), its R and B gains (1 / its R/G, B/G), either pair setting the other; Measure: the
+// white of something white or grey filling the box (placed by a tap on the picture)
 class WbPanel(context: Context) : LinearLayout(context) {
     var onTempTint: ((Int, Int) -> Unit)? = null   // (moved by the user)
     var onGains: ((Float, Float) -> Unit)? = null
     var onMeasure: (() -> Unit)? = null
     var done: (() -> Unit)? = null
-    var manual = false
-        private set
     private var kelvin = 5600
     private var tint = 0
     private var gainR = 2f
     private var gainB = 1.5f
-    private val quickK = listOf(2800, 3200, 4300, 5600, 6500, 7500)
-    private val title = panelTitle(context, "Kelvin")
+    private val title = panelTitle(context, "Manual white balance")
     private val temp = sliderRow(context, "Temp")
     private val tintRow = sliderRow(context, "Tint")
     private val rRow = sliderRow(context, "R gain")
     private val bRow = sliderRow(context, "B gain")
-    private val quick = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dpi(2f), 0, dpi(4f)) }
-    private val quickChips = quickK.map { k ->
-        TextView(context).apply {
-            text = "$k"
-            textSize = 11.5f
-            gravity = Gravity.CENTER
-            isSingleLine = true
-            setPadding(0, dpi(6f), 0, dpi(6f))
-            setOnClickListener { kelvin = k; show(); onTempTint?.invoke(kelvin, tint) }
-        }
-    }
     private val note = TextView(context).apply {
         textSize = 11f
         typeface = Look.SANS
@@ -696,20 +681,11 @@ class WbPanel(context: Context) : LinearLayout(context) {
         temp.second.setOnClickListener { kelvin = 5600; show(); onTempTint?.invoke(kelvin, tint) }
         tintRow.second.setOnClickListener { tint = 0; show(); onTempTint?.invoke(kelvin, tint) }
         for (r in listOf(temp.first, tintRow.first, rRow.first, bRow.first)) addView(r)
-        for (c in quickChips) quick.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(2f), 0, dpi(2f), 0) })
-        addView(quick)
         addView(note)
         addView(measure, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dpi(2f) })
         addView(panelDone(context) { done?.invoke() })
     }
 
-    fun open(manual: Boolean) {
-        this.manual = manual
-        title.text = if (manual) "Manual white balance" else "Kelvin"
-        for (v in listOf(rRow.first, bRow.first, note, measure)) v.visibility = if (manual) VISIBLE else GONE
-        quick.visibility = if (manual) GONE else VISIBLE
-        show()
-    }
 
     // (from the activity: no callbacks)
     fun setTempTint(k: Int, t: Int) {
@@ -735,12 +711,6 @@ class WbPanel(context: Context) : LinearLayout(context) {
         rRow.second.text = String.format(java.util.Locale.US, "%.2f×", gainR)
         bRow.third.progress = ((gainB - 0.5f) * 100).roundToInt().coerceIn(0, 350)
         bRow.second.text = String.format(java.util.Locale.US, "%.2f×", gainB)
-        quickChips.forEachIndexed { i, c ->
-            val on = quickK[i] == kelvin
-            c.typeface = if (on) Look.SANS_BOLD else Look.SANS
-            c.setTextColor(if (on) Look.ON_TEXT else Look.TEXT)
-            c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
-        }
     }
 }
 
@@ -1642,10 +1612,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         requestLayout()
     }
 
-    // A white balance's panel (Kelvin or Manual) in the record buttons' place
-    fun openWb(manual: Boolean) {
+    // Manual white balance's panel in the record buttons' place
+    fun openWb() {
         closePicker()
-        wbPanel.open(manual)
         wbPanel.visibility = VISIBLE
         requestLayout()
     }

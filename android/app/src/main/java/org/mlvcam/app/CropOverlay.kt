@@ -409,17 +409,28 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
         canvas.drawLine(r, cy - m, r, cy + m, handle)
     }
 
-    // Manual white balance's box: a square at the raw frame's centre, its side `measureSize` of the
-    // frame's height (what Native.measureWhite averages)
-    var measureSize = 0f
-        set(v) { field = v; invalidate() }
+    // Manual white balance's box: a square about (x, y) of the raw frame (fractions), its side
+    // `size` of the frame's height (what Native.measureWhite averages; 0: none)
+    private var measureSize = 0f
+    private var measureX = 0.5f
+    private var measureY = 0.5f
+
+    fun setMeasureBox(size: Float, x: Float, y: Float) {
+        measureSize = size
+        measureX = x
+        measureY = y
+        invalidate()
+    }
 
     private fun drawMeasure(canvas: Canvas) {
         if (measureSize <= 0 || coverW <= 0) return
         val hu = measureSize * coverH / coverW / 2
         val hv = measureSize / 2
-        val (ax, ay) = fromSensor(0.5f - hu, 0.5f - hv, orient, mirrored)
-        val (bx, by) = fromSensor(0.5f + hu, 0.5f + hv, orient, mirrored)
+        // (inside the frame, as the measure keeps it)
+        val cx = measureX.coerceIn(hu, 1 - hu)
+        val cy = measureY.coerceIn(hv, 1 - hv)
+        val (ax, ay) = fromSensor(cx - hu, cy - hv, orient, mirrored)
+        val (bx, by) = fromSensor(cx + hu, cy + hv, orient, mirrored)
         val l = pic.left + minOf(ax, bx) * pic.width()
         val r = pic.left + maxOf(ax, bx) * pic.width()
         val t = pic.top + minOf(ay, by) * pic.height()

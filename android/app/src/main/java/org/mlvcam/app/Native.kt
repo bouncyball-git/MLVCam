@@ -38,8 +38,9 @@ object Native {
     @JvmStatic external fun setSoundMode(processed: Boolean, gainDb: Float): Boolean   // (unprocessed or Google's; our gain)
     // (AWB mode 1 auto, 2-8 presets; kelvin > 0: a temperature; else neutralR, neutralB > 0: a neutral measured)
     @JvmStatic external fun setWhiteBalance(awbMode: Int, kelvin: Int, tint: Int, neutralR: Float, neutralB: Float): Boolean
-    // the white of a box at the frame's centre (side: a fraction of its height): {R/G, 1, B/G, K, tint}; empty: none (lastError())
-    @JvmStatic external fun measureWhite(size: Float): FloatArray
+    // the white of a box (side: a fraction of the frame's height; centred on x, y: the raw frame's
+    // fractions), the lens's colour shading undone: {R/G, 1, B/G, K, tint}; empty: none (lastError())
+    @JvmStatic external fun measureWhite(size: Float, x: Float, y: Float): FloatArray
     // the open lens's neutral at a temperature and tint {R/G, 1, B/G}; a neutral's {K, tint}; empty: none
     @JvmStatic external fun wbNeutral(kelvin: Float, tint: Float): FloatArray
     @JvmStatic external fun wbTemperature(r: Float, b: Float): FloatArray

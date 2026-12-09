@@ -142,10 +142,11 @@ public:
     // The lens's optical stabilization (OIS) on or off (kept: applied as a session starts)
     bool setStabilization(bool on, std::string* error);
     bool setWhiteBalance(const WhiteBalance& w, std::string* error);
-    // The raw frame's white in a box at its centre (`size`: its side, a fraction of the frame's
-    // height), black taken off, clipped cells left out: {R/G, 1, B/G} of the next frame (waits for
-    // it). False: no frame, or too dark or clipped
-    bool measureWhite(float size, float out[3], std::string* error);
+    // The raw frame's white in a box (`size`: its side, a fraction of the frame's height; centred on
+    // x, y: fractions of the raw frame), black taken off, clipped cells left out, the lens's colour
+    // shading there undone (its map, lately): {R/G, 1, B/G} of the next frame (waits for it).
+    // False: no frame, or too dark or clipped
+    bool measureWhite(float size, float x, float y, float out[3], std::string* error);
     double kelvinOf(const float n[3]) const;   // (a neutral's temperature by this lens's calibration; 0: none)
     const PhoneCamera& phoneCamera() const { return camera_; }   // (its calibration: set at open)
     // When the current session began, on the sensor timestamps' clock: its frames are later, the
@@ -262,7 +263,7 @@ private:
     void KeepTransform(const ACameraMetadata* r);
     // (measureWhite's: asked, its box's side, the result; under mutex_)
     bool measureAsked_ = false, measureDone_ = false;
-    float measureSize_ = 0.125f;
+    float measureSize_ = 0.125f, measureX_ = 0.5f, measureY_ = 0.5f;
     double measured_[3] = {0, 0, 0};
     void Measure(const uint16_t* px, size_t stride);
     std::atomic<bool> oisLogged_{false};

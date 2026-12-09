@@ -460,13 +460,15 @@ double Camera::kelvinOf(const float n[3]) const {
     return color::kelvinOf(camera_, d);
 }
 
-bool Camera::measureWhite(float size, float out[3], std::string* error) {
+bool Camera::measureWhite(float size, float x, float y, float out[3], std::string* error) {
     std::unique_lock<std::mutex> lk(mutex_);
     if (!session_) {
         if (error) *error = "the camera isn't running";
         return false;
     }
     measureSize_ = std::clamp(size, 0.02f, 1.0f);
+    measureX_ = std::clamp(x, 0.0f, 1.0f);
+    measureY_ = std::clamp(y, 0.0f, 1.0f);
     measureAsked_ = true;
     measureDone_ = false;
     if (!stillCv_.wait_for(lk, std::chrono::seconds(2), [this] { return measureDone_; })) {
@@ -488,8 +490,9 @@ void Camera::Measure(const uint16_t* px, size_t stride) {
     measureAsked_ = false;
     measureDone_ = true;
     measured_[0] = measured_[1] = measured_[2] = 0;
-    const int side = std::max(8, int(rawH_ * measureSize_)) / 2 * 2;
-    const int x0 = offX_ + std::max(0, (rawW_ - side) / 2) / 2 * 2, y0 = offY_ + std::max(0, (rawH_ - side) / 2) / 2 * 2;
+    const int side = std::min(std::max(8, int(rawH_ * measureSize_)), std::min(rawW_, rawH_) - 2) / 2 * 2;
+    const int x0 = offX_ + std::clamp(int(measureX_ * rawW_) - side / 2, 0, rawW_ - side - 2) / 2 * 2;
+    const int y0 = offY_ + std::clamp(int(measureY_ * rawH_) - side / 2, 0, rawH_ - side - 2) / 2 * 2;
     const float clip = float(camera_.whiteLevel) * 0.95f;
     double sum[4] = {0, 0, 0, 0};
     long cells = 0, all = 0;
@@ -507,6 +510,22 @@ void Camera::Measure(const uint16_t* px, size_t stride) {
         }
     // (R, G, G, B; at least half the box unclipped and some light in it)
     if (cells < all / 2 || cells == 0) return;
+    // the lens's colour shading at the box's centre undone (its map's four gains there, bilinear)
+    if (!results_.empty() && (results_.back().flags & PhoneFrame::kShading)) {
+        const PhoneFrame& f = results_.back();
+        const int mw = f.mapWidth, mh = f.mapHeight;
+        const float fx = std::clamp((x0 + side / 2.0f) / rawW_, 0.0f, 1.0f) * float(mw - 1);
+        const float fy = std::clamp((y0 + side / 2.0f) / rawH_, 0.0f, 1.0f) * float(mh - 1);
+        const int ix = std::min(int(fx), mw - 2), iy = std::min(int(fy), mh - 2);
+        const float ax = fx - float(ix), ay = fy - float(iy);
+        const size_t n = size_t(mw) * mh;
+        for (int k = 0; k < 4; ++k) {
+            const float* p = f.shading.data() + size_t(k) * n;
+            auto at = [&](int x, int y) { return p[size_t(y) * mw + x]; };
+            const float g = (1 - ay) * ((1 - ax) * at(ix, iy) + ax * at(ix + 1, iy)) + ay * ((1 - ax) * at(ix, iy + 1) + ax * at(ix + 1, iy + 1));
+            if (g > 0) sum[k] *= g;
+        }
+    }
     const double r = sum[0] / cells, g = (sum[1] + sum[2]) / (2.0 * cells), b = sum[3] / cells;
     if (g < float(camera_.whiteLevel) * 0.02f || r <= 0 || b <= 0) return;
     measured_[0] = r / g;
@@ -928,6 +947,10 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     i.shutterUs = uint64_t(std::max<int64_t>(0, latest.exposureTime) / 1000);
     std::copy_n(latest.asShotNeutral, 3, i.asShotNeutral);
     i.kelvin = uint32_t(std::max(0, wb_.kelvin));
+    if (!i.kelvin && wb_.neutralR > 0 && wb_.neutralB > 0) {
+        const double n[3] = {wb_.neutralR, 1, wb_.neutralB};
+        i.kelvin = uint32_t(std::lround(color::kelvinOf(camera_, n)));
+    }
     i.startUnixSeconds = int64_t(std::time(nullptr));
     i.software = camera_.software;
     i.metaForm = o.nativeMeta ? MetaForm::Native : MetaForm::Debg;

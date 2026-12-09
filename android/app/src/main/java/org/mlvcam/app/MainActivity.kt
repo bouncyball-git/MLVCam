@@ -87,8 +87,8 @@ class MainActivity : Activity() {
     private var freeRatio = 0f
     private var rawBits = 10   // (the camera's, lately: the data rate's estimate)
     private var wbIndex = 0    // WBS
-    private var wbKelvin = 5600            // Kelvin's temperature and tint
-    private var wbTint = 0
+    private var wbBoxX = 0.5f              // Manual's box: its centre (the raw frame's fractions)
+    private var wbBoxY = 0.5f
     private var lastAutoKelvin = 5600      // (auto's, lately: Manual's sliders start there)
     private var wbR = 0f                   // Manual's neutral measured (R/G, B/G; 0: none yet)
     private var wbB = 0f
@@ -251,11 +251,9 @@ class MainActivity : Activity() {
             worker.execute { if (!Native.setStabilization(on)) ui.post { toast("OIS: ${Native.lastError()}") } }
         }
         // white balance: the camera's auto or presets, or a temperature (kept by the native side for each open)
-        // (Kelvin and Manual: their panels, chosen or tapped again)
-        val wbSaved = prefs.getString("wb", "Auto")
+        // (Manual: its panel, chosen or tapped again; "Kelvin", as it was, is Manual now)
+        val wbSaved = prefs.getString("wb", "Auto").let { if (it == "Kelvin") "Manual" else it }
         wbIndex = WBS.indexOfFirst { it.label == wbSaved }.coerceAtLeast(0)
-        wbKelvin = prefs.getInt("wbK", 5600)
-        wbTint = prefs.getInt("wbTint", 0)
         wbR = prefs.getFloat("wbR", 0f)
         wbB = prefs.getFloat("wbB", 0f)
         hud.wb.items = WBS.map { it.label }
@@ -266,25 +264,17 @@ class MainActivity : Activity() {
                 wbIndex = pos
                 prefs.edit().putString("wb", WBS[pos].label).apply()
                 applyWb()
-                if (pos == WB_KELVIN || pos == WB_MANUAL) openWbPanel(pos == WB_MANUAL)
-                else closeWbPanel()
+                if (pos == WB_MANUAL) openWbPanel() else closeWbPanel()
             }
         }
-        hud.wb.onChosenTap = { pos -> if (pos == WB_KELVIN || pos == WB_MANUAL) openWbPanel(pos == WB_MANUAL) }
-        // Kelvin's temperature and tint; Manual's white by them, or by its gains (the other pair follows)
+        hud.wb.onChosenTap = { pos -> if (pos == WB_MANUAL) openWbPanel() }
+        // Manual's white by its temperature and tint, or by its gains (the other pair follows)
         hud.wbPanel.onTempTint = { k, t ->
-            if (!hud.wbPanel.manual) {
-                wbKelvin = k
-                wbTint = t
-                prefs.edit().putInt("wbK", k).putInt("wbTint", t).apply()
-                applyWb()
-            } else {
-                val n = Native.wbNeutral(k.toFloat(), t.toFloat())
-                if (n.size >= 3) {
-                    setManualWhite(n[0], n[2])
-                    hud.wbPanel.setGains(1 / n[0], 1 / n[2])
-                    hud.wbPanel.setNote(measuredText(k.toFloat(), t.toFloat(), false))
-                }
+            val n = Native.wbNeutral(k.toFloat(), t.toFloat())
+            if (n.size >= 3) {
+                setManualWhite(n[0], n[2])
+                hud.wbPanel.setGains(1 / n[0], 1 / n[2])
+                hud.wbPanel.setNote(measuredText(k.toFloat(), t.toFloat(), false))
             }
         }
         hud.wbPanel.onGains = { gr, gb ->
@@ -295,20 +285,7 @@ class MainActivity : Activity() {
                 hud.wbPanel.setNote(measuredText(t[0], t[1], false))
             }
         }
-        hud.wbPanel.onMeasure = {
-            hud.wbPanel.setNote("measuring…")
-            worker.execute {
-                val v = Native.measureWhite(MEASURE_SIZE)
-                val e = if (v.size < 5) Native.lastError() else ""
-                ui.post {
-                    if (v.size < 5) return@post hud.wbPanel.setNote(e)
-                    setManualWhite(v[0], v[2])
-                    hud.wbPanel.setGains(1 / v[0], 1 / v[2])
-                    hud.wbPanel.setTempTint(v[3].roundToInt(), v[4].roundToInt())
-                    hud.wbPanel.setNote(measuredText(v[3], v[4], true))
-                }
-            }
-        }
+        hud.wbPanel.onMeasure = { measureWb() }
         hud.wbPanel.done = { closeWbPanel() }
         shutterPill.items = listOf("auto") + SHUTTERS.map { it.first }
         shutterPill.onSelect = onSelect@{ pos ->
@@ -371,16 +348,26 @@ class MainActivity : Activity() {
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 val p = overlay.toPicture(e.x, e.y) ?: return false   // (off the picture: nothing)
+                if (wbOpen) {   // (Manual WB's panel: the box there, measured)
+                    val (sx, sy) = overlay.toSensor(p.first, p.second, modes.sensorOrientation, modes.front)
+                    wbBoxX = sx.coerceIn(0f, 1f)
+                    wbBoxY = sy.coerceIn(0f, 1f)
+                    overlay.setMeasureBox(MEASURE_SIZE, wbBoxX, wbBoxY)
+                    measureWb()
+                    return true
+                }
                 val (x, y) = unmagnified(p.first, p.second)
                 focusAt(x, y)
                 return true
             }
             override fun onLongPress(e: MotionEvent) {
+                if (wbOpen) return
                 val p = overlay.toPicture(e.x, e.y) ?: return
                 val (x, y) = unmagnified(p.first, p.second)
                 setMagnify(if (magnify > 1) 1f else 4f, x, y)
             }
             override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (wbOpen) return true
                 focusWhole()
                 return true
             }
@@ -892,6 +879,7 @@ class MainActivity : Activity() {
 
     private fun showFocusBox(color: Int = 0xFFFFFFFF.toInt()) {
         val p = focusPointView ?: return overlay.showFocus(-1f, -1f)
+        if (wbOpen) return overlay.showFocus(-1f, -1f)   // (Manual WB's box alone meanwhile)
         val x = (p.first - magnifyX) * magnify + 0.5f
         val y = (p.second - magnifyY) * magnify + 0.5f
         if (magnify > 1 && (x !in 0f..1f || y !in 0f..1f)) return overlay.showFocus(-1f, -1f)   // (off the part shown)
@@ -982,7 +970,6 @@ class MainActivity : Activity() {
             wbQueued = false
             val i = wbIndex
             val ok = when {
-                i == WB_KELVIN -> Native.setWhiteBalance(0, wbKelvin, wbTint, 0f, 0f)
                 i == WB_MANUAL && wbR > 0 && wbB > 0 -> Native.setWhiteBalance(0, 0, 0, wbR, wbB)
                 i == WB_MANUAL -> Native.setWhiteBalance(1, 0, 0, 0f, 0f)   // (none set yet: auto)
                 else -> Native.setWhiteBalance(WBS[i].awbMode, 0, 0, 0f, 0f)
@@ -1003,12 +990,30 @@ class MainActivity : Activity() {
         if (measured) "measured" else "white", wbR, wbB,
         if (k > 0) String.format(Locale.US, " · ≈%d K, tint %+d", k.roundToInt(), t.roundToInt()) else "")
 
-    private fun openWbPanel(manual: Boolean) {
+    // Manual's measure: the box's white, all four set by it
+    private fun measureWb() {
+        hud.wbPanel.setNote("measuring…")
+        val (x, y) = wbBoxX to wbBoxY
+        worker.execute {
+            val v = Native.measureWhite(MEASURE_SIZE, x, y)
+            val e = if (v.size < 5) Native.lastError() else ""
+            ui.post {
+                if (v.size < 5) return@post hud.wbPanel.setNote(e)
+                setManualWhite(v[0], v[2])
+                hud.wbPanel.setGains(1 / v[0], 1 / v[2])
+                hud.wbPanel.setTempTint(v[3].roundToInt(), v[4].roundToInt())
+                hud.wbPanel.setNote(measuredText(v[3], v[4], true))
+            }
+        }
+    }
+
+    private val wbOpen get() = hud.wbPanel.visibility == View.VISIBLE
+
+    private fun openWbPanel() {
         stopCropEdit()
-        hud.openWb(manual)
-        if (!manual) {
-            hud.wbPanel.setTempTint(wbKelvin, wbTint)
-        } else if (wbR > 0 && wbB > 0) {
+        if (magnify > 1) setMagnify(1f, 0.5f, 0.5f)   // (the box is on the whole frame)
+        hud.openWb()
+        if (wbR > 0 && wbB > 0) {
             // (Manual's white: its gains, its temperature and tint)
             hud.wbPanel.setGains(1 / wbR, 1 / wbB)
             val t = Native.wbTemperature(wbR, wbB)
@@ -1019,14 +1024,16 @@ class MainActivity : Activity() {
             val n = Native.wbNeutral(lastAutoKelvin.toFloat(), 0f)
             hud.wbPanel.setTempTint(lastAutoKelvin / 50 * 50, 0)
             if (n.size >= 3) hud.wbPanel.setGains(1 / n[0], 1 / n[2])
-            hud.wbPanel.setNote("fill the box with something white or grey, lit, then Measure")
+            hud.wbPanel.setNote("tap something white or grey, lit: the box measures it")
         }
-        overlay.measureSize = if (manual) MEASURE_SIZE else 0f
+        overlay.setMeasureBox(MEASURE_SIZE, wbBoxX, wbBoxY)
+        showFocusBox()   // (off meanwhile)
     }
 
     private fun closeWbPanel() {
         hud.closeWb()
-        overlay.measureSize = 0f
+        overlay.setMeasureBox(0f, wbBoxX, wbBoxY)
+        showFocusBox()
     }
 
     // --- the free crop, full screen ---
@@ -1358,7 +1365,8 @@ class MainActivity : Activity() {
         val s = Status(Native.status())
         if (s.open && !manual && s.iso > 0) { lastIso = s.iso; lastExposureNs = s.exposureNs }
         if (s.bits > 0) rawBits = s.bits
-        if (s.wbKelvin > 0 && wbIndex != WB_KELVIN && wbIndex != WB_MANUAL) lastAutoKelvin = s.wbKelvin
+        // (auto's: a preset's, or Manual's before a white is set: auto runs then)
+        if (s.wbKelvin > 0 && (wbIndex != WB_MANUAL || wbR <= 0 || wbB <= 0)) lastAutoKelvin = s.wbKelvin
         if (ticks % 4 == 0) updateFree()
         if (!s.recording && ticks % 8 == 0) checkDrive()
         if (!s.recording) ++ticks   // (recording: counted below)
@@ -1403,7 +1411,6 @@ class MainActivity : Activity() {
             // Manual's, not measured yet: auto's meanwhile)
             val k = (s.wbKelvin + 50) / 100 * 100
             line.add(Seg(when {
-                wbIndex == WB_KELVIN -> if (wbTint == 0) "${wbKelvin}K" else String.format(Locale.US, "%dK %+d", wbKelvin, wbTint)
                 wbIndex == WB_MANUAL -> if (wbR > 0) "Manual" else "Manual?"
                 WBS[wbIndex].awbMode == 1 -> if (k > 0) "AWB ${k}K" else "AWB"
                 else -> WBS[wbIndex].label

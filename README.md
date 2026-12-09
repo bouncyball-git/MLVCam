@@ -216,20 +216,20 @@ jump); either back to auto: both. Shutter 180 degrees or 1/24 to 1/8000. "AE loc
 exposure and auto white balance (focus is its own, below).
 
 **WB**: Auto (the balloon says the temperature it has, "AWB 7200K"), the camera's presets
-(Daylight, Cloudy, Shade, Twilight, Tungsten, Fluorescent, Warm fluorescent), **Kelvin** or
-**Manual**; these two open a panel in the record buttons' place (landscape: at the side; the
-picture seen meanwhile; chosen, or tapped again in the wheel). Kelvin: the temperature, 2000 K to
-10000 K by 50, and the tint, -50 (green) to +50 (magenta), applied as they move (a tap on a value:
-5600 K, tint 0), and the usual temperatures (2800, 3200, 4300, 5600, 6500, 7500); the balloon
-"5600K -20". Manual: the white's R and B gains (1 / its R/G and B/G) and its temperature and tint,
-either pair setting the other; Measure, with a box at the frame's centre filled with something white
-or grey: the raw frame's R, G and B in it (over black; cells near white left out) set all four
-("measured: R/G 0.439 · B/G 0.706 · ≈6835 K, tint -20"); until one is set, auto ("Manual?").
+(Daylight, Cloudy, Shade, Twilight, Tungsten, Fluorescent, Warm fluorescent) or **Manual**, which
+opens its panel in the record buttons' place (landscape: at the side; the picture seen meanwhile;
+chosen, or tapped again in the wheel): the white's temperature (2000 K to 10000 K by 50) and tint
+(-50 green to +50 magenta; a tap on a value: 5600 K, tint 0) and its R and B gains (1 / its R/G
+and B/G), either pair setting the other, applied as they move. A tap on the picture puts the box
+there and measures it (Measure: again, where it is): the raw frame's R, G and B in it (over black;
+cells near white left out; the lens's colour shading there undone by its map) set all four
+("measured: R/G 0.439 · B/G 0.706 · ≈6835 K, tint -20"). Tap focus is off and its box hidden
+meanwhile. Until a white is set, auto ("Manual?").
 Temperature and tint come from the lens's own calibration (`core/color/white_balance.h`: its
 XYZ -> camera matrices weighted by 1/CCT between their illuminants, DNG's rule; the white on the
 Planckian locus, off it by the tint as Adobe's: 1 = 1/3000 across it in CIE 1960 uv; a white's
-temperature and tint found together). Kelvin and Manual set AWB off and the gains of their white,
-the preview's colours through the lens's forward matrices at its temperature; the frames carry that
+temperature and tint found together). Manual sets AWB off and the gains of its white, the
+preview's colours through the lens's forward matrices at its temperature; the frames carry that
 neutral (PFRM, WBAL with the kelvin set, the stills' AsShotNeutral). For raw only the neutral is
 recorded: the white balance can always be changed afterwards. The camera's presets report their
 neutrals (Daylight 4886 K, Cloudy 5358 K, Shade 7575 K, Tungsten 2896 K, Fluorescent 3727 K on the

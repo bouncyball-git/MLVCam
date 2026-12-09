@@ -157,13 +157,11 @@ val ISOS = listOf(25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500
 val SHUTTERS = listOf("180°" to 0L) + listOf(24, 25, 30, 40, 48, 50, 60, 80, 100, 120, 125, 160, 200, 250, 320, 400, 500, 640, 800,
     1000, 1250, 1600, 2000, 4000, 8000).map { "1/$it" to 1_000_000_000L / it }
 
-// White balance: the camera's auto and presets (CONTROL_AWB_MODE); a colour temperature (the lens's
-// calibration's neutral at it, set in its panel); a neutral measured off something white (its panel)
+// White balance: the camera's auto and presets (CONTROL_AWB_MODE); Manual, a white set in its panel
+// (measured off something white, or by its gains, or temperature and tint)
 class WhiteBalanceChoice(val label: String, val awbMode: Int)
 
 val WBS = listOf(WhiteBalanceChoice("Auto", 1), WhiteBalanceChoice("Daylight", 5), WhiteBalanceChoice("Cloudy", 6),
     WhiteBalanceChoice("Shade", 8), WhiteBalanceChoice("Twilight", 7), WhiteBalanceChoice("Tungsten", 2),
-    WhiteBalanceChoice("Fluorescent", 3), WhiteBalanceChoice("Warm fluor.", 4), WhiteBalanceChoice("Kelvin", 0),
-    WhiteBalanceChoice("Manual", 0))
-const val WB_KELVIN = 8
-const val WB_MANUAL = 9
+    WhiteBalanceChoice("Fluorescent", 3), WhiteBalanceChoice("Warm fluor.", 4), WhiteBalanceChoice("Manual", 0))
+const val WB_MANUAL = 8
