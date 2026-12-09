@@ -1,0 +1,251 @@
+// The player's controls, in the recorder's look (glass, thin rims, white marks): drawn icons on
+// glass discs, the play button, the timeline.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+package org.mlvcam.app
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.MotionEvent
+import android.view.View
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+enum class Glyph { CLOSE, START, BACK, FORWARD, END, LOOP, PREV, NEXT }
+
+// A round glass button with a drawn mark; `on`: a toggle's state (its mark green-dotted)
+class IconButton(context: Context, val glyph: Glyph, private val sizeDp: Float = 40f) : View(context) {
+    var on = false
+        set(v) { field = v; invalidate() }
+    var isToggle = false
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(0.75f); color = Look.EDGE }
+    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Look.TEXT; style = Paint.Style.STROKE; strokeWidth = dp(1.8f); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.GOOD }
+    private val path = Path()
+
+    init {
+        isClickable = true
+        contentDescription = glyph.name.lowercase(Locale.US)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(sizeDp), dpi(sizeDp))
+
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        invalidate()
+    }
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        alpha = if (enabled) 1f else 0.35f
+    }
+
+    override fun onDraw(c: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = min(width, height) / 2f - dp(1f)
+        fill.color = if (isPressed) 0x8C000000.toInt() else Look.PANEL
+        c.drawCircle(cx, cy, r, fill)
+        c.drawCircle(cx, cy, r, rim)
+        val s = r * 0.36f   // (the mark's half size)
+        val alpha = if (isToggle && !on) 0x99 else 0xF2
+        mark.alpha = alpha
+        stroke.alpha = alpha
+        path.reset()
+        fun tri(x: Float, w: Float, left: Boolean) {   // (a triangle `w` wide from x, pointing left or right)
+            if (left) { path.moveTo(x + w, cy - s); path.lineTo(x, cy); path.lineTo(x + w, cy + s) }
+            else { path.moveTo(x, cy - s); path.lineTo(x + w, cy); path.lineTo(x, cy + s) }
+            path.close()
+        }
+        fun bar(x: Float) = c.drawRoundRect(RectF(x - dp(1.2f), cy - s, x + dp(1.2f), cy + s), dp(1f), dp(1f), mark)
+        when (glyph) {
+            Glyph.CLOSE -> {
+                c.drawLine(cx - s * 0.8f, cy - s * 0.8f, cx + s * 0.8f, cy + s * 0.8f, stroke)
+                c.drawLine(cx + s * 0.8f, cy - s * 0.8f, cx - s * 0.8f, cy + s * 0.8f, stroke)
+            }
+            Glyph.START -> { bar(cx - s); tri(cx - s + dp(1.5f), s * 0.9f, true); tri(cx - s * 0.1f, s * 0.9f, true) }
+            Glyph.END -> { bar(cx + s); tri(cx + s - dp(1.5f) - s * 0.9f, s * 0.9f, false); tri(cx + s * 0.1f - s * 0.9f, s * 0.9f, false) }
+            Glyph.BACK -> { bar(cx - s * 0.7f); tri(cx - s * 0.7f + dp(2.5f), s * 1.3f, true) }
+            Glyph.FORWARD -> { bar(cx + s * 0.7f); tri(cx + s * 0.7f - dp(2.5f) - s * 1.3f, s * 1.3f, false) }
+            Glyph.PREV -> { path.moveTo(cx + s * 0.4f, cy - s); path.lineTo(cx - s * 0.5f, cy); path.lineTo(cx + s * 0.4f, cy + s) }
+            Glyph.NEXT -> { path.moveTo(cx - s * 0.4f, cy - s); path.lineTo(cx + s * 0.5f, cy); path.lineTo(cx - s * 0.4f, cy + s) }
+            Glyph.LOOP -> {
+                // (two arcs round, an arrowhead on each: the clip again)
+                val o = RectF(cx - s, cy - s * 0.75f, cx + s, cy + s * 0.75f)
+                c.drawArc(o, 200f, 140f, false, stroke)
+                c.drawArc(o, 20f, 140f, false, stroke)
+                val a = dp(3f)
+                val p1x = cx + s * 0.94f; val p1y = cy - s * 0.26f
+                c.drawLine(p1x, p1y, p1x - a, p1y - a * 0.6f, stroke); c.drawLine(p1x, p1y, p1x + a * 0.5f, p1y - a, stroke)
+                val p2x = cx - s * 0.94f; val p2y = cy + s * 0.26f
+                c.drawLine(p2x, p2y, p2x + a, p2y + a * 0.6f, stroke); c.drawLine(p2x, p2y, p2x - a * 0.5f, p2y + a, stroke)
+                if (on) c.drawCircle(cx, cy + r * 0.62f, dp(2.2f), dot)
+            }
+        }
+        if (!path.isEmpty) {
+            if (glyph == Glyph.PREV || glyph == Glyph.NEXT) c.drawPath(path, stroke) else c.drawPath(path, mark)
+        }
+    }
+}
+
+// The play button: a large glass disc in a thin ring, a white triangle or two bars
+class PlayButton(context: Context) : View(context) {
+    var playing = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x8C000000.toInt() }
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x59FFFFFF; style = Paint.Style.STROKE; strokeWidth = dp(1.2f) }
+    private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2FFFFFF.toInt() }
+    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF101214.toInt() }
+    private val path = Path()
+
+    init {
+        isClickable = true
+        contentDescription = "play"
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(68f), dpi(68f))
+
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = min(width, height) / 2f - dp(1f)
+        c.drawCircle(cx, cy, r, ring)
+        c.drawCircle(cx, cy, r, rim)
+        val d = r * 0.74f * (if (isPressed) 0.93f else 1f)
+        c.drawCircle(cx, cy, d, disc)
+        val s = d * 0.38f
+        if (playing) {
+            val w = s * 0.42f
+            c.drawRoundRect(RectF(cx - s * 0.62f - w / 2, cy - s, cx - s * 0.62f + w / 2, cy + s), dp(1.5f), dp(1.5f), mark)
+            c.drawRoundRect(RectF(cx + s * 0.62f - w / 2, cy - s, cx + s * 0.62f + w / 2, cy + s), dp(1.5f), dp(1.5f), mark)
+        } else {
+            path.reset()
+            path.moveTo(cx - s * 0.7f, cy - s * 1.05f)
+            path.lineTo(cx + s * 1.1f, cy)
+            path.lineTo(cx - s * 0.7f, cy + s * 1.05f)
+            path.close()
+            c.drawPath(path, mark)
+        }
+    }
+}
+
+// The timeline: a thin track, the part played bright, a handle; dragged anywhere along it, it
+// scrubs (a bubble over the handle says the timecode); ticks at each second (or ten) when they fit
+class TimelineBar(context: Context) : View(context) {
+    var frames = 1
+        set(v) { field = max(1, v); invalidate() }
+    var fps = 24.0
+    // the frame shown (the player's; ignored while dragging: the drag's own)
+    var frame: Int
+        get() = pos
+        set(v) { if (!dragging && pos != v) { pos = v; invalidate() } }
+    private var pos = 0
+    var onScrub: ((Int) -> Unit)? = null      // (each frame passed while dragging)
+    var onDrag: ((Boolean) -> Unit)? = null   // (started, ended)
+    var timecode: (Int) -> String = { it.toString() }
+    var dragging = false
+        private set
+
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40FFFFFF }
+    private val played = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT }
+    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x59FFFFFF; strokeWidth = dp(1f) }
+    private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); setShadowLayer(dp(3f), 0f, dp(1f), 0x80000000.toInt()) }
+    private val bubble = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6101214.toInt() }
+    private val bubbleRim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.EDGE; style = Paint.Style.STROKE; strokeWidth = dp(0.75f) }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Look.TEXT; textSize = dp(12f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER; fontFeatureSettings = "tnum"
+    }
+
+    init {
+        setLayerType(LAYER_TYPE_SOFTWARE, null)   // (the handle's shadow)
+        isClickable = true
+    }
+
+    private val pad get() = dp(10f)
+    private val bubbleH get() = dp(26f)
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dpi(30f) + bubbleH.roundToInt() + dpi(6f))
+
+    private fun xOf(f: Int) = pad + (width - 2 * pad) * (if (frames > 1) f.toFloat() / (frames - 1) else 0f)
+    private fun frameAt(x: Float) = (((x - pad) / (width - 2 * pad)) * (frames - 1)).roundToInt().coerceIn(0, frames - 1)
+
+    override fun onDraw(c: Canvas) {
+        val cy = height - dp(15f)
+        val h = dp(if (dragging) 5f else 3.5f)
+        val left = pad
+        val right = width - pad
+        c.drawRoundRect(RectF(left, cy - h / 2, right, cy + h / 2), h, h, track)
+        // (ticks: each second, or each ten when seconds crowd)
+        val seconds = (frames - 1) / fps
+        if (seconds > 0) {
+            val span = right - left
+            val step = listOf(1.0, 5.0, 10.0, 30.0, 60.0).firstOrNull { span / (seconds / it) >= dp(14f) }
+            if (step != null) {
+                var t = step
+                while (t < seconds) {
+                    val x = left + (span * (t / seconds)).toFloat()
+                    c.drawLine(x, cy + h / 2 + dp(3f), x, cy + h / 2 + dp(6f), tick)
+                    t += step
+                }
+            }
+        }
+        val x = xOf(frame)
+        c.drawRoundRect(RectF(left, cy - h / 2, x, cy + h / 2), h, h, played)
+        c.drawCircle(x, cy, dp(if (dragging) 9f else 7f), handle)
+        if (dragging) {
+            val t = timecode(frame)
+            val w = text.measureText(t) + dp(20f)
+            val bx = x.coerceIn(w / 2, width - w / 2)
+            val r = RectF(bx - w / 2, cy - dp(16f) - bubbleH, bx + w / 2, cy - dp(16f))
+            c.drawRoundRect(r, bubbleH / 2, bubbleH / 2, bubble)
+            c.drawRoundRect(r, bubbleH / 2, bubbleH / 2, bubbleRim)
+            c.drawText(t, bx, r.centerY() + text.textSize / 3, text)
+        }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                dragging = true
+                e0 = true
+                onDrag?.invoke(true)
+                scrubTo(e.x)
+            }
+            MotionEvent.ACTION_MOVE -> scrubTo(e.x)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                scrubTo(e.x)
+                dragging = false
+                onDrag?.invoke(false)
+                invalidate()
+            }
+        }
+        return true
+    }
+
+    private fun scrubTo(x: Float) {
+        val f = frameAt(x)
+        val changed = f != pos
+        pos = f
+        invalidate()
+        if (changed || e0) onScrub?.invoke(f)
+        e0 = false
+    }
+
+    private var e0 = false   // (the drag's first point: scrubbed to even where it already is)
+}

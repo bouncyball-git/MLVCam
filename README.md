@@ -356,7 +356,17 @@ rate, slower when decoding can't keep up, never out of order.
 Paused, the frame is made again at full size (`renderFull`: each pixel's other colours from its
 neighbours, bilinear, then as the half picture; four threads, ~60-80 ms a 4080 x 1706 frame) and
 shown so. Pinch to zoom, drag to look around, a double tap for fit or 1:1 with the full size's
-pixels, a tap for the controls.
+pixels, a tap shows or hides the controls (playing, they fade after 3 s untouched).
+
+The player has the recorder's look, the whole screen, turning with the phone. Along the top, ✕ and
+the file's balloons: its name, MLV version, size, rate, codec, sound; on the right the zoom ("fit",
+"1:1", "2.5×"; a tap: fit or 1:1) and loop. Along the bottom, over a shade rising from the edge: the
+timecode (HH:MM:SS:FF), the frame of how many, the length; the timeline (ticks each second, or 5,
+10... when they crowd; dragged anywhere along it, it scrubs, a bubble with the timecode over the
+handle, and playing goes on from where it let go); the transport: the clip before, to the start, a
+frame back, play / pause (a white disc in a ring; at the end, it plays from the start), a frame on,
+to the end, the clip after (the browser's order). Under it, playing, the rate shown and each
+frame's time.
 
 On the Pixel a 4080 x 3070 LJ92 recording plays at its 30 fps, ~80 ms a frame a decoder (reading,
 decoding, the picture). A frame of the phone's (4 bits a pixel) decodes in ~17 ms on the big core

@@ -529,7 +529,7 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerInfo(JNIEnv* env
 
 JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_playerText(JNIEnv* env, jclass) {
     std::lock_guard<std::mutex> lk(gPlayerMutex);
-    const std::string t = gPlayer ? gPlayer->info().codec + "\n" + gPlayer->info().camera : "";
+    const std::string t = gPlayer ? gPlayer->info().codec + "\n" + gPlayer->info().camera + "\n" + gPlayer->info().version : "";
     return env->NewStringUTF(t.c_str());
 }
 

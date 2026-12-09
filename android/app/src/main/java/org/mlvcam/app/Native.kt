@@ -58,7 +58,7 @@ object Native {
     @JvmStatic external fun mlvThumb(path: String, opener: FileOpener?, maxSide: Int): IntArray?
     // {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}
     @JvmStatic external fun playerInfo(): DoubleArray
-    @JvmStatic external fun playerText(): String   // codec, a newline, camera
+    @JvmStatic external fun playerText(): String   // codec, camera and MLVI's version ("v2.0"), a line each
     @JvmStatic external fun playerSurface(surface: Surface?)
     @JvmStatic external fun playerPlay(on: Boolean)
     @JvmStatic external fun playerSeek(frame: Int)

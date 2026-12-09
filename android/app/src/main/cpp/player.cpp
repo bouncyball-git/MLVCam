@@ -49,6 +49,8 @@ bool Player::open(const std::string& path, std::string* error, const std::functi
     if (info_.fps > 0) frameNs_ = int64_t(1e9 / info_.fps);
     info_.codec = (mlvi.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92) ? (reader_.curve().empty() ? "LJ92" : "LJ92 lossy") : "uncompressed";
     info_.camera = reader_.hasCamera() ? reader_.camera().model + " " + reader_.camera().cameraId : "";
+    info_.version.assign(reinterpret_cast<const char*>(mlvi.versionString),
+                         strnlen(reinterpret_cast<const char*>(mlvi.versionString), sizeof mlvi.versionString));
     info_.sound = reader_.hasWavi() && !reader_.audio().empty();
     for (const auto& f : reader_.frames()) frameUs_.push_back(int64_t(f.timestamp) - int64_t(reader_.frames()[0].timestamp));
     sound_ = info_.sound && audio_.open(reader_);

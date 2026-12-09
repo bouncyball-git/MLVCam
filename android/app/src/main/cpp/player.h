@@ -33,6 +33,7 @@ public:
         int pictureWidth = 0, pictureHeight = 0;           // shown (half size, upright)
         double fps = 0;
         std::string codec, camera;
+        std::string version;   // (MLVI's, "v2.0")
         bool sound = false;
     };
     struct Status {
