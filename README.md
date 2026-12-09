@@ -342,7 +342,8 @@ nothing to correct; mlv_dump extracts it whole.
 and on the USB drive granted through the document picker (read through its documents: the reader
 opens the .MLV and its .M00, .M01... by name), newest first. A recording plays half size (each 2x2
 cell one pixel: no demosaicing), as the camera saw it: black and white levels, each frame's lens
-shading map and white balance, the camera's forward matrix to sRGB, upright as the phone was held
+shading map and white balance (a frame without its own: the nearest frame's; recordings made before
+9 December 2026 lost the last frame's), the camera's forward matrix to sRGB, upright as the phone was held
 (`core/play/render.h`, tested on the desktop: a grey card comes out grey at its brightness,
 clipped highlights white). Decoder threads (six on the Pixel) decode and render the frames just
 ahead of the playhead, a presenter shows each at its time: play, pause, a frame back or on, seek.
@@ -358,15 +359,15 @@ neighbours, bilinear, then as the half picture; four threads, ~60-80 ms a 4080 x
 shown so. Pinch to zoom, drag to look around, a double tap for fit or 1:1 with the full size's
 pixels, a tap shows or hides the controls (playing, they fade after 3 s untouched).
 
-The player has the recorder's look, the whole screen, turning with the phone. Along the top, ✕ and
-the file's balloons: its name, MLV version, size, rate, codec, sound; on the right the zoom ("fit",
-"1:1", "2.5×"; a tap: fit or 1:1) and loop. Along the bottom, over a shade rising from the edge: the
+The player has the recorder's look, the whole screen, turning with the phone. Along the top the
+file's balloons: its name, MLV version, size, rate, codec, sound, and last its state ("playing 24.0
+fps", "paused · full size", with the zoom when zoomed: "· 1:1", "· 2.5×"). Along the bottom, over a shade rising from the edge: the
 timecode (HH:MM:SS:FF), the frame of how many, the length; the timeline (ticks each second, or 5,
 10... when they crowd; dragged anywhere along it, it scrubs, a bubble with the timecode over the
-handle, and playing goes on from where it let go); the transport: the clip before, to the start, a
-frame back, play / pause (a white disc in a ring; at the end, it plays from the start), a frame on,
-to the end, the clip after (the browser's order). Under it, playing, the rate shown and each
-frame's time.
+handle, and playing goes on from where it let go); the transport: loop, the clip before, to the
+start, a frame back, play / pause (a white disc in a ring; at the end, it plays from the start), a
+frame on, to the end, the clip after (the browser's order), ✕. Small and centred (no wider than 560
+dp), as low as the screen allows.
 
 On the Pixel a 4080 x 3070 LJ92 recording plays at its 30 fps, ~80 ms a frame a decoder (reading,
 decoding, the picture). A frame of the phone's (4 bits a pixel) decodes in ~17 ms on the big core

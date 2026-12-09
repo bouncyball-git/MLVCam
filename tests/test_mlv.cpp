@@ -227,6 +227,9 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
         CHECK(same);
         const PhoneFrame* m = r.frameMeta(uint32_t(i));
         CHECK(m != nullptr);
+        CHECK(r.frameMetaNearest(uint32_t(i)) == m);   // (its own when it has one)
+        if (i + 1 == r.frames().size())                // (one past the last: the last's)
+            CHECK(r.frameMetaNearest(uint32_t(i) + 1) == m);
         if (m) {
             // a frame without its map has the last one's
             PhoneFrame want = synthFrameMeta(int(i), true);

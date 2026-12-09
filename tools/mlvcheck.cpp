@@ -81,6 +81,15 @@ int main(int argc, char** argv) {
             std::printf("focus: %.2f to %.2f diopters (%s to %s), the lens moving in %d of %d frames\n", farthest, nearest,
                         farthest > 0 ? (std::to_string(int(1000 / farthest)) + " mm").c_str() : "infinity",
                         nearest > 0 ? (std::to_string(int(1000 / nearest)) + " mm").c_str() : "infinity", moving, withMeta);
+        // frames without their own (a player takes the nearest frame's: its white balance, shading)
+        if (withMeta && size_t(withMeta) < r.frames().size()) {
+            std::string which;
+            int listed = 0;
+            for (const auto& fr : r.frames())
+                if (!r.frameMeta(fr.number) && listed++ < 8) which += (which.empty() ? "" : ", ") + std::to_string(fr.number);
+            std::printf("frames without their metadata: %zu of %zu (%s%s)\n", r.frames().size() - size_t(withMeta),
+                        r.frames().size(), which.c_str(), listed > 8 ? ", ..." : "");
+        }
     }
     std::printf("OK\n");
     return 0;

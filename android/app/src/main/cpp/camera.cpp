@@ -847,9 +847,14 @@ void Camera::OnLogicalFailed(void*, ACameraCaptureSession*, ACaptureRequest*, AL
 }
 
 void Camera::Result(PhoneFrame f) {
-    if (recording_) {
+    {
+        // (the recording's, and the one stopping's: its last frames' results come after their pictures)
         std::lock_guard<std::mutex> lk(recMutex_);
-        if (recorder_) recorder_->pushMetadata(Stored(f));
+        if (recorder_ || closing_) {
+            const PhoneFrame stored = Stored(f);
+            if (recorder_) recorder_->pushMetadata(stored);
+            if (closing_) closing_->pushMetadata(stored);
+        }
     }
     {
         std::lock_guard<std::mutex> lk(mutex_);
@@ -1047,7 +1052,13 @@ bool Camera::setSoundDevice(int deviceId, std::string* error) {
 std::unique_ptr<Recorder> Camera::detachRecorder() {
     recording_ = false;
     std::lock_guard<std::mutex> lk(recMutex_);
+    if (recorder_) closing_ = recorder_.get();
     return std::move(recorder_);
+}
+
+void Camera::recorderStopped(const Recorder* r) {
+    std::lock_guard<std::mutex> lk(recMutex_);
+    if (closing_ == r) closing_ = nullptr;
 }
 
 bool Camera::stopRecording(std::string* error) {
@@ -1058,6 +1069,7 @@ bool Camera::stopRecording(std::string* error) {
     }
     std::string err;
     const bool ok = rec->stop(&err);
+    recorderStopped(rec.get());
     const RecorderStats s = rec->stats();
     LOGI("recorded %llu frames (%llu dropped), %.1f MB", (unsigned long long)s.written, (unsigned long long)s.dropped, s.bytes / 1e6);
     if (!ok) {

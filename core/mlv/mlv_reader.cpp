@@ -7,6 +7,7 @@
 #include "mlv/mlv_writer.h"
 
 #include <algorithm>
+#include <iterator>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -240,6 +241,13 @@ bool Reader::ScanFile(uint16_t fileNum, std::string* error) {
 const PhoneFrame* Reader::frameMeta(uint32_t number) const {
     auto it = meta_.find(number);
     return it == meta_.end() ? nullptr : &it->second;
+}
+
+const PhoneFrame* Reader::frameMetaNearest(uint32_t number) const {
+    if (meta_.empty()) return nullptr;
+    auto it = meta_.upper_bound(number);   // (the first after it)
+    if (it != meta_.begin()) return &std::prev(it)->second;
+    return &it->second;
 }
 
 bool Reader::readData(const Data& d, std::vector<uint8_t>& out, std::string* error) const {

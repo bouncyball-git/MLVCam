@@ -265,6 +265,11 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stopRecording(JNIEnv*, jcl
     if (!rec) return Fail("not recording");
     std::string err;
     const bool ok = rec->stop(&err);
+    {
+        // (no more results to it: it goes at the end of this)
+        std::lock_guard<std::mutex> lk(gMutex);
+        if (gCamera) gCamera->recorderStopped(rec.get());
+    }
     const mlvcam::RecorderStats s = rec->stats();
     __android_log_print(ANDROID_LOG_INFO, "MLVCam", "recorded %llu frames (%llu dropped), %.1f MB; sound %.3f s (%llu frames fixed, %d corrections)",
                         (unsigned long long)s.written, (unsigned long long)s.dropped, s.bytes / 1e6, s.soundFrames / 48000.0,

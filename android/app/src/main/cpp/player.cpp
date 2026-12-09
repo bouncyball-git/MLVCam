@@ -54,7 +54,7 @@ bool Player::open(const std::string& path, std::string* error, const std::functi
     info_.sound = reader_.hasWavi() && !reader_.audio().empty();
     for (const auto& f : reader_.frames()) frameUs_.push_back(int64_t(f.timestamp) - int64_t(reader_.frames()[0].timestamp));
     sound_ = info_.sound && audio_.open(reader_);
-    const play::Look l = play::makeLook(reader_.camera(), reader_.frameMeta(0), info_.width, info_.height, info_.bits);
+    const play::Look l = play::makeLook(reader_.camera(), reader_.frameMetaNearest(0), info_.width, info_.height, info_.bits);
     play::pictureSize(l, info_.width, info_.height, &info_.pictureWidth, &info_.pictureHeight);
     play::fullPictureSize(l, info_.width, info_.height, &fullWidth_, &fullHeight_);
 
@@ -71,7 +71,7 @@ bool Player::open(const std::string& path, std::string* error, const std::functi
 void Player::Worker() {
     std::vector<uint16_t> raw;
     const int rotation =
-        play::makeLook(reader_.camera(), reader_.frameMeta(0), info_.width, info_.height, info_.bits).rotation;   // (one for all)
+        play::makeLook(reader_.camera(), reader_.frameMetaNearest(0), info_.width, info_.height, info_.bits).rotation;   // (one for all)
     for (;;) {
         int index = -1;
         bool full = false;
@@ -108,7 +108,7 @@ void Player::Worker() {
         auto pic = std::make_shared<Picture>();
         std::string err;
         if (reader_.readFrame(size_t(index), raw, &err)) {
-            play::Look l = play::makeLook(reader_.camera(), reader_.frameMeta(uint32_t(index)), info_.width, info_.height, info_.bits);
+            play::Look l = play::makeLook(reader_.camera(), reader_.frameMetaNearest(uint32_t(index)), info_.width, info_.height, info_.bits);
             l.rotation = rotation;
             pic->width = info_.pictureWidth;
             pic->height = info_.pictureHeight;
@@ -291,8 +291,8 @@ void Player::MakeFull(int frame) {
     auto pic = std::make_shared<Picture>();
     const int64_t t0 = Now();
     if (reader_.readFrame(size_t(frame), raw, &err)) {
-        play::Look l = play::makeLook(reader_.camera(), reader_.frameMeta(uint32_t(frame)), info_.width, info_.height, info_.bits);
-        l.rotation = play::makeLook(reader_.camera(), reader_.frameMeta(0), info_.width, info_.height, info_.bits).rotation;
+        play::Look l = play::makeLook(reader_.camera(), reader_.frameMetaNearest(uint32_t(frame)), info_.width, info_.height, info_.bits);
+        l.rotation = play::makeLook(reader_.camera(), reader_.frameMetaNearest(0), info_.width, info_.height, info_.bits).rotation;
         pic->width = fullWidth_;
         pic->height = fullHeight_;
         pic->rgba.resize(size_t(pic->width) * pic->height);

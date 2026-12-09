@@ -56,6 +56,9 @@ public:
     const PhoneCamera& camera() const { return camera_; }
     // The PFRM of frame `number` (null: none)
     const PhoneFrame* frameMeta(uint32_t number) const;
+    // Its own, else the nearest frame's before it, else after it (null: none in the file): for a
+    // frame written without its own (MLVCam's before 9 December 2026 lost the last one's)
+    const PhoneFrame* frameMetaNearest(uint32_t number) const;
     int metaDebgBlocks() const { return metaDebg_; }
     int metaNativeBlocks() const { return metaNative_; }
 

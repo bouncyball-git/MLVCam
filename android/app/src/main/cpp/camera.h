@@ -121,8 +121,12 @@ public:
     bool startRecording(const std::string& path, const RecordOptions& options, std::string* error);
     bool stopRecording(std::string* error);
     // The recording taken off the camera (its frames no longer fed), to be stopped by the caller
-    // without holding anything up: its last frames written and its files closed take a while
+    // without holding anything up: its last frames written and its files closed take a while.
+    // Its frames' capture results still go to it (a result comes after its picture: the last
+    // frames' would be lost, those frames without their white balance or shading) until
+    // recorderStopped, which the caller calls once stop() is done, before the recorder goes.
     std::unique_ptr<Recorder> detachRecorder();
+    void recorderStopped(const Recorder* r);
     // The next raw frame as a DNG at `path` (written on a thread of its own)
     // (`open`: the file opened through it, by the path's name)
     bool takeStill(const std::string& path, bool lossless, const FileOpener& open, std::string* error);
@@ -292,6 +296,7 @@ private:
 
     // recording
     std::unique_ptr<Recorder> recorder_;
+    Recorder* closing_ = nullptr;   // (detached, stopping: still given its frames' results; recMutex_)
     std::atomic<bool> recording_{false};
     std::mutex recMutex_;   // recorder_ start/stop against the callbacks
     int64_t recStartNs_ = 0;

@@ -1,9 +1,9 @@
 // Plays a recording (half size, its frames' own white balance and lens shading, upright: native
 // Player; with its sound, in sync; paused, the frame at full size) or shows a still (Android's DNG
 // decoder), in the recorder's look: the file's balloons along the top (name, MLV version, frame,
-// rate, codec, sound; the zoom; loop), the timeline, timecode and transport along the bottom (to
-// the start, a frame back, play / pause, a frame on, to the end; the clip before and after, the
-// browser's order). Pinch to zoom, drag to look around, a double tap for fit or 1:1 (full-size
+// rate, codec, sound; last the state: playing or paused, the zoom), the timeline, timecode and
+// transport along the bottom (loop; the clip before, to the start, a frame back, play / pause, a
+// frame on, to the end, the clip after, the browser's order; ✕). Pinch to zoom, drag to look around, a double tap for fit or 1:1 (full-size
 // pixels), a tap shows or hides the controls; playing, they fade after a while.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -44,16 +44,16 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private lateinit var top: FrameLayout
     private lateinit var balloons: Balloons
     private lateinit var bottom: LinearLayout
-    private lateinit var zoomBadge: TextView
-    private val loop by lazy { IconButton(this, Glyph.LOOP, 34f).apply { isToggle = true } }
-    private val prev by lazy { IconButton(this, Glyph.PREV, 38f) }
-    private val next by lazy { IconButton(this, Glyph.NEXT, 38f) }
+    private lateinit var stateBalloon: TextView   // (the last of the top's: playing or paused, the zoom)
+    private val loop by lazy { IconButton(this, Glyph.LOOP, 30f).apply { isToggle = true } }
+    private val close by lazy { IconButton(this, Glyph.CLOSE, 30f).apply { setOnClickListener { finish() } } }
+    private val prev by lazy { IconButton(this, Glyph.PREV, 30f) }
+    private val next by lazy { IconButton(this, Glyph.NEXT, 30f) }
     private lateinit var timeline: TimelineBar
     private lateinit var playButton: PlayButton
     private lateinit var timeNow: TextView
     private lateinit var timeCount: TextView
     private lateinit var timeTotal: TextView
-    private lateinit var state: TextView
     private var opened = false
     private var frames = 0
     private var fps = 30.0
@@ -95,11 +95,14 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             (top.layoutParams as ViewGroup.MarginLayoutParams).setMargins((c?.safeInsetLeft ?: 0) + side, (c?.safeInsetTop ?: 0) + side,
                 (c?.safeInsetRight ?: 0) + side, 0)
             (bottom.layoutParams as ViewGroup.MarginLayoutParams).setMargins((c?.safeInsetLeft ?: 0), 0, (c?.safeInsetRight ?: 0), 0)
-            bottom.setPadding(side, dpi(28f), side, (c?.safeInsetBottom ?: 0) + dpi(14f))
+            bottomInset = c?.safeInsetBottom ?: 0
+            padBottom()
             if (Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.systemBars())) ui.post { hideSystemBars() }
             root.requestLayout()
             insets
         }
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> padBottom() }
+        root.clipChildren = false
         findNeighbours(name)
 
         if (isStill) return showStill(name, path, doc)
@@ -174,23 +177,15 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun buildTop(name: String) {
+        // (the file's balloons, centred, and last the state's)
         top = FrameLayout(this)
-        val close = IconButton(this, Glyph.CLOSE, 34f).apply { setOnClickListener { finish() } }
-        top.addView(close, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.TOP))
         balloons = Balloons(this, true)
         top.addView(balloons, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
-            setMargins(dpi(44f), dpi(2f), dpi(44f), 0)
+            topMargin = dpi(2f)
         })
-        // (the zoom: fit, 1:1 or how much; a tap: fit, or 1:1 when fitted)
-        zoomBadge = balloon("fit").apply {
-            setOnClickListener { if (!isStill) zoomTo(if (scale > 1.05f) 1f else oneToOne(), view.width / 2f, view.height / 2f) }
-        }
-        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-        right.addView(zoomBadge)
-        if (!isStill) right.addView(loop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(6f) })
+        stateBalloon = balloon("paused")
         loop.setOnClickListener { loop.on = !loop.on; getSharedPreferences("mlvcam", MODE_PRIVATE).edit().putBoolean("playLoop", loop.on).apply(); poke() }
         loop.on = getSharedPreferences("mlvcam", MODE_PRIVATE).getBoolean("playLoop", false)
-        top.addView(right, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.TOP))
         root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         setBalloons(listOf(name to null))
     }
@@ -198,6 +193,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun setBalloons(items: List<Pair<String, Int?>>) {
         balloons.removeAllViews()
         for ((t, color) in items) balloons.addView(balloon(t, color))
+        if (!isStill && opened) balloons.addView(stateBalloon)
     }
 
     private fun buildBottom() {
@@ -206,9 +202,12 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             // (a shade rising from the bottom: the controls read on any picture)
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB3000000.toInt(), 0x66000000, 0x00000000))
             isClickable = true   // (a tap on it isn't the picture's)
+            clipChildren = false   // (the timeline's bubble over the times, past its padding and top)
+            clipToPadding = false
+            gravity = Gravity.CENTER_HORIZONTAL
         }
         fun label(gravity: Int, bold: Boolean = false, color: Int = Look.TEXT) = TextView(this).apply {
-            textSize = if (bold) 13f else 11.5f
+            textSize = if (bold) 12f else 10.5f
             typeface = if (bold) Look.SANS_BOLD else Look.SANS
             fontFeatureSettings = "tnum"
             setTextColor(color)
@@ -218,9 +217,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         timeNow = label(Gravity.START, bold = true)
         timeCount = label(Gravity.CENTER, color = Look.DIM)
         timeTotal = label(Gravity.END, color = Look.DIM)
-        state = label(Gravity.CENTER, color = Look.DIM).apply { textSize = 10f; setPadding(0, dpi(4f), 0, 0) }
         timeline = TimelineBar(this).apply {
-            timecode = { f -> timecode(f) }
+            timecode = { f -> this@PlayerActivity.timecode(f) }   // (the activity's: its own would be itself)
             onDrag = { d ->
                 // (playing, it goes on from where the drag let go)
                 if (d) { wasPlaying = Status(Native.playerStatus()).playing; Native.playerPlay(false) }
@@ -229,17 +227,17 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             }
             onScrub = { f -> Native.playerSeek(f); showTimes(f) }
         }
-        playButton = PlayButton(this).apply { setOnClickListener { playPause() } }
-        val start = IconButton(this, Glyph.START, 40f).apply { setOnClickListener { Native.playerPlay(false); Native.playerSeek(0); poke() } }
-        val back = IconButton(this, Glyph.BACK, 40f).apply { setOnClickListener { Native.playerStep(-1); poke() } }
-        val fwd = IconButton(this, Glyph.FORWARD, 40f).apply { setOnClickListener { Native.playerStep(1); poke() } }
-        val end = IconButton(this, Glyph.END, 40f).apply { setOnClickListener { Native.playerPlay(false); Native.playerSeek(frames - 1); poke() } }
+        playButton = PlayButton(this, 52f).apply { setOnClickListener { playPause() } }
+        val start = IconButton(this, Glyph.START, 30f).apply { setOnClickListener { Native.playerPlay(false); Native.playerSeek(0); poke() } }
+        val back = IconButton(this, Glyph.BACK, 30f).apply { setOnClickListener { Native.playerStep(-1); poke() } }
+        val fwd = IconButton(this, Glyph.FORWARD, 30f).apply { setOnClickListener { Native.playerStep(1); poke() } }
+        val end = IconButton(this, Glyph.END, 30f).apply { setOnClickListener { Native.playerPlay(false); Native.playerSeek(frames - 1); poke() } }
         prev.setOnClickListener { before?.let { go(it) } }
         next.setOnClickListener { after?.let { go(it) } }
         prev.isEnabled = false
         next.isEnabled = false
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         fun gap(w: Float) = View(this).also { row.addView(it, LinearLayout.LayoutParams(dpi(w), 1)) }
         if (!isStill) {
             val times = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dpi(10f), 0, dpi(10f), 0) }
@@ -248,14 +246,21 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             times.addView(timeTotal, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             bottom.addView(times)
             bottom.addView(timeline)
-            row.addView(prev); gap(10f); row.addView(start); gap(6f); row.addView(back); gap(12f)
-            row.addView(playButton); gap(12f); row.addView(fwd); gap(6f); row.addView(end); gap(10f); row.addView(next)
+            row.addView(loop); gap(12f); row.addView(prev); gap(6f); row.addView(start); gap(4f); row.addView(back); gap(8f)
+            row.addView(playButton); gap(8f); row.addView(fwd); gap(4f); row.addView(end); gap(6f); row.addView(next); gap(12f); row.addView(close)
         } else {
-            row.addView(prev); gap(24f); row.addView(next)
+            row.addView(prev); gap(24f); row.addView(next); gap(24f); row.addView(close)
         }
-        bottom.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(2f) })
-        bottom.addView(state)
+        bottom.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+    }
+
+    // the bottom's controls centred, at most 560 dp wide, as low as the screen allows
+    private var bottomInset = 0
+    private fun padBottom() {
+        val side = maxOf(dpi(10f), (bottom.width - dpi(560f)) / 2)
+        val b = bottomInset + dpi(4f)
+        if (bottom.paddingLeft != side || bottom.paddingBottom != b) bottom.post { bottom.setPadding(side, dpi(16f), side, b) }
     }
 
     private fun playPause() {
@@ -333,7 +338,6 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         val image = ImageView(this)
         frame.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         image.setOnClickListener { toggleControls() }
-        zoomBadge.visibility = View.GONE
         Thread {
             val bitmap = try {
                 val source = if (path != null) ImageDecoder.createSource(File(path)) else ImageDecoder.createSource(contentResolver, doc!!)
@@ -396,12 +400,13 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         zoom.postTranslate(tx, ty)
         view.setTransform(zoom)
         view.invalidate()   // (else the new transform shows only with the next frame)
-        val one = oneToOne()
-        zoomBadge.text = when {
-            scale < 1.02f -> "fit"
-            kotlin.math.abs(scale - one) < 0.02f -> "1:1"
-            else -> String.format(Locale.US, "%.1f×", scale)
-        }
+    }
+
+    // the zoom as said in the state's balloon ("" fitted)
+    private fun zoomText(): String = when {
+        scale < 1.02f -> ""
+        kotlin.math.abs(scale - oneToOne()) < 0.02f -> " · 1:1"
+        else -> String.format(Locale.US, " · %.1f×", scale)
     }
 
     private val tick = object : Runnable {
@@ -418,11 +423,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                 showTimes(s.frame)
             }
             playButton.playing = s.playing
-            state.text = when {
-                s.playing -> String.format(Locale.US, "playing · %.1f fps · %.0f ms a frame", s.shownFps, s.decodeMs)
-                s.full -> "paused · full size"
-                else -> "paused"
-            }
+            val state = (if (s.playing) String.format(Locale.US, "playing %.1f fps", s.shownFps) else if (s.full) "paused · full size" else "paused") + zoomText()
+            if (stateBalloon.text.toString() != state) stateBalloon.text = state
             if (s.playing && shown && !ui.hasCallbacks(fade)) ui.postDelayed(fade, 3000)
             if (!s.playing && !shown) showControls(true)
             ui.postDelayed(this, 50)

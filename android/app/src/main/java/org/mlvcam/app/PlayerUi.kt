@@ -98,7 +98,7 @@ class IconButton(context: Context, val glyph: Glyph, private val sizeDp: Float =
 }
 
 // The play button: a large glass disc in a thin ring, a white triangle or two bars
-class PlayButton(context: Context) : View(context) {
+class PlayButton(context: Context, private val sizeDp: Float = 54f) : View(context) {
     var playing = false
         set(v) { if (field != v) { field = v; invalidate() } }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x8C000000.toInt() }
@@ -112,7 +112,7 @@ class PlayButton(context: Context) : View(context) {
         contentDescription = "play"
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(68f), dpi(68f))
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(sizeDp), dpi(sizeDp))
 
     override fun drawableStateChanged() {
         super.drawableStateChanged()
@@ -144,7 +144,8 @@ class PlayButton(context: Context) : View(context) {
 }
 
 // The timeline: a thin track, the part played bright, a handle; dragged anywhere along it, it
-// scrubs (a bubble over the handle says the timecode); ticks at each second (or ten) when they fit
+// scrubs (a bubble over the handle says the timecode, drawn above the bar: the parents mustn't
+// clip); ticks at each second (or ten) when they fit
 class TimelineBar(context: Context) : View(context) {
     var frames = 1
         set(v) { field = max(1, v); invalidate() }
@@ -171,7 +172,6 @@ class TimelineBar(context: Context) : View(context) {
     }
 
     init {
-        setLayerType(LAYER_TYPE_SOFTWARE, null)   // (the handle's shadow)
         isClickable = true
     }
 
@@ -179,13 +179,13 @@ class TimelineBar(context: Context) : View(context) {
     private val bubbleH get() = dp(26f)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dpi(30f) + bubbleH.roundToInt() + dpi(6f))
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dpi(26f))   // (the bubble over it, outside: its parents don't clip)
 
     private fun xOf(f: Int) = pad + (width - 2 * pad) * (if (frames > 1) f.toFloat() / (frames - 1) else 0f)
     private fun frameAt(x: Float) = (((x - pad) / (width - 2 * pad)) * (frames - 1)).roundToInt().coerceIn(0, frames - 1)
 
     override fun onDraw(c: Canvas) {
-        val cy = height - dp(15f)
+        val cy = height / 2f - dp(2f)
         val h = dp(if (dragging) 5f else 3.5f)
         val left = pad
         val right = width - pad
@@ -211,7 +211,7 @@ class TimelineBar(context: Context) : View(context) {
             val t = timecode(frame)
             val w = text.measureText(t) + dp(20f)
             val bx = x.coerceIn(w / 2, width - w / 2)
-            val r = RectF(bx - w / 2, cy - dp(16f) - bubbleH, bx + w / 2, cy - dp(16f))
+            val r = RectF(bx - w / 2, cy - dp(32f) - bubbleH, bx + w / 2, cy - dp(32f))   // (over the times above the bar, not on them)
             c.drawRoundRect(r, bubbleH / 2, bubbleH / 2, bubble)
             c.drawRoundRect(r, bubbleH / 2, bubbleH / 2, bubbleRim)
             c.drawText(t, bx, r.centerY() + text.textSize / 3, text)
