@@ -171,9 +171,11 @@ controls take no notice of it.
   throttling; hot and over amber, **Info** too). The whole phone's CPU load, the GPU's and the
   TPU's are closed to apps (on the Pixel, `/proc/stat`, Mali's `utilization`, the TPU's files:
   denied). A tap on it or **Info** closes it. Then
-  the mute button (muted: the microphone off, the meter there but flat) and the sound's meter (a tap: the sound's panel; shorter in
-  portrait, where the bar is one line, its balloons a little tighter), a bar a channel (a peak meter read each screen frame: up at
+  the mute button (muted: the microphone off, the meter there but flat) and the sound's meter (a tap: the sound's panel), a bar a channel (a peak meter read each screen frame: up at
   once, down 24 dB a second, the highest held 1.5 s); last, the player's (▶): the file browser.
+  The bar's balloons in two widths: the recording's state and the sound's the long ones, MLV,
+  Assist and Info the widest of their three texts; in one row (landscape: the long ones 140 dp;
+  portrait: the row's rest, its text a little smaller if even that won't fit).
 - In MF, between them at the right (portrait: the bottom), the focus arch: a band half a ring
   round, open to the edge, the lens's distance along it, dragged; the distance by the red marker.
   The record button (pale at rest, bright with a breathing glow while recording) and the still

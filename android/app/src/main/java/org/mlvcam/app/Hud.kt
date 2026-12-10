@@ -978,6 +978,9 @@ class InfoBalloon(context: Context) : View(context) {
     }
     var warn = false
         set(v) { if (field != v) { field = v; invalidate() } }
+    // (the status bar's text a little smaller when portrait's row is short of room)
+    var scale = 1f
+        set(v) { if (field != v) { field = v; paint.textSize = 11f * v * context.resources.displayMetrics.scaledDensity; invalidate() } }
 
     init {
         background = panelDrawable(this, 15f)
@@ -991,8 +994,9 @@ class InfoBalloon(context: Context) : View(context) {
         invalidate()
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-        setMeasuredDimension(kotlin.math.ceil(paint.measureText("Info")).toInt() + dpi(16f), dpi(30f))
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(
+        if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(widthMeasureSpec)
+        else kotlin.math.ceil(paint.measureText("Info")).toInt() + dpi(16f), dpi(30f))
 
     override fun onDraw(c: Canvas) {
         paint.color = if (warn) Look.WARN else Look.TEXT
@@ -1043,6 +1047,8 @@ class MuteButton(context: Context) : View(context) {
 // it needs
 class Balloons(context: Context, private val centred: Boolean) : ViewGroup(context) {
     private val gap get() = dpi(4f)
+    // a balloon's width set from outside (0: its own)
+    var fixedWidth: ((View) -> Int)? = null
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -1054,7 +1060,8 @@ class Balloons(context: Context, private val centred: Boolean) : ViewGroup(conte
         for (k in 0 until childCount) {
             val v = getChildAt(k)
             if (v.visibility == GONE) continue
-            v.measure(any, any)
+            val fw = fixedWidth?.invoke(v) ?: 0
+            v.measure(if (fw > 0) MeasureSpec.makeMeasureSpec(fw, MeasureSpec.EXACTLY) else any, any)
             if (lines == 0 || (x > 0 && x + v.measuredWidth > w)) {
                 if (lines > 0) height += lineH + gap
                 lines++
@@ -1465,12 +1472,13 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         clipChildren = false
         focusModes.items = listOf("AF-C", "AF-S", "MF")
         soundBalloon.addView(mute, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
-        soundBalloon.addView(meter, LinearLayout.LayoutParams(dpi(74f), dpi(22f)))   // (portrait: shorter, onMeasure)
+        soundBalloon.addView(meter, LinearLayout.LayoutParams(0, dpi(22f), 1f))   // (the balloon's rest: its width set in onMeasure)
         for (v in listOf(focus, topRow, bottomRow, alerts, record, still, details)) addView(v)
         // (the status's last balloons: the info's, the sound's, the player's)
         bottomRow.addView(infoBalloon)
         bottomRow.addView(soundBalloon)
         bottomRow.addView(play)
+        bottomRow.fixedWidth = { v -> bottomWidths[v] ?: 0 }
         infoBalloon.setOnClickListener { toggleInfo() }
         play.setOnClickListener { files.performClick() }
         mute.isActivated = !sound.isChecked
@@ -1874,11 +1882,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         val w = if (landscape) sh else sw
         val h = if (landscape) sw else sh
         setMeasuredDimension(w, h)
-        // (the status bar fits portrait's width: the meter shorter there)
-        val meterW = dpi(if (landscape) 74f else 30f)
-        if (meter.layoutParams.width != meterW) meter.layoutParams = meter.layoutParams.apply { width = meterW }
         val side = side()
         val inner = w - 2 * side
+        fitBottom(inner)
         val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         fun at(v: View, width: Int, height: Int) = v.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
         // the rows: the width between the margins, their balloons centred
@@ -1905,6 +1911,63 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     }
 
     // the margin at either side, the same both sides (the larger: the camera's hole's)
+    // The status bar's widths: the recording's state and the sound's balloon one width (the long
+    // ones), MLV, Assist and Info another (the widest of their texts), the player's its own; in one
+    // row. Landscape: the long ones 140 dp; portrait: the row's rest (its text a little smaller,
+    // down to 85%, if even their own won't fit)
+    private val bottomWidths = HashMap<View, Int>()
+    private val textScaled = java.util.WeakHashMap<View, Float>()
+    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Look.SANS
+        textSize = 11f * context.resources.displayMetrics.scaledDensity
+        letterSpacing = 0.03f
+        fontFeatureSettings = "tnum"
+    }
+
+    private fun fitBottom(inner: Int) {
+        bottomWidths.clear()
+        val gap = dpi(4f)
+        val soundOwn = dpi(30f) + dpi(16f)   // (the mute button, the balloon's padding)
+        val meterMin = dpi(if (landscape) 74f else 30f)
+        val segs = lastBottom
+        val n = bottomRow.childCount - 3
+        var scale = 1f
+        var long = soundOwn + meterMin
+        if (segs.size == 3 && n == 3) {
+            fun widest(texts: List<String>) = texts.maxOf { basePaint.measureText(it) }
+            val stateText = widest(segs[0].samples + segs[0].text)
+            val shortText = max(max(widest(segs[1].samples + segs[1].text), widest(segs[2].samples + segs[2].text)), widest(listOf("Info")))
+            var short: Int
+            while (true) {
+                val pad = 2 * dp(6f) * scale
+                short = kotlin.math.ceil(shortText * scale + pad).toInt()
+                val need = max(kotlin.math.ceil(stateText * scale + pad).toInt(), soundOwn + meterMin)
+                val room = (inner - 3 * short - play.measuredWidthOr(dpi(40f)) - 5 * gap) / 2
+                if (room >= need || scale <= 0.851f) {
+                    long = if (landscape) max(need, min(room, dpi(140f))) else max(need, room)
+                    break
+                }
+                scale -= 0.025f
+            }
+            for (k in 0 until 3) {
+                val t = bottomRow.getChildAt(k) as TextView
+                // (set once a scale: the size read back isn't the one set at a large font)
+                if (textScaled[t] != scale) { t.textSize = 11f * scale; textScaled[t] = scale }
+                val pad = (dp(6f) * scale).toInt()
+                if (t.paddingLeft != pad) t.setPadding(pad, 0, pad, 0)
+                bottomWidths[t] = if (k == 0) long else short
+            }
+            bottomWidths[infoBalloon] = short
+        }
+        infoBalloon.scale = scale
+        bottomWidths[soundBalloon] = long
+    }
+
+    private fun View.measuredWidthOr(fallback: Int): Int {
+        if (measuredWidth == 0) measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        return if (measuredWidth > 0) measuredWidth else fallback
+    }
+
     private fun side(): Int {
         val ins = insets()
         return max(ins[0], ins[2]) + dpi(10f)
