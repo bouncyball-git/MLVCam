@@ -848,6 +848,7 @@ class MainActivity : Activity() {
         // (the preview keeps its last frame until the new session's first, then takes its shape)
         preview.beginSwitch()
         worker.execute {
+            if (!cameraOpen || openGen.get() != gen) return@execute   // (closed meanwhile: the preview maybe released)
             preview.setBufferSize(ps.width, ps.height)
             // a camera just let go of (another app, our last process) can be busy for a moment
             var e = ""

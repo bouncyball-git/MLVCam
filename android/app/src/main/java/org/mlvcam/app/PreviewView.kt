@@ -117,9 +117,12 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         boundaryNs = -1
     }
 
-    // The stream's size for the next session: before it's made (the camera's worker)
+    // The stream's size for the next session: before it's made (the camera's worker; on the GL
+    // thread, waited for: never on a texture release() has let go of)
     fun setBufferSize(w: Int, h: Int) {
-        texture?.setDefaultBufferSize(w, h)
+        val done = java.util.concurrent.CountDownLatch(1)
+        if (gl.post { texture?.setDefaultBufferSize(w, h); done.countDown() })   // (false: released)
+            done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
     }
 
     // The new session made: its frames are those after `boundary` (its sensor timestamp), its
@@ -170,6 +173,7 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
     fun release() {
         gl.post {
             texture?.release()
+            texture = null
             cameraSurface?.release()
             if (display != EGL14.EGL_NO_DISPLAY) {
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)

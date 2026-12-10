@@ -903,10 +903,42 @@ void Camera::OnIdleImage(void* self, AImageReader* reader) {
     while (AImageReader_acquireNextImage(reader, &image) == AMEDIA_OK && image) AImage_delete(image), image = nullptr;
 }
 
+void Camera::OnSessionActive(void* self, ACameraCaptureSession* s) {
+    auto* c = static_cast<Camera*>(self);
+    std::lock_guard<std::mutex> lk(c->busyMutex_);
+    c->busySessions_.insert(s);
+}
+
+void Camera::OnSessionReady(void* self, ACameraCaptureSession* s) {
+    auto* c = static_cast<Camera*>(self);
+    {
+        std::lock_guard<std::mutex> lk(c->busyMutex_);
+        c->busySessions_.erase(s);
+    }
+    c->busyCv_.notify_all();
+}
+
+void Camera::OnSessionClosed(void* self, ACameraCaptureSession* s) { OnSessionReady(self, s); }
+
+// A session's repeating request stopped, its requests in flight let finish (at most a second),
+// then the session closed. (Closed at once and its reader deleted, those requests' buffers fail;
+// their errors come after the next session is made without that stream, and the NDK, not knowing
+// the stream, puts the whole device in error: the next open then fails, its device opened again.)
+void Camera::StopAndDrain(ACameraCaptureSession* s) {
+    ACameraCaptureSession_stopRepeating(s);
+    {
+        std::unique_lock<std::mutex> lk(busyMutex_);
+        if (!busyCv_.wait_for(lk, std::chrono::seconds(1), [&] { return !busySessions_.count(s); }))
+            LOGI("a session's requests not finished in 1 s: closed anyway");
+    }
+    ACameraCaptureSession_close(s);
+    std::lock_guard<std::mutex> lk(busyMutex_);
+    busySessions_.erase(s);   // (its pointer may come again: a new session's)
+}
+
 void Camera::CloseIdle() {
     if (idleSession_) {
-        ACameraCaptureSession_stopRepeating(idleSession_);
-        ACameraCaptureSession_close(idleSession_);
+        StopAndDrain(idleSession_);
         idleSession_ = nullptr;
     }
     if (idleRequest_) {
@@ -941,8 +973,7 @@ void Camera::close() {
 void Camera::CloseSession() {
     CloseIdle();
     if (session_) {
-        ACameraCaptureSession_stopRepeating(session_);
-        ACameraCaptureSession_close(session_);
+        StopAndDrain(session_);
         session_ = nullptr;
     }
     if (request_) {

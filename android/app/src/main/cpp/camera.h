@@ -26,6 +26,7 @@
 #include <media/NdkImageReader.h>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -217,9 +218,14 @@ private:
     void Result(PhoneFrame f);
     static void OnDisconnected(void* self, ACameraDevice*);
     static void OnError(void* self, ACameraDevice*, int error);
-    static void OnSessionClosed(void*, ACameraCaptureSession*) {}
-    static void OnSessionReady(void*, ACameraCaptureSession*) {}
-    static void OnSessionActive(void*, ACameraCaptureSession*) {}
+    // (which sessions have requests in flight: StopAndDrain waits for none)
+    static void OnSessionClosed(void* self, ACameraCaptureSession* s);
+    static void OnSessionReady(void* self, ACameraCaptureSession* s);
+    static void OnSessionActive(void* self, ACameraCaptureSession* s);
+    void StopAndDrain(ACameraCaptureSession* s);
+    std::mutex busyMutex_;
+    std::condition_variable busyCv_;
+    std::set<ACameraCaptureSession*> busySessions_;
 
     bool ReadCharacteristics(const ACameraMetadata* c, std::string* error);
     // the sensor's CFA positions; what `result` lacks from `fallback` (a physical camera's: the logical's)
