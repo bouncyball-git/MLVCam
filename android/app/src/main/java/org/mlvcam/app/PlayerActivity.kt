@@ -324,7 +324,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     // --- a swipe to the clip before or after (fitted, not zoomed): the picture follows the finger
-    // (held back where there's none that way); let go past a quarter of the screen, or flung, it
+    // (held back where there's none that way); let go past 15 % of the screen (at most 120 dp), or flicked, it
     // goes on out and the clip that way opens; else it springs back. Left: the next (older), as ›. ---
 
     private var swiping = false
@@ -352,7 +352,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun swipeFling(vx: Float, vy: Float): Boolean {
-        if (scale > 1.02f || kotlin.math.abs(vx) < dpi(500f) || kotlin.math.abs(vx) < kotlin.math.abs(vy)) return false
+        if (scale > 1.02f || kotlin.math.abs(vx) < dpi(250f) || kotlin.math.abs(vx) < kotlin.math.abs(vy)) return false
         flung = if (vx < 0) -1 else 1
         return true
     }
@@ -362,11 +362,13 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         val f = if (flung != 0 && (flung < 0) == (totalX < 0)) flung else 0
         flung = 0
         // (a quick one: flung, far enough and sideways, though no drag was reported)
-        val quick = f != 0 && scale <= 1.02f && kotlin.math.abs(totalX) > dpi(48f) && kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.5f
+        val quick = f != 0 && scale <= 1.02f && kotlin.math.abs(totalX) > dpi(32f) && kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.5f
         if (!swiping && !quick) return
         swiping = false
         val dx = if (frame.translationX != 0f) frame.translationX else totalX
-        val way = if (f != 0) f else if (kotlin.math.abs(dx) > root.width * 0.25f) (if (dx < 0) -1 else 1) else 0
+        // (far enough: 15 % of the width, at most 120 dp; a light swipe does)
+        val enough = minOf(root.width * 0.15f, dpi(120f).toFloat())
+        val way = if (f != 0) f else if (kotlin.math.abs(dx) > enough) (if (dx < 0) -1 else 1) else 0
         val target = when {
             way < 0 && dx <= 0 -> after
             way > 0 && dx >= 0 -> before
@@ -375,7 +377,12 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         frame.animate().cancel()
         android.util.Log.i("MLVCam", "swipe: ${totalX.toInt()} px, flung $f, way $way: ${target?.name ?: "back"}" +
             if (way != 0 && target == null) " (none that way${if (!neighboursKnown) ": not known yet" else ""})" else "")
-        if (target != null) frame.animate().translationX(way * root.width.toFloat()).setDuration(140).withEndAction { go(target) }.start()
+        if (target != null) {
+            // (on from where the finger left it: the time by the way still to go)
+            val left = kotlin.math.abs(way * root.width - frame.translationX) / root.width.coerceAtLeast(1)
+            frame.animate().translationX(way * root.width.toFloat()).setDuration((60 + 160 * left).toLong())
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).withEndAction { go(target) }.start()
+        }
         else frame.animate().translationX(0f).setDuration(180).start()
     }
 

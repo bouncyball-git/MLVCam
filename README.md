@@ -375,7 +375,7 @@ frame on, to the end, the clip after (the browser's order), ⓘ: the file's info
 record, colour, the first frame's exposure and focus, the blocks; a still's: size, bits,
 compression, camera, EXIF's exposure, colour; for both its size, date and place). Fitted (not zoomed), a swipe left
 or right goes to the clip after or before, stills too: the picture follows the finger, and let go
-past a quarter of the screen, or flung, it goes; else it springs back (held back where there's
+past 15 % of the screen (120 dp at most), or flicked, it goes; else it springs back (held back where there's
 none that way). Small and centred (no wider than 560
 dp), as low as the screen allows.
 
