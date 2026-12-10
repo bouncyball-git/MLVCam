@@ -211,6 +211,11 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
         program = makeProgram()
+        // (each sampler its own texture unit from the start: the camera's 0, the overlay's 1; two
+        // kinds on one unit and GL draws nothing)
+        GLES20.glUseProgram(program)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uImage"), 0)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uScope"), 1)
         GLES20.glGenTextures(1, t, 0)
         scopeTex = t[0]
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, scopeTex)
@@ -309,11 +314,11 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         // the aid: the overlay's texture, the stream's part of the raw frame
         val on = if (aid != 0 && scopeShown) aid else 0
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uAid"), on.toFloat())
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, scopeTex)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uScope"), 1)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         if (on != 0) {
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, scopeTex)
-            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uScope"), 1)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             val ap = shownW.toFloat() / shownH
             val ar = if (rawH > 0) rawW.toFloat() / rawH else ap
             val (kx, ky) = if (ap < ar) ap / ar to 1f else 1f to ar / ap

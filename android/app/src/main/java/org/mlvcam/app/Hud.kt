@@ -992,7 +992,7 @@ class InfoBalloon(context: Context) : View(context) {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-        setMeasuredDimension(kotlin.math.ceil(paint.measureText("Info")).toInt() + dpi(10f), dpi(30f))
+        setMeasuredDimension(kotlin.math.ceil(paint.measureText("Info")).toInt() + dpi(16f), dpi(30f))
 
     override fun onDraw(c: Canvas) {
         paint.color = if (warn) Look.WARN else Look.TEXT

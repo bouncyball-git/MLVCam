@@ -134,8 +134,9 @@ class AssistPanel(context: Context) : LinearLayout(context) {
         note.text = when (aid) {
             1 -> "from the RAW: white stripes from ${Assist.ZEBRAS[zebra].lowercase()} of the white level, red where clipped"
             2 -> "from the RAW: red clipped, yellow the last stop, pink a stop over grey, green grey, blue and purple the darkest"
-            else -> "all from the RAW: what is recorded, not the preview"
+            else -> ""
         }
+        note.visibility = if (note.text.isEmpty()) GONE else VISIBLE
     }
 }
 
