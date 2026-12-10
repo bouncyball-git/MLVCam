@@ -771,7 +771,7 @@ void Camera::KeepTransform(const ACameraMetadata* r) {
 
 bool Camera::setStabilization(bool on, std::string* error) {
     ois_ = on;
-    if (!request_) return true;   // (applied as the session starts)
+    if (!session_ || !request_) return true;   // (applied as the session starts)
     const uint8_t ois = on ? ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_ON : ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_OFF;
     ACaptureRequest_setEntry_u8(request_, ACAMERA_LENS_OPTICAL_STABILIZATION_MODE, 1, &ois);
     oisLogged_ = false;

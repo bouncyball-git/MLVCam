@@ -326,6 +326,17 @@ void WhiteBalance() {
             }
         }
     CHECK(ok);
+    // (a calibration whose neutrals go negative along the search: a temperature, or none, never NaN)
+    {
+        PhoneCamera odd;
+        const int m[9] = {-10000, 0, 0, 0, 10000, 0, 0, 0, 10000};   // (red's negative: its log NaN)
+        for (int i = 0; i < 9; ++i) odd.colorMatrix1[i] = {m[i], 10000};
+        odd.illuminant1 = 21;
+        const double n[3] = {0.5, 1, 0.7};
+        const auto t = color::temperatureOf(odd, n);
+        CHECK(std::isfinite(t.kelvin) && std::isfinite(t.tint));
+        CHECK(std::isfinite(color::kelvinOf(odd, n)));
+    }
     const auto magenta = color::neutralAt(c, 5000, 30), green = color::neutralAt(c, 5000, -30);
     CHECK(magenta[0] > green[0] && magenta[2] > green[2]);   // (magenta light: R and B up against G)
     const auto warm = color::neutralAt(c, 3000), cool = color::neutralAt(c, 7500);

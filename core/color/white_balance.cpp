@@ -143,6 +143,9 @@ Temperature temperatureOf(const PhoneCamera& camera, const double neutral[3]) {
         const double e = f[0] * f[0] + f[1] * f[1];
         if (e < best) best = e, m = k;
     }
+    // (a calibration whose neutrals go negative there, their logs NaN: none on the locus, none at
+    // all; a step that isn't finite, the search ends where it was)
+    if (best == 1e300) return {};
     for (int i = 0; i < 20; ++i) {
         double f0[2], fm[2], ft[2];
         residual(m, t, f0);
@@ -153,9 +156,12 @@ Temperature temperatureOf(const PhoneCamera& camera, const double neutral[3]) {
         const double bb = (fm[1] - f0[1]) / 0.5, d = (ft[1] - f0[1]) / 0.5;
         const double det = a * d - c * bb;
         if (std::fabs(det) < 1e-18) break;
-        m = std::clamp(m - (d * f0[0] - c * f0[1]) / det, lo, hi);
-        t = std::clamp(t - (a * f0[1] - bb * f0[0]) / det, -150.0, 150.0);
+        const double nm = m - (d * f0[0] - c * f0[1]) / det, nt = t - (a * f0[1] - bb * f0[0]) / det;
+        if (!std::isfinite(nm) || !std::isfinite(nt)) break;
+        m = std::clamp(nm, lo, hi);
+        t = std::clamp(nt, -150.0, 150.0);
     }
+    if (!std::isfinite(m) || !std::isfinite(t)) return {};
     return {1e6 / m, t};
 }
 
