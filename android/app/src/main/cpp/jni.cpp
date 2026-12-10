@@ -57,6 +57,68 @@ bool gSound = false;                // (under gMutex)
 
 JavaVM* gVm = nullptr;
 
+// Text between Java (UTF-16) and C++ (UTF-8), converted here: JNI's own "UTF" is modified UTF-8
+// (an emoji six bytes, not four: a path with one names no file), and NewStringUTF aborts on bytes
+// that aren't (CheckJNI) where a file's names may be anything; those read as U+FFFD
+std::string Str(JNIEnv* env, jstring s) {
+    if (!s) return {};
+    const jsize n = env->GetStringLength(s);
+    std::u16string u(size_t(n), u'\0');
+    env->GetStringRegion(s, 0, n, reinterpret_cast<jchar*>(u.data()));
+    std::string out;
+    out.reserve(u.size());
+    for (size_t i = 0; i < u.size(); ++i) {
+        uint32_t cp = u[i];
+        if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < u.size() && u[i + 1] >= 0xDC00 && u[i + 1] < 0xE000)
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (u[++i] - 0xDC00);
+        else if (cp >= 0xD800 && cp < 0xE000)
+            cp = 0xFFFD;   // (a lone surrogate)
+        if (cp < 0x80) {
+            out += char(cp);
+        } else if (cp < 0x800) {
+            out += char(0xC0 | cp >> 6), out += char(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            out += char(0xE0 | cp >> 12), out += char(0x80 | ((cp >> 6) & 0x3F)), out += char(0x80 | (cp & 0x3F));
+        } else {
+            out += char(0xF0 | cp >> 18), out += char(0x80 | ((cp >> 12) & 0x3F));
+            out += char(0x80 | ((cp >> 6) & 0x3F)), out += char(0x80 | (cp & 0x3F));
+        }
+    }
+    return out;
+}
+
+jstring JStr(JNIEnv* env, const std::string& s) {
+    std::u16string u;
+    u.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        const uint8_t c = uint8_t(s[i]);
+        const int len = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0;
+        uint32_t cp = len == 1 ? c : len == 2 ? c & 0x1Fu : len == 3 ? c & 0x0Fu : c & 0x07u;
+        bool ok = len > 0 && i + size_t(len) <= s.size();
+        for (int k = 1; ok && k < len; ++k) {
+            const uint8_t d = uint8_t(s[i + size_t(k)]);
+            ok = (d & 0xC0) == 0x80;
+            cp = cp << 6 | (d & 0x3Fu);
+        }
+        // (no overlong forms, surrogates or past U+10FFFF)
+        if (ok && ((len == 3 && (cp < 0x800 || (cp >= 0xD800 && cp < 0xE000))) || (len == 4 && (cp < 0x10000 || cp > 0x10FFFF))))
+            ok = false;
+        if (!ok) {
+            u += u'\uFFFD';
+            ++i;
+            continue;
+        }
+        if (cp >= 0x10000) {
+            u += char16_t(0xD800 + ((cp - 0x10000) >> 10));
+            u += char16_t(0xDC00 + ((cp - 0x10000) & 0x3FF));
+        } else {
+            u += char16_t(cp);
+        }
+        i += size_t(len);
+    }
+    return env->NewString(reinterpret_cast<const jchar*>(u.data()), jsize(u.size()));
+}
+
 // A FileOpener calling `opener` (org.mlvcam.app.FileOpener: open(name) -> a detached descriptor or
 // -1), from any thread (attached for the call, as the recorder's writer thread isn't)
 mlvcam::app::FileOpener Opener(JNIEnv* env, jobject opener) {
@@ -83,7 +145,7 @@ mlvcam::app::FileOpener Opener(JNIEnv* env, jobject opener) {
             if (error) *error = "can't attach to the VM";
             return -1;
         }
-        jstring n = e->NewStringUTF(name.c_str());
+        jstring n = JStr(e, name);
         int fd = e->CallIntMethod(ref->obj, ref->open, n);
         if (e->ExceptionCheck()) {
             e->ExceptionClear();
@@ -94,14 +156,6 @@ mlvcam::app::FileOpener Opener(JNIEnv* env, jobject opener) {
         if (fd < 0 && error) *error = "the drive refused it";
         return fd;
     };
-}
-
-std::string Str(JNIEnv* env, jstring s) {
-    if (!s) return {};
-    const char* c = env->GetStringUTFChars(s, nullptr);
-    std::string out(c ? c : "");
-    if (c) env->ReleaseStringUTFChars(s, c);
-    return out;
 }
 
 jboolean Fail(const std::string& e) {
@@ -514,7 +568,7 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_status(JNIEnv* env, jc
 // The last still written (as of the last status())
 JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_lastStill(JNIEnv* env, jclass) {
     std::lock_guard<std::mutex> lk(gTextMutex);
-    return env->NewStringUTF(gLastStill.c_str());
+    return JStr(env, gLastStill);
 }
 
 // The last error, once: of a call that returned false, else the camera's (as of the last status())
@@ -522,7 +576,7 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_lastError(JNIEnv* env, jcla
     std::lock_guard<std::mutex> lk(gTextMutex);
     std::string e;
     e.swap(gError.empty() ? gCameraError : gError);
-    return env->NewStringUTF(e.c_str());
+    return JStr(env, e);
 }
 
 // --- playback: players by their ids (each player screen its own) ---
@@ -766,7 +820,8 @@ void PhoneLines(std::string& o, const mlvcam::PhoneCamera& c, const mlvcam::Phon
         line("Facing", c.lensFacing == 0 ? "back" : c.lensFacing == 1 ? "front" : "external");   // (PCAM's: 0 back, 1 front)
         line("Lens", (c.focalLength > 0 ? Fmt("%.2f mm", c.focalLength) : "") + (c.aperture > 0 ? Fmt(" f/%.2f", c.aperture) : ""));
         if (c.sensorSize[0] > 0) line("Sensor", Fmt("%.2f × %.2f mm", c.sensorSize[0], c.sensorSize[1]));
-        line("Active array", Fmt("%d × %d", c.activeArray[2] - c.activeArray[0], c.activeArray[3] - c.activeArray[1]));
+        line("Active array", Fmt("%lld × %lld", (long long)c.activeArray[2] - c.activeArray[0],   // (a file's: past an int)
+                                 (long long)c.activeArray[3] - c.activeArray[1]));
         line("Recorded area", Fmt("%d, %d to %d, %d", c.recordedArea[0], c.recordedArea[1], c.recordedArea[2], c.recordedArea[3]));
         if (c.binX > 1 || c.binY > 1) line("Binning", Fmt("%d × %d", c.binX, c.binY));
         line("Sensor turned", Fmt("%d°", c.sensorOrientation));
@@ -818,7 +873,7 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_fileInfo(JNIEnv* env, jclas
         } else {
             ok = r.open(p, &err, false);
         }
-        if (!ok) return env->NewStringUTF(("#Error\nCan't read\t" + err + "\n").c_str());
+        if (!ok) return JStr(env, "#Error\nCan't read\t" + err + "\n");
         const auto& m = r.mlvi();
         const auto& ri = r.rawi();
         const double fps = m.sourceFpsDenom ? double(m.sourceFpsNom) / m.sourceFpsDenom : 0;
@@ -889,7 +944,7 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_fileInfo(JNIEnv* env, jclas
         if (fd >= 0) ::close(fd);
         mlvcam::dng::RawStill s;
         if (!mlvcam::dng::readStill(file.data(), file.size(), s, &err, false))
-            return env->NewStringUTF(("#Still\nRead by\tAndroid's decoder (" + err + ")\n").c_str());
+            return JStr(env, "#Still\nRead by\tAndroid's decoder (" + err + ")\n");
         o += "#Still\n";
         line("Format", "DNG");
         line("Size", Fmt("%d × %d", s.fileWidth, s.fileHeight));
@@ -907,7 +962,7 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_fileInfo(JNIEnv* env, jclas
         if (s.focalLength > 0) line("Focal length", Fmt("%.2f mm", s.focalLength));
         PhoneLines(o, s.camera, &s.frame, false);
     }
-    return env->NewStringUTF(o.c_str());
+    return JStr(env, o);
 }
 
 // Closes player `id` (its threads ended here, the map's lock let go)
@@ -936,7 +991,7 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerInfo(JNIEnv* env
 JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_playerText(JNIEnv* env, jclass, jint id) {
     const auto p = PlayerOf(id);
     const std::string t = p ? p->info().codec + "\n" + p->info().camera + "\n" + p->info().version : "";
-    return env->NewStringUTF(t.c_str());
+    return JStr(env, t);
 }
 
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerSurface(JNIEnv* env, jclass, jint id, jobject surface) {

@@ -21,7 +21,7 @@ fun interface FileOpener {
 
 class Drive(private val cr: ContentResolver, val tree: Uri) : FileOpener {
     private val rootId = DocumentsContract.getTreeDocumentId(tree)
-    private var folderId: String? = null
+    @Volatile private var folderId: String? = null   // (the writer thread's open() too)
 
     // The drive's name (its root's), or null if it isn't there
     fun label(): String? = try {

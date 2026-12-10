@@ -291,6 +291,28 @@ int main() {
         CHECK(worst <= 1 && off * 200 < values);
     }
 
+    // a damaged file's numbers (NaN, infinite): a finite look; and a NaN through the matrix to the
+    // curve's index (as int, undefined: on x86 INT_MIN, read far outside the curve; ASan's to see)
+    {
+        const float nan = std::nanf(""), inf = INFINITY;
+        PhoneFrame bad = f;
+        bad.black[0] = nan, bad.black[1] = inf, bad.black[2] = -inf;
+        bad.white = nan;
+        for (size_t i = 0; i < bad.shading.size(); i += 3) bad.shading[i] = i % 2 ? nan : -inf;
+        const play::Look lb = play::makeLook(cam, &bad, W, H, 10);
+        bool finite = true;
+        for (int p = 0; p < 4; ++p) finite = finite && std::isfinite(lb.black[p]) && std::isfinite(lb.scale[p]);
+        for (float v : lb.matrix) finite = finite && std::isfinite(v);
+        for (float v : lb.shading) finite = finite && std::isfinite(v);
+        CHECK(finite);
+        play::Look ln = l;
+        ln.matrix[0] = ln.matrix[4] = ln.matrix[8] = nan;
+        std::vector<uint32_t> full(size_t(W) * H);
+        play::renderHalf(Grey(0.18).data(), W, H, ln, out.data(), W / 2);
+        play::renderFull(Grey(0.18).data(), W, H, ln, full.data(), W);
+        CHECK(std::all_of(out.begin(), out.end(), [](uint32_t v) { return v >> 24 == 0xFF; }));
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

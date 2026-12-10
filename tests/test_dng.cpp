@@ -78,6 +78,50 @@ bool ReadIfd(const std::vector<uint8_t>& f, uint32_t at, Ifd& out) {
 
 uint32_t BE32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
 
+// IFD0's entry for `tag` made a double (type 12) of value `v`, stored past the end; false if none
+bool AsDouble(std::vector<uint8_t>& f, uint16_t tag, double v) {
+    uint32_t at;
+    std::memcpy(&at, f.data() + 4, 4);
+    uint16_t n;
+    std::memcpy(&n, f.data() + at, 2);
+    for (int i = 0; i < n; ++i) {
+        uint8_t* e = f.data() + at + 2 + i * 12;
+        uint16_t t;
+        std::memcpy(&t, e, 2);
+        if (t != tag) continue;
+        const uint16_t type = 12;
+        const uint32_t count = 1, off = uint32_t(f.size());
+        std::memcpy(e + 2, &type, 2);
+        std::memcpy(e + 4, &count, 4);
+        std::memcpy(e + 8, &off, 4);
+        uint8_t b[8];
+        std::memcpy(b, &v, 8);
+        f.insert(f.end(), b, b + 8);
+        return true;
+    }
+    return false;
+}
+
+// A damaged file's numbers out of any integer's range (a double too large, NaN, below 0):
+// refused or clamped, never converted out of range (undefined: UBSan's float-cast-overflow)
+void Damaged(const std::vector<uint8_t>& file) {
+    std::string error;
+    dng::RawStill r;
+    for (double v : {1e30, -1.0, std::nan("")}) {
+        for (uint16_t tag : {256, 258, 273, 279}) {   // (width, bits, the strip's place and length)
+            std::vector<uint8_t> f = file;
+            CHECK(AsDouble(f, tag, v));
+            CHECK(!dng::readStill(f.data(), f.size(), r, &error));
+        }
+        for (uint16_t tag : {50717, 50778, 274}) {   // (white level, illuminant, orientation: read anyway)
+            std::vector<uint8_t> f = file;
+            CHECK(AsDouble(f, tag, v));
+            CHECK(dng::readStill(f.data(), f.size(), r, &error));
+            CHECK(r.frame.white >= 1 && r.frame.white <= 65535);
+        }
+    }
+}
+
 void Check(const std::string& dir, int bits, uint32_t cfa, bool lossless, size_t padding, int orientation) {
     const int w = 320, h = 240;
     const size_t stride = w + padding;
@@ -239,6 +283,7 @@ void Check(const std::string& dir, int bits, uint32_t cfa, bool lossless, size_t
     dng::RawStill t;
     CHECK(dng::readStill(f.data(), f.size(), t, &error, false));
     CHECK(t.raw.empty() && t.width == rw && t.fileWidth == w && t.iso == r.iso && t.frame.white == r.frame.white);
+    if (bits == 12 && !lossless) Damaged(f);
 }
 
 }  // namespace

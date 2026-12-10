@@ -92,12 +92,12 @@ class MainActivity : Activity() {
     private var freeCrop = intArrayOf(0, 0, 0, 0)
     private var freeRatio = 0f
     private var rawBits = 10   // (the camera's, lately: the data rate's estimate)
-    private var wbIndex = 0    // WBS
+    @Volatile private var wbIndex = 0    // WBS (the worker reads it, and wbR, wbB: applyWb)
     private var wbBoxX = 0.5f              // Manual's box: its centre (the raw frame's fractions)
     private var wbBoxY = 0.5f
     private var wbBoxSize = MEASURE_SIZE   // (its side, of the frame's height: a pinch sets it)
     private var lastAutoKelvin = 5600      // (auto's, lately: Manual's sliders start there)
-    private var wbR = 0f                   // Manual's neutral measured (R/G, B/G; 0: none yet)
+    @Volatile private var wbR = 0f                 // Manual's neutral measured (R/G, B/G; 0: none yet)
     private val beeps by lazy { Beeps(this) }
     private val load by lazy { Load(this) }
     // the exposure aids and scopes (Assist): the aid (0 off, 1 zebras, 2 false colour), zebras'
@@ -114,7 +114,7 @@ class MainActivity : Activity() {
     private var focusAskedAt = 0L
     private var focusScanning = false
     private var pendingStart: Runnable? = null   // (a recording's start, after its sound)
-    private var wbB = 0f
+    @Volatile private var wbB = 0f
     @Volatile private var wbQueued = false   // (the worker sets the latest, once)
     private var fps = 30
     // exposure: auto (AE, AE lock as the box says) unless ISO and shutter are set: manual
@@ -157,6 +157,8 @@ class MainActivity : Activity() {
 
     private var resumed = false
     @Volatile private var cameraOpen = false
+    // (each open's number: a later open, a standby or a close stops an earlier's retries)
+    private val openGen = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var recording = false
     @Volatile private var saving = false   // a recording's last frames being written
     private var lastStillShown = ""
@@ -842,6 +844,7 @@ class MainActivity : Activity() {
         val (w, h, f) = Triple(size.width, size.height, fps)
         cameraOpen = true
         standby = false   // (the same camera: its device taken up again)
+        val gen = openGen.incrementAndGet()
         // (the preview keeps its last frame until the new session's first, then takes its shape)
         preview.beginSwitch()
         worker.execute {
@@ -849,7 +852,7 @@ class MainActivity : Activity() {
             // a camera just let go of (another app, our last process) can be busy for a moment
             var e = ""
             for (attempt in 0 until 5) {
-                if (!cameraOpen) return@execute
+                if (!cameraOpen || openGen.get() != gen) return@execute
                 if (Native.open(cam.id, cam.physicalId, Build.MANUFACTURER, Build.MODEL, f, w, h, surface)) {
                     preview.endSwitch(ps.width, ps.height, Native.sessionStart())
                     val fi = Native.focusInfo()
@@ -860,8 +863,11 @@ class MainActivity : Activity() {
                 Log.w(TAG, "open: $e")
                 Thread.sleep(400)
             }
-            cameraOpen = false
-            ui.post { toast("Camera: $e") }
+            ui.post {   // (unless another open or a close came meanwhile: that one's state kept)
+                if (openGen.get() != gen) return@post
+                cameraOpen = false
+                toast("Camera: $e")
+            }
         }
     }
 
@@ -889,6 +895,7 @@ class MainActivity : Activity() {
     private fun standbyCamera() {
         if (!cameraOpen || recording || saving) return
         cameraOpen = false
+        openGen.incrementAndGet()
         standby = true
         worker.execute { Native.standby() }
     }
@@ -897,6 +904,7 @@ class MainActivity : Activity() {
         if (!cameraOpen && !standby) return
         standby = false
         cameraOpen = false
+        openGen.incrementAndGet()
         val starting = pendingStart?.also { ui.removeCallbacks(it); pendingStart = null } != null
         val wasRecording = recording && !starting   // (one not begun yet, in its sound: nothing to stop)
         recording = false

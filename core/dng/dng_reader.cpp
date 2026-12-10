@@ -142,6 +142,10 @@ bool ReadIfd(const uint8_t* data, size_t size, uint32_t at, std::map<uint16_t, E
     return true;
 }
 
+// A file's number taken as a whole number in [lo, hi], else `bad` (a damaged file's: NaN, out of
+// range; converted as it was, undefined)
+double InRange(double v, double lo, double hi, double bad) { return v >= lo && v <= hi ? v : bad; }
+
 std::string Text(const std::map<uint16_t, Entry>& tags, uint16_t tag) {
     auto it = tags.find(tag);
     if (it == tags.end() || it->second.type != kAscii) return {};
@@ -164,8 +168,8 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
     };
     if (!tags.count(50706)) return fail("not a DNG");
     if (num(262) != 32803) return fail("not a CFA image in IFD0");
-    const int w = int(num(256)), h = int(num(257)), bits = int(num(258));
-    const int compression = int(num(259));
+    const int w = int(InRange(num(256), 0, 20000, 0)), h = int(InRange(num(257), 0, 20000, 0));
+    const int bits = int(InRange(num(258), 0, 16, 0)), compression = int(InRange(num(259), 0, 65535, 0));
     if (w < 2 || h < 2 || (w & 1) || (h & 1) || w > 20000 || h > 20000 || bits < 8 || bits > 16) return fail("an image not read here");
     if (!tags.count(273) || !tags.count(279) || tags.at(273).count != 1 || tags.at(279).count != 1)
         return fail("not one strip");
@@ -190,8 +194,10 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
         for (int k = 0; k < 4; ++k) out.pattern += names[c[k]];
     }
     const uint32_t cfa = MLV_CFA_RGGB;
-    const uint32_t offset = uint32_t(num(273)), length = uint32_t(num(279));
-    if (offset > size || length > size - offset) return fail("the image past the end");
+    const double stripAt = num(273), stripBytes = num(279);
+    if (!(stripAt >= 0 && stripBytes >= 0 && stripAt <= double(size) && stripBytes <= double(size) - stripAt))
+        return fail("the image past the end");
+    const size_t offset = size_t(stripAt), length = size_t(stripBytes);
     const uint8_t* image = data + offset;
 
     out.fileWidth = w;
@@ -253,15 +259,16 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
         c.flags |= PhoneCamera::kForward;
         Matrix(tags, 50965, c.forward2);
     }
-    c.illuminant1 = uint16_t(num(50778, 21));
-    c.illuminant2 = uint16_t(num(50779, 0));
-    f.white = float(std::clamp(num(50717, (1 << bits) - 1), 1.0, 65535.0));
+    c.illuminant1 = uint16_t(InRange(num(50778, 21), 0, 65535, 21));
+    c.illuminant2 = uint16_t(InRange(num(50779, 0), 0, 65535, 0));
+    const double white = num(50717, (1 << bits) - 1);
+    f.white = float(std::isnan(white) ? (1 << bits) - 1 : std::clamp(white, 1.0, 65535.0));
     c.whiteLevel = uint16_t(f.white);
     if (auto it = tags.find(50714); it != tags.end()) {
         // per CFA position (a 2x2 repeat), or one for all
         for (uint32_t i = 0; i < 4; ++i) {
             const uint32_t at = (((i >> 1) + ry) & 1) * 2 + (((i & 1) + rx) & 1);   // (i's place in the file)
-            f.black[i] = float(Value(it->second, it->second.count >= 4 ? at : 0));
+            f.black[i] = float(InRange(Value(it->second, it->second.count >= 4 ? at : 0), 0, 65535, 0));
         }
     }
     if (auto it = tags.find(50728); it != tags.end() && it->second.count == 3)
@@ -274,15 +281,16 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
     out.dateTime = Text(tags, 306);
     if (auto it = tags.find(34665); it != tags.end()) {
         std::map<uint16_t, Entry> exif;
-        if (ReadIfd(data, size, uint32_t(Value(it->second, 0)), exif)) {
+        const double exifAt = InRange(Value(it->second, 0), 0, double(size), double(size));   // (past the end: none)
+        if (exifAt < double(size) && ReadIfd(data, size, uint32_t(exifAt), exif)) {
             auto at = [&](uint16_t tag) { auto e = exif.find(tag); return e == exif.end() ? 0.0 : Value(e->second, 0); };
             out.exposureTime = at(33434);
             out.fNumber = at(33437);
-            out.iso = int(at(34855));
+            out.iso = int(InRange(at(34855), 0, 1e9, 0));
             out.focalLength = at(37386);
         }
     }
-    switch (int(num(274, 1))) {
+    switch (int(InRange(num(274, 1), 0, 65535, 1))) {
         case 6: out.rotation = 90; break;
         case 3: out.rotation = 180; break;
         case 8: out.rotation = 270; break;

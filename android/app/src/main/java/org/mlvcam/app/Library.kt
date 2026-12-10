@@ -104,10 +104,14 @@ object Library {
         } catch (e: Exception) {
             null
         } ?: return Thumb(null, null)
+        // (each written whole, then renamed: one cut short, the browser closed meanwhile, not taken)
         try {
-            png.outputStream().use { made.bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val pngPart = File(dir, png.name + ".part")
+            pngPart.outputStream().use { made.bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val f = made.facts!!
-            txt.writeText("${f.width} ${f.height} ${f.frames} ${f.fps} ${if (f.sound) 1 else 0} ${f.codec} ${f.version}")
+            val txtPart = File(dir, txt.name + ".part")
+            txtPart.writeText("${f.width} ${f.height} ${f.frames} ${f.fps} ${if (f.sound) 1 else 0} ${f.codec} ${f.version}")
+            if (!pngPart.renameTo(png) || !txtPart.renameTo(txt)) png.delete()
         } catch (_: Exception) {
         }
         return made

@@ -46,6 +46,7 @@ void Values(const Rational* r, double* out) {
 }
 
 // XYZ (D50) to linear sRGB (D65, Bradford), and XYZ (D65) to linear sRGB
+constexpr double kIdentity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
 constexpr double kXyzD50ToSrgb[9] = {3.1338561, -1.6168667, -0.4906146, -0.9787684, 1.9161415, 0.0334540,
                                      0.0719453, -0.2289914, 1.4052427};
 constexpr double kXyzD65ToSrgb[9] = {3.2404542, -1.5371385, -0.4985314, -0.9692660, 1.8760108, 0.0415560,
@@ -65,11 +66,18 @@ const uint8_t* SrgbCurve() {
     return curve.data();
 }
 
+// v in [0, 1] as an index of the curve (0 to 4096); NaN 0 (std::clamp keeps a NaN, and a NaN
+// converted to an int is undefined: on x86 INT_MIN, an index far outside the curve)
+inline int CurveIndex(float v) { return v > 0 ? int((v < 1 ? v : 1) * 4096) : 0; }
+
 }  // namespace
 
 Look makeLook(const PhoneCamera& camera, const PhoneFrame* frame, int width, int height, int bits) {
     Look l;
-    const float white = frame && frame->white > 0 ? frame->white : camera.whiteLevel ? camera.whiteLevel : float((1 << bits) - 1);
+    // (a damaged file's numbers, NaN or infinite, not taken: the levels, the matrix, the maps)
+    const float white = frame && frame->white > 0 && std::isfinite(frame->white) ? frame->white
+                        : camera.whiteLevel                                   ? camera.whiteLevel
+                                                                              : float((1 << bits) - 1);
     // the white balance as shot: the camera's values of a neutral; green 1
     double neutral[3] = {1, 1, 1};
     if (frame)
@@ -77,14 +85,15 @@ Look makeLook(const PhoneCamera& camera, const PhoneFrame* frame, int width, int
             if (frame->asShotNeutral[c].value() > 0) neutral[c] = frame->asShotNeutral[c].value();
     const double wb[3] = {neutral[1] / neutral[0], 1, neutral[1] / neutral[2]};
     for (int p = 0; p < 4; ++p) {
-        l.black[p] = frame ? frame->black[p] : 0;
+        l.black[p] = frame && std::isfinite(frame->black[p]) ? std::clamp(frame->black[p], 0.0f, white) : 0;
         const int channel = p == 0 ? 0 : p == 3 ? 2 : 1;
         l.scale[p] = float(wb[channel] / std::max(1.0f, white - l.black[p]));
     }
 
     // white-balanced camera RGB to sRGB: the forward matrix (to XYZ D50) of the daylight
     // illuminant if there are two, else the colour matrix's inverse (it takes XYZ to the camera's)
-    double m[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    double m[9];
+    std::copy_n(kIdentity, 9, m);
     const bool two = camera.flags & PhoneCamera::kIlluminant2;
     const bool second = two && camera.illuminant2 == 21;   // (D65)
     if ((camera.flags & PhoneCamera::kForward) && Given(second ? camera.forward2 : camera.forward1)) {
@@ -106,6 +115,8 @@ Look makeLook(const PhoneCamera& camera, const PhoneFrame* frame, int width, int
             }
         }
     }
+    if (!std::all_of(m, m + 9, [](double v) { return std::isfinite(v) && std::fabs(v) < 1e6; }))
+        std::copy_n(kIdentity, 9, m);
     for (int i = 0; i < 9; ++i) l.matrix[i] = float(m[i]);
 
     // the shading map over the active array, the frame's cells on it
@@ -113,16 +124,18 @@ Look makeLook(const PhoneCamera& camera, const PhoneFrame* frame, int width, int
         frame->shading.size() == size_t(frame->mapWidth) * frame->mapHeight * 4) {
         const int* a = camera.activeArray;
         const int* r = camera.recordedArea;
-        const double aw = a[2] - a[0], ah = a[3] - a[1];
+        // (in double: a file's numbers, their differences past an int's range)
+        const double aw = double(a[2]) - a[0], ah = double(a[3]) - a[1];
         if (aw > 0 && ah > 0 && r[2] > r[0] && r[3] > r[1]) {
             l.mapWidth = frame->mapWidth;
             l.mapHeight = frame->mapHeight;
             l.shading = frame->shading;
-            const double cellW = (r[2] - r[0]) / double(width / 2), cellH = (r[3] - r[1]) / double(height / 2);
+            for (float& g : l.shading) g = std::isfinite(g) ? std::clamp(g, 0.0f, 256.0f) : 1.0f;
+            const double cellW = (double(r[2]) - r[0]) / (width / 2), cellH = (double(r[3]) - r[1]) / (height / 2);
             l.mapDx = cellW / aw * (l.mapWidth - 1);
-            l.mapX0 = (r[0] - a[0]) / aw * (l.mapWidth - 1);
+            l.mapX0 = (double(r[0]) - a[0]) / aw * (l.mapWidth - 1);
             l.mapDy = cellH / ah * (l.mapHeight - 1);
-            l.mapY0 = (r[1] - a[1]) / ah * (l.mapHeight - 1);
+            l.mapY0 = (double(r[1]) - a[1]) / ah * (l.mapHeight - 1);
         }
     }
 
@@ -147,9 +160,9 @@ inline void Cell(const uint16_t* r0, const uint16_t* r1, const float* black, con
     const float R = std::min(1.0f, (r0[0] - black[0]) * g[0]);
     const float G = std::min(1.0f, 0.5f * ((r0[1] - black[1]) * g[1] + (r1[0] - black[2]) * g[2]));
     const float B = std::min(1.0f, (r1[1] - black[3]) * g[3]);
-    i[0] = uint16_t(std::clamp(m[0] * R + m[1] * G + m[2] * B, 0.0f, 1.0f) * 4096);
-    i[1] = uint16_t(std::clamp(m[3] * R + m[4] * G + m[5] * B, 0.0f, 1.0f) * 4096);
-    i[2] = uint16_t(std::clamp(m[6] * R + m[7] * G + m[8] * B, 0.0f, 1.0f) * 4096);
+    i[0] = uint16_t(CurveIndex(m[0] * R + m[1] * G + m[2] * B));
+    i[1] = uint16_t(CurveIndex(m[3] * R + m[4] * G + m[5] * B));
+    i[2] = uint16_t(CurveIndex(m[6] * R + m[7] * G + m[8] * B));
 }
 
 // Each 2x2 cell's gain for each CFA position, a cell row at a time: the shading map's (down
@@ -391,9 +404,9 @@ void renderFull(const uint16_t* raw, int width, int height, const Look& l, uint3
                 }
                 // as renderHalf: clipped at white, the matrix, sRGB's curve
                 R = std::min(1.0f, R), G = std::min(1.0f, G), Bl = std::min(1.0f, Bl);
-                const int r = int(std::clamp(m[0] * R + m[1] * G + m[2] * Bl, 0.0f, 1.0f) * 4096);
-                const int gg = int(std::clamp(m[3] * R + m[4] * G + m[5] * Bl, 0.0f, 1.0f) * 4096);
-                const int b = int(std::clamp(m[6] * R + m[7] * G + m[8] * Bl, 0.0f, 1.0f) * 4096);
+                const int r = CurveIndex(m[0] * R + m[1] * G + m[2] * Bl);
+                const int gg = CurveIndex(m[3] * R + m[4] * G + m[5] * Bl);
+                const int b = CurveIndex(m[6] * R + m[7] * G + m[8] * Bl);
                 dst[x] = uint32_t(curve[r]) | uint32_t(curve[gg]) << 8 | uint32_t(curve[b]) << 16 | 0xFF000000u;
             }
         }
