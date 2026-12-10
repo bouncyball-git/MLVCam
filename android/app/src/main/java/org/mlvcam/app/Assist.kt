@@ -65,13 +65,6 @@ class AssistPanel(context: Context) : LinearLayout(context) {
     private var grey = 1
     private var scope = 0
     private val rows = mutableListOf<Pair<List<TextView>, () -> Int>>()
-    private val note = TextView(context).apply {
-        textSize = 10f
-        typeface = Look.SANS
-        setTextColor(Look.DIM)
-        gravity = Gravity.CENTER
-        setPadding(0, dpi(6f), 0, 0)
-    }
 
     init {
         orientation = VERTICAL
@@ -83,7 +76,6 @@ class AssistPanel(context: Context) : LinearLayout(context) {
         row("Zebras from", Assist.ZEBRAS, { zebra }) { zebra = it }
         row("Middle grey, stops under clip", Assist.GREYS, { grey }) { grey = it }
         row("Scope (a tap on it: the next)", Assist.SCOPES, { scope }) { scope = it }
-        addView(note)
         addView(panelDone(context) { done?.invoke() })
     }
 
@@ -131,12 +123,6 @@ class AssistPanel(context: Context) : LinearLayout(context) {
             c.setTextColor(if (on) Look.ON_TEXT else Look.TEXT)
             c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
         }
-        note.text = when (aid) {
-            1 -> "from the RAW: white stripes from ${Assist.ZEBRAS[zebra].lowercase()} of the white level, red where clipped"
-            2 -> "from the RAW: red clipped, yellow the last stop, pink a stop over grey, green grey, blue and purple the darkest"
-            else -> ""
-        }
-        note.visibility = if (note.text.isEmpty()) GONE else VISIBLE
     }
 }
 

@@ -320,8 +320,8 @@ that isn't the file's. The status bar's **Assist** opens their panel:
   colour, by the white-balanced luminance in stops under the clip (the colour matrix's, Rec.709's
   weights), the rest a grey picture: red clipped, yellow the last stop under it, pink a stop over
   middle grey (skin's highlights), green middle grey (±½ stop), blue 8 to 9 stops under the clip,
-  purple deeper (the noise). **Middle grey** where the panel says: 2½, 3½ (the default) or 4½ stops
-  under the clip.
+  purple deeper (the noise); its legend, in stops from the clip, in the **Info** panel while it's
+  on. **Middle grey** where the panel says: 2½, 3½ (the default) or 4½ stops under the clip.
 - **Scope**, in the top's left corner (a tap on it: the next): the **histogram** (each raw channel,
   not balanced, so each clips at the white: 12 stops under the clip to it, a tenth of a stop a
   bin, a bar at the right and "clip n%" for the clipped; counted by raw value, each value's count

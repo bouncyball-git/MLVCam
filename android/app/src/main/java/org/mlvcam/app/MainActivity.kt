@@ -1790,6 +1790,24 @@ class MainActivity : Activity() {
             if (s.recording && s.ringUsed * 2 > s.ringSize) alerts.add(Seg("BUFFER ${100 * s.ringUsed / s.ringSize.coerceAtLeast(1)}%", "rec", Look.WARN, samples = listOf("BUFFER 100%")))
             if (saving) alerts.add(Seg("saving…", "rec", Look.WARN))
             if (s.stillsPending > 0) alerts.add(Seg("still…", "rec"))
+            // (false colour on: its legend, in stops from the clip, middle grey where the panel says)
+            if (aid == 2) {
+                fun st(v: Float) = (if (v == Math.round(v).toFloat()) "${Math.round(v)}" else String.format(Locale.US, "%.1f", v)).replace("-", "−")
+                val g = Assist.GREY_AT[greyIndex]
+                add(more, "False colour, stops from clip\n")
+                for ((colour, text) in listOf(
+                    0xFFFF0000.toInt() to "clipped",
+                    0xFFFFEB00.toInt() to "${st(-1f)} to 0",
+                    0xFFFF8CBF.toInt() to "${st(g + 0.5f)} to ${st(g + 1.5f)}",
+                    0xFF40D940.toInt() to "${st(g - 0.5f)} to ${st(g + 0.5f)} grey",
+                    0xFF2659FF.toInt() to "${st(-9f)} to ${st(-8f)}",
+                    0xFF8C1ACC.toInt() to "under ${st(-9f)}")) {
+                    val at = more.length
+                    add(more, "■ ", colour)
+                    more.setSpan(android.text.style.RelativeSizeSpan(1.3f), at, at + 1, 0)
+                    add(more, text + "\n")
+                }
+            }
             // the details
             add(more, String.format(Locale.US, "RAW %dx%d %d-bit", s.rawWidth, s.rawHeight, s.bits))
             hud.infoWarn = infoWarn
