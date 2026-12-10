@@ -1,13 +1,17 @@
 // The file browser, over the camera (in the HUD's layer: turned with it): the recordings and
 // stills (Library's), newest first, each with its first frame and what it is; All / Videos /
-// Stills; a tap plays one (the player), a long press offers to delete it. A tap outside, ✕ or Back
-// closes it.
+// Stills; as a list (a row each: its picture, then what it is) or a grid (the pictures alone, the
+// length or DNG on each), the choice kept; a tap plays one (the player), a long press offers to delete it. A tap
+// outside, ✕ or Back closes it.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.text.TextUtils
 import android.util.LruCache
 import android.util.TypedValue
@@ -16,9 +20,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
+import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ListView
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -42,6 +46,8 @@ class FilesPanel(context: Context) : FrameLayout(context) {
     private var all = listOf<Library.Item>()
     private var shown = listOf<Library.Item>()
     private var filter = 0   // 0 all, 1 videos, 2 stills
+    private val prefs = context.getSharedPreferences("mlvcam", Context.MODE_PRIVATE)
+    private var grid = prefs.getBoolean("filesGrid", false)   // (pictures in columns, else rows)
     private var scanning = false
     private var asking: Library.Item? = null   // (to delete: asked)
     private val adapter by lazy { Adapter() }
@@ -69,6 +75,11 @@ class FilesPanel(context: Context) : FrameLayout(context) {
             setOnClickListener { filter = i; show() }
         }
     }
+    // (list or grid: shows the other, as its icon)
+    private val mode = ModeIcon(context).apply {
+        contentDescription = "list or grid"
+        setOnClickListener { setGrid(!grid); prefs.edit().putBoolean("filesGrid", grid).apply() }
+    }
     private val close = TextView(context).apply {
         text = "✕"
         textSize = 18f
@@ -78,10 +89,10 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         minHeight = dpx(36f)
         setOnClickListener { onClose?.invoke() }
     }
-    private val list = ListView(context).apply {
-        divider = null
+    private val list = GridView(context).apply {
         isVerticalScrollBarEnabled = true
         selector = android.graphics.drawable.ColorDrawable(0x00000000)
+        stretchMode = GridView.STRETCH_COLUMN_WIDTH
     }
     private val empty = TextView(context).apply {
         textSize = 13f
@@ -133,6 +144,7 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         }
         head.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         for (c in chips) head.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dpx(4f) })
+        head.addView(mode, LinearLayout.LayoutParams(dpx(36f), dpx(30f)).apply { marginStart = dpx(6f) })
         head.addView(close)
         card.addView(head)
         val body = FrameLayout(context)
@@ -143,7 +155,7 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         card.addView(ask)
         card.addView(foot)
         addView(card, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        list.adapter = adapter
+        setGrid(grid)
         list.setOnItemClickListener { _, _, pos, _ -> shown.getOrNull(pos)?.let { onPlay?.invoke(it) } }
         list.setOnItemLongClickListener { _, _, pos, _ ->
             asking = shown.getOrNull(pos)
@@ -164,6 +176,25 @@ class FilesPanel(context: Context) : FrameLayout(context) {
     }
 
     private fun dpx(v: Float) = context.dpx(v)
+
+    // As a list (one column of rows) or a grid (as many columns of pictures as fit, 104 dp at least)
+    private fun setGrid(on: Boolean) {
+        val first = list.firstVisiblePosition
+        grid = on
+        mode.grid = on
+        if (on) {
+            list.numColumns = GridView.AUTO_FIT
+            list.columnWidth = dpx(104f)
+            list.horizontalSpacing = dpx(6f)
+            list.verticalSpacing = dpx(6f)
+        } else {
+            list.numColumns = 1
+            list.horizontalSpacing = 0
+            list.verticalSpacing = 0
+        }
+        list.adapter = adapter   // (its views made again, the other kind)
+        list.setSelection(first)
+    }
 
     // Looks again (on opening, and back from the player)
     fun refresh() {
@@ -251,8 +282,11 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         override fun getCount() = shown.size
         override fun getItem(position: Int) = shown[position]
         override fun getItemId(position: Int) = position.toLong()
+        override fun getViewTypeCount() = 2
+        override fun getItemViewType(position: Int) = if (grid) 1 else 0
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            if (grid) return getTile(position, convertView)
             val row = (convertView ?: makeRow()).tag as Row
             val it = shown[position]
             val f = facts[it.key]
@@ -268,6 +302,51 @@ class FilesPanel(context: Context) : FrameLayout(context) {
             row.badge.text = if (it.isMlv) f?.let { x -> if (x.fps > 0) duration(x.frames / x.fps) else null } ?: "▶" else "DNG"
             return row.root
         }
+    }
+
+    private fun getTile(position: Int, convertView: View?): View {
+        val tile = (convertView ?: makeTile()).tag as Tile
+        val it = shown[position]
+        val f = facts[it.key]
+        val b = thumbs.get(it.key)
+        tile.image.setImageBitmap(b)
+        if (b == null) load(it)
+        tile.badge.text = if (it.isMlv) f?.let { x -> if (x.fps > 0) duration(x.frames / x.fps) else null } ?: "▶" else "DNG"
+        return tile.root
+    }
+
+    private class Tile(val root: View, val image: ImageView, val badge: TextView)
+
+    // (a grid's: its picture, 4:3 as wide as the column, the length or DNG on it)
+    private fun makeTile(): View {
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val tv = TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+            if (tv.resourceId != 0) foreground = context.getDrawable(tv.resourceId)
+        }
+        val frame = object : FrameLayout(context) {
+            override fun onMeasure(w: Int, h: Int) {
+                val width = MeasureSpec.getSize(w)
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(width * 3 / 4, MeasureSpec.EXACTLY))
+            }
+        }.apply { background = panelDrawable(this, 6f, 0xFF000000.toInt()) }
+        val image = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        val badge = TextView(context).apply {
+            textSize = 10f
+            typeface = Look.SANS_BOLD
+            setTextColor(Look.TEXT)
+            setPadding(dpx(4f), dpx(1f), dpx(4f), dpx(1f))
+            background = panelDrawable(this, 4f, 0xB3000000.toInt(), 0)
+        }
+        frame.addView(image, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        frame.addView(badge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.BOTTOM).apply {
+            setMargins(0, 0, dpx(3f), dpx(3f))
+        })
+        root.addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val tile = Tile(root, image, badge)
+        root.tag = tile
+        return root
     }
 
     private fun makeRow(): View {
@@ -338,4 +417,35 @@ class FilesPanel(context: Context) : FrameLayout(context) {
     }
 
     private fun size(b: Long) = if (b >= 1e9) String.format(Locale.US, "%.2f GB", b / 1e9) else String.format(Locale.US, "%.0f MB", b / 1e6)
+}
+
+// The browser's list / grid switch: drawn as the way it switches to (a grid's four squares, or a
+// list's three rows), on the chips' glass
+class ModeIcon(context: Context) : View(context) {
+    var grid = false
+        set(v) { field = v; invalidate() }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT }
+
+    init { background = panelDrawable(this, 15f, Look.PANEL) }
+
+    override fun onDraw(c: Canvas) {
+        val d = resources.displayMetrics.density
+        val cx = width / 2f
+        val cy = height / 2f
+        val s = 6.5f * d   // (half the mark)
+        if (grid) {   // (to a list: three rows, each a square and a line)
+            for (i in -1..1) {
+                val y = cy + i * s * 0.75f
+                c.drawRect(cx - s, y - 1.6f * d, cx - s + 3.2f * d, y + 1.6f * d, paint)
+                c.drawRoundRect(RectF(cx - s + 4.8f * d, y - 1.1f * d, cx + s, y + 1.1f * d), d, d, paint)
+            }
+        } else {      // (to a grid: four squares)
+            val g = 1.4f * d
+            for (x in 0..1) for (y in 0..1) {
+                val l = cx - s + x * (s + g / 2)
+                val t = cy - s + y * (s + g / 2)
+                c.drawRoundRect(RectF(l, t, l + s - g / 2, t + s - g / 2), 1.2f * d, 1.2f * d, paint)
+            }
+        }
+    }
 }

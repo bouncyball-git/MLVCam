@@ -2,9 +2,9 @@
 // Player; with its sound, in sync; paused, the frame at full size) or shows a still (MLVCam's own
 // developed as a paused frame; any other by Android's DNG decoder), in the recorder's look: the
 // file's balloons along the top (name, MLV version, frame, rate, codec, sound; the state: playing
-// or paused, the zoom; last ✕), the timeline, timecode and transport along the bottom (loop; the
+// or paused, the zoom), the timeline, timecode and transport along the bottom (loop; the
 // clip before, to the start, a frame back, play / pause, a frame on, to the end, the clip after,
-// the browser's order; ⓘ: the file's information as a modal). Fitted, a swipe left or right goes
+// the browser's order; ⓘ: the file's information as a modal; ✕). Fitted, a swipe left or right goes
 // to the clip after or before. Pinch to zoom, drag to look around, a double tap for fit or 1:1
 // (full-size pixels), a tap shows or hides the controls; playing, they fade after a while.
 //
@@ -49,8 +49,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private lateinit var stateBalloon: TextView   // (the last of the top's: playing or paused, the zoom)
     private val loop by lazy { IconButton(this, Glyph.LOOP, 30f).apply { isToggle = true } }
     private val info by lazy { IconButton(this, Glyph.INFO, 30f).apply { setOnClickListener { openInfo() } } }
-    // (✕: the last of the top's balloons)
-    private val closeBalloon by lazy { balloon("✕").apply { setOnClickListener { finish() }; contentDescription = "close" } }
+    // (✕: the last of the transport, after ⓘ)
+    private val close by lazy { IconButton(this, Glyph.CLOSE, 30f).apply { setOnClickListener { finish() }; contentDescription = "close" } }
     private var self: Library.Item? = null   // (this file as the browser lists it: its size, date, place)
     private val prev by lazy { IconButton(this, Glyph.PREV, 30f) }
     private val next by lazy { IconButton(this, Glyph.NEXT, 30f) }
@@ -212,8 +212,6 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         balloons.removeAllViews()
         for ((t, color) in items) balloons.addView(balloon(t, color))
         if (!isStill && opened) balloons.addView(stateBalloon)
-        (closeBalloon.parent as? ViewGroup)?.removeView(closeBalloon)
-        balloons.addView(closeBalloon)
     }
 
     private fun buildBottom() {
@@ -266,10 +264,11 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             times.addView(timeTotal, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             bottom.addView(times)
             bottom.addView(timeline)
+            gap(36f)   // (as wide as ✕ and its gap on the right: play in the middle)
             row.addView(loop); gap(12f); row.addView(prev); gap(6f); row.addView(start); gap(4f); row.addView(back); gap(8f)
-            row.addView(playButton); gap(8f); row.addView(fwd); gap(4f); row.addView(end); gap(6f); row.addView(next); gap(12f); row.addView(info)
+            row.addView(playButton); gap(8f); row.addView(fwd); gap(4f); row.addView(end); gap(6f); row.addView(next); gap(12f); row.addView(info); gap(6f); row.addView(close)
         } else {
-            row.addView(prev); gap(24f); row.addView(next); gap(24f); row.addView(info)
+            row.addView(prev); gap(24f); row.addView(next); gap(24f); row.addView(info); gap(6f); row.addView(close)
         }
         bottom.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))

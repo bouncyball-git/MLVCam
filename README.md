@@ -168,7 +168,8 @@ controls take no notice of it.
 - The file browser (a tap on ▶, the bottom row's last balloon; not while recording): a card over the camera,
   turned with the layer, the recordings and stills of DCIM/MLVCam (the phone, a card, the USB
   drive) newest first, each with its first frame (made once, kept in the app's cache), its length,
-  MLV version, size, frame, rate, codec, sound, date and where; All / Videos / Stills. A tap plays it (the
+  MLV version, size, frame, rate, codec, sound, date and where; All / Videos / Stills; a list, or a grid (the switch by ✕: the
+  pictures alone, three or more a row, each with its length or DNG on it; kept). A tap plays it (the
   player; Back returns to the browser); a hold asks to delete it (a recording with its .M00...
   parts). A tap outside, ✕ or Back closes it. While it's open the camera idles (the preview
   keeps its last frame): no RAW, a small stream at its lowest rate and the microphone kept, so to
@@ -365,7 +366,7 @@ pixels, a tap shows or hides the controls (playing, they fade after 3 s untouche
 
 The player has the recorder's look, the whole screen, turning with the phone. Along the top the
 file's balloons: its name, MLV version, size, rate, codec, sound, and last its state ("playing 24.0
-fps", "paused · full size", with the zoom when zoomed: "· 1:1", "· 2.5×"), then ✕ to close. Along the bottom, over a shade rising from the edge: the
+fps", "paused · full size", with the zoom when zoomed: "· 1:1", "· 2.5×"). Along the bottom, over a shade rising from the edge: the
 timecode (HH:MM:SS:FF), the frame of how many, the length; the timeline (ticks each second, or 5,
 10... when they crowd; dragged anywhere along it, it scrubs, a bubble with the timecode over the
 handle, and playing goes on from where it let go); the transport: loop, the clip before, to the
@@ -373,7 +374,7 @@ start, a frame back, play / pause (a white disc in a ring; at the end, it plays 
 frame on, to the end, the clip after (the browser's order), ⓘ: the file's information as a modal
 (a recording's: files, format, size, bits, codec, frames, rate, length, sound, the phone's camera
 record, colour, the first frame's exposure and focus, the blocks; a still's: size, bits,
-compression, camera, EXIF's exposure, colour; for both its size, date and place). Fitted (not zoomed), a swipe left
+compression, camera, EXIF's exposure, colour; for both its size, date and place), then ✕ to close. Fitted (not zoomed), a swipe left
 or right goes to the clip after or before, stills too: the picture follows the finger, and let go
 past 15 % of the screen (120 dp at most), or flicked, it goes; else it springs back (held back where there's
 none that way). Small and centred (no wider than 560
