@@ -964,8 +964,9 @@ class PlayBalloon(context: Context) : View(context) {
 
 // The info balloon: "Info" on glass, as the status's balloons say theirs (a tap: the info panel at
 // the screen's centre, the rate, the free space, the focus's distance, the details); lit while the
-// panel's open, amber when the panel has a warning (little space left)
-class InfoBalloon(context: Context) : View(context) {
+// panel's open, amber when the panel has a warning (little space left). The help's after it: the
+// same, saying "Help"
+class InfoBalloon(context: Context, private val label: String = "Info") : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Look.SANS
         textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11f, context.resources.displayMetrics)
@@ -980,7 +981,7 @@ class InfoBalloon(context: Context) : View(context) {
 
     init {
         background = panelDrawable(this, 15f)
-        contentDescription = "Info"
+        contentDescription = label
     }
 
     override fun setActivated(activated: Boolean) {
@@ -992,12 +993,12 @@ class InfoBalloon(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(
         if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(widthMeasureSpec)
-        else kotlin.math.ceil(paint.measureText("Info")).toInt() + dpi(16f), dpi(30f))
+        else kotlin.math.ceil(paint.measureText(label)).toInt() + dpi(16f), dpi(30f))
 
     override fun onDraw(c: Canvas) {
         paint.color = if (warn) Look.WARN else Look.TEXT
         val fm = paint.fontMetrics
-        c.drawText("Info", width / 2f, height / 2f - (fm.ascent + fm.descent) / 2, paint)
+        c.drawText(label, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2, paint)
     }
 }
 
@@ -1371,6 +1372,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val mute = MuteButton(context)
     val play = PlayBalloon(context)
     private val infoBalloon = InfoBalloon(context)
+    private val helpBalloon = InfoBalloon(context, "Help")
     private val soundBalloon = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -1389,23 +1391,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         background = panelDrawable(this, 13f, 0xB3000000.toInt())   // (as Assist's panel: ~70%, legible over the picture)
         setOnClickListener { toggleInfo() }
     }
-    // (the help's link: under the info panel, shown with it; the panel closed as the help opens)
+    // (the help, its balloon after Info's; the info panel closed as it opens)
     var onHelp: (() -> Unit)? = null
-    private val helpLink = TextView(context).apply {
-        visibility = GONE
-        text = "Help"
-        textSize = 11f
-        typeface = Look.SANS
-        letterSpacing = 0.03f
-        setTextColor(Look.TEXT)
-        setPadding(dpi(14f), dpi(5f), dpi(14f), dpi(5f))
-        background = panelDrawable(this, 15f, 0xB3000000.toInt())
-        contentDescription = "Help"
-        setOnClickListener {
-            if (detailsOpen) toggleInfo()
-            onHelp?.invoke()
-        }
-    }
     private var detailsOpen = false
     // (the info panel's warning: the info balloon amber)
     var infoWarn: Boolean
@@ -1486,13 +1473,18 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         focusModes.items = listOf("AF-C", "AF-S", "MF")
         soundBalloon.addView(mute, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
         soundBalloon.addView(meter, LinearLayout.LayoutParams(0, dpi(22f), 1f))   // (the balloon's rest: its width set in onMeasure)
-        for (v in listOf(focus, topRow, bottomRow, alerts, record, still, details, helpLink)) addView(v)
+        for (v in listOf(focus, topRow, bottomRow, alerts, record, still, details)) addView(v)
         // (the status's last balloons: the info's, the sound's, the player's)
         bottomRow.addView(infoBalloon)
+        bottomRow.addView(helpBalloon)
         bottomRow.addView(soundBalloon)
         bottomRow.addView(play)
         bottomRow.fixedWidth = { v -> bottomWidths[v] ?: 0 }
         infoBalloon.setOnClickListener { toggleInfo() }
+        helpBalloon.setOnClickListener {
+            if (detailsOpen) toggleInfo()
+            onHelp?.invoke()
+        }
         play.setOnClickListener { files.performClick() }
         mute.isActivated = !sound.isChecked
         meter.setOnClickListener { onMeter?.invoke() }
@@ -1536,14 +1528,13 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         infoBalloon.isActivated = show
         if ((details.visibility == VISIBLE) != show) {
             details.visibility = if (show) VISIBLE else GONE
-            helpLink.visibility = details.visibility
             requestLayout()
         }
     }
 
     private fun fill(row: Balloons, segs: List<Seg>) {
-        // (the bottom row's last: the info's, the sound's balloon and the player's, kept)
-        val tail = if (row === bottomRow) 3 else 0
+        // (the bottom row's last: the info's, the help's, the sound's balloon and the player's, kept)
+        val tail = if (row === bottomRow) 4 else 0
         while (row.childCount - tail > segs.size) row.removeViewAt(segs.size)
         while (row.childCount - tail < segs.size) {
             row.addView(TextView(context).apply {
@@ -1907,7 +1898,6 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         bottomRow.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
         alerts.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
         details.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
-        helpLink.measure(any, any)
         note.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)   // (a long one: in lines)
         at(record, dpi(96f), dpi(96f))
         at(still, dpi(44f), dpi(44f))
@@ -1948,19 +1938,19 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         val soundOwn = dpi(30f) + dpi(16f)   // (the mute button, the balloon's padding)
         val meterMin = dpi(if (landscape) 74f else 30f)
         val segs = lastBottom
-        val n = bottomRow.childCount - 3
+        val n = bottomRow.childCount - 4
         var scale = 1f
         var long = soundOwn + meterMin
         if (segs.size == 3 && n == 3) {
             fun widest(texts: List<String>) = texts.maxOf { basePaint.measureText(it) }
             val stateText = widest(segs[0].samples + segs[0].text)
-            val shortText = max(max(widest(segs[1].samples + segs[1].text), widest(segs[2].samples + segs[2].text)), widest(listOf("Info")))
+            val shortText = max(max(widest(segs[1].samples + segs[1].text), widest(segs[2].samples + segs[2].text)), widest(listOf("Info", "Help")))
             var short: Int
             while (true) {
                 val pad = 2 * dp(6f) * scale
                 short = kotlin.math.ceil(shortText * scale + pad).toInt()
                 val need = max(kotlin.math.ceil(stateText * scale + pad).toInt(), soundOwn + meterMin)
-                val room = (inner - 3 * short - play.measuredWidthOr(dpi(40f)) - 5 * gap) / 2
+                val room = (inner - 4 * short - play.measuredWidthOr(dpi(40f)) - 6 * gap) / 2
                 if (room >= need || scale <= 0.851f) {
                     long = if (landscape) max(need, min(room, dpi(140f))) else max(need, room)
                     break
@@ -1976,8 +1966,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 bottomWidths[t] = if (k == 0) long else short
             }
             bottomWidths[infoBalloon] = short
+            bottomWidths[helpBalloon] = short
         }
         infoBalloon.scale = scale
+        helpBalloon.scale = scale
         bottomWidths[soundBalloon] = long
     }
 
@@ -2017,14 +2009,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             statusBottom + gap + alerts.measuredHeight
         } else statusBottom
         // (the info panel: centred on the screen)
-        if (details.visibility == VISIBLE) {
-            val dTop = (h - details.measuredHeight) / 2
-            place(details, (w - details.measuredWidth) / 2, dTop)
-            // (the help's link under it; where that's past the status bar (a tall panel, landscape): over it)
-            val below = dTop + details.measuredHeight + gap
-            val y = if (below + helpLink.measuredHeight <= infoTop - gap) below else max(0, dTop - gap - helpLink.measuredHeight)
-            place(helpLink, (w - helpLink.measuredWidth) / 2, y)
-        }
+        if (details.visibility == VISIBLE) place(details, (w - details.measuredWidth) / 2, (h - details.measuredHeight) / 2)
 
         // the arch: between the bars, open to the edge (right; portrait: bottom); the record and
         // still buttons in a line across its opening, the pair centred on its centre (by what shows

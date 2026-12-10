@@ -1,6 +1,6 @@
 // The help: assets/help/index.html in a WebView, offline, the whole screen, turning with the phone.
 // The page is served from the APK with the app's version put in (its #version); nothing else is
-// loaded, no JavaScript. Back: back through the page's links, then closed.
+// loaded, no JavaScript. Back: back through the page's links, then closed; ✕ in the corner: closed.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
@@ -9,12 +9,14 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.WindowInsets
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.TextView
 
 class HelpActivity : Activity() {
     private lateinit var web: WebView
@@ -41,6 +43,19 @@ class HelpActivity : Activity() {
             }
         }
         root.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // (closed by ✕ too, as the browser and the player: Back is a swipe from an edge, not seen)
+        val close = TextView(this).apply {
+            text = "✕"
+            textSize = 17f
+            setTextColor(Look.TEXT)
+            gravity = Gravity.CENTER
+            background = panelDrawable(this, 20f, 0xB3000000.toInt())
+            contentDescription = "Close"
+            setOnClickListener { finish() }
+        }
+        val side = (40 * resources.displayMetrics.density).toInt()
+        val margin = (12 * resources.displayMetrics.density).toInt()
+        root.addView(close, FrameLayout.LayoutParams(side, side, Gravity.TOP or Gravity.END).apply { setMargins(margin, margin, margin, margin) })
         // (the text clear of the camera's hole: the cutout's insets, the bars hidden)
         root.setOnApplyWindowInsetsListener { v, insets ->
             val c = insets.displayCutout
