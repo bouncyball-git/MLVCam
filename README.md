@@ -2,8 +2,8 @@
 
 A raw video and stills camera for Android. MLVCam records the camera's raw output: the sensor's
 undeveloped Bayer data, without the phone's demosaicing, sharpening, noise reduction, tone curve or
-colour. Video is written as **MLV** (Magic Lantern Video) and stills as **DNG**, so the files open
-in MLV App, Magic Lantern's tools and any raw developer.
+colour. Video is written as **MLV** (Magic Lantern Video), which opens in MLV App and Magic
+Lantern's tools, and stills as **DNG**, which open in any raw developer.
 
 ## Contents
 
