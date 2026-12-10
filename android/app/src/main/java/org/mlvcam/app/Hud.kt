@@ -976,7 +976,7 @@ class PlayBalloon(context: Context) : View(context) {
 // The info balloon: "Info" on glass, as the status's balloons say theirs (a tap: the info panel at
 // the screen's centre, the rate, the free space, the focus's distance, the details); lit while the
 // panel's open, amber when the panel has a warning (little space left). The help's after it: the
-// same, saying "Help"
+// same, saying "Help", and "Rotate" (the rotation lock's: lit while locked)
 class InfoBalloon(context: Context, private val label: String = "Info") : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Look.SANS
@@ -1010,61 +1010,6 @@ class InfoBalloon(context: Context, private val label: String = "Info") : View(c
         paint.color = if (warn) Look.WARN else Look.TEXT
         val fm = paint.fontMetrics
         c.drawText(label, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2, paint)
-    }
-}
-
-// The rotation lock's balloon: a circular arrow round a phone (the controls turning with it), round
-// a padlock while locked, the balloon lit; a tap: its choices
-class RotateBalloon(context: Context) : View(context) {
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.STROKE; strokeWidth = dp(1.4f); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.FILL }
-    var locked = false
-        set(v) {
-            if (field == v) return
-            field = v
-            background = if (v) panelDrawable(this, 15f, 0x59FFFFFF) else panelDrawable(this, 15f)
-            contentDescription = if (v) "Rotation locked" else "Auto-rotate"
-            invalidate()
-        }
-
-    init {
-        background = panelDrawable(this, 15f)
-        contentDescription = "Auto-rotate"
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(30f), dpi(30f))
-
-    override fun onDraw(c: Canvas) {
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = dp(8.5f)
-        // (the arrow: most of a circle, its head at the end, clockwise)
-        c.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -60f, 290f, false, ink)
-        val end = Math.toRadians(230.0)
-        val ex = cx + r * kotlin.math.cos(end).toFloat()
-        val ey = cy + r * kotlin.math.sin(end).toFloat()
-        // (its head: two strokes back from the tip, 35° each side of the arc's way there)
-        val head = dp(3.2f)
-        val way = end + Math.PI / 2   // (clockwise's tangent)
-        fun wing(a: Double) = Pair(ex - head * kotlin.math.cos(way + a).toFloat(), ey - head * kotlin.math.sin(way + a).toFloat())
-        val (ax, ay) = wing(Math.toRadians(35.0))
-        val (bx, by) = wing(Math.toRadians(-35.0))
-        c.drawPath(android.graphics.Path().apply { moveTo(ax, ay); lineTo(ex, ey); lineTo(bx, by) }, ink)
-        if (!locked) {
-            // (a phone, on its side)
-            val pw = dp(4.5f)
-            val ph = dp(3f)
-            c.drawRoundRect(RectF(cx - pw, cy - ph, cx + pw, cy + ph), dp(1f), dp(1f), ink)
-        } else {
-            // (a padlock)
-            val bw = dp(3.6f)
-            val top = cy - dp(0.5f)
-            c.drawRoundRect(RectF(cx - bw, top, cx + bw, top + dp(4.5f)), dp(0.8f), dp(0.8f), fill)
-            val sr = dp(2.3f)
-            c.drawArc(RectF(cx - sr, top - 2 * sr, cx + sr, top + dp(0.5f)), 180f, 180f, false, ink)
-            c.drawLine(cx - sr, top - sr + dp(0.25f), cx - sr, top, ink)
-            c.drawLine(cx + sr, top - sr + dp(0.25f), cx + sr, top, ink)
-        }
     }
 }
 
@@ -1109,7 +1054,8 @@ class MuteButton(context: Context) : View(context) {
 // A row of balloons (the bars' parts, each its own), centred or from the left, in as many lines as
 // it needs
 class Balloons(context: Context, private val centred: Boolean) : ViewGroup(context) {
-    private val gap get() = dpi(4f)
+    var gapDp = 4f   // (between balloons and lines; the status bar's tighter)
+    private val gap get() = dpi(gapDp)
     // a balloon's width set from outside (0: its own)
     var fixedWidth: ((View) -> Int)? = null
 
@@ -1439,12 +1385,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val play = PlayBalloon(context)
     private val infoBalloon = InfoBalloon(context)
     private val helpBalloon = InfoBalloon(context, "Help")
-    private val rotateBalloon = RotateBalloon(context)   // (the rotation lock's)
+    private val rotateBalloon = InfoBalloon(context, "Rotate")   // (the rotation lock's: lit while locked)
     private val soundBalloon = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         background = panelDrawable(this, 15f)
-        setPadding(dpi(4f), 0, dpi(12f), 0)
+        setPadding(dpi(4f), 0, dpi(8f), 0)
     }
     private val details = TextView(context).apply {
         visibility = GONE
@@ -1528,7 +1474,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val currentTurn get() = turn
 
     // (the rotation lock's balloon: as the lock is)
-    fun showTurnLock() { rotateBalloon.locked = turnLock.isChecked }
+    fun showTurnLock() { rotateBalloon.isActivated = turnLock.isChecked }
     val turned get() = turn
     private var insetPortrait = IntArray(4)   // left, top, right, bottom: the screen's (cutout)
     var focusShown = true
@@ -1553,6 +1499,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         bottomRow.addView(soundBalloon)
         bottomRow.addView(play)
         bottomRow.fixedWidth = { v -> bottomWidths[v] ?: 0 }
+        bottomRow.gapDp = 3f
         infoBalloon.setOnClickListener { toggleInfo() }
         rotateBalloon.setOnClickListener { v ->
             val x = (bottomRow.left + v.left).toFloat()
@@ -1624,7 +1571,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 isSingleLine = true
                 includeFontPadding = false
                 // (the status bar's a little tighter: it fits portrait's width)
-                val pad = dpi(if (row === bottomRow) 6f else 9f)
+                val pad = dpi(if (row === bottomRow) 4f else 9f)
                 setPadding(pad, 0, pad, 0)
                 minHeight = dpi(30f)
                 minimumHeight = dpi(30f)
@@ -1998,10 +1945,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     // the margin at either side, the same both sides (the larger: the camera's hole's)
     // The status bar's widths: the recording's state and the sound's balloon one width (the long
-    // ones), MLV and Assist another (the widest of their texts), Info and Help a third, Rotate's icon and the player's their own
-    // its own; in one row. Landscape: the long ones 140 dp; portrait: the row's rest (its text a
-    // little smaller, down to 80%, if even their own won't fit; then the sound's the rest after the
-    // state's)
+    // ones), the middle ones (MLV, Assist, Info, Help, Rotate) another (the widest of their texts),
+    // the player's its own; in one row. Landscape: the long ones 140 dp; portrait: the row's rest
+    // (its text smaller, down to 70%, if even their own won't fit; then the sound's the rest after
+    // the state's)
     private val bottomWidths = HashMap<View, Int>()
     private val textScaled = java.util.WeakHashMap<View, Float>()
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2013,8 +1960,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     private fun fitBottom(inner: Int) {
         bottomWidths.clear()
-        val gap = dpi(4f)
-        val soundOwn = dpi(30f) + dpi(16f)   // (the mute button, the balloon's padding)
+        val gap = dpi(bottomRow.gapDp)
+        val soundOwn = dpi(30f) + dpi(12f)   // (the mute button, the balloon's padding)
         val meterMin = dpi(if (landscape) 74f else 16f)
         val segs = lastBottom
         val n = bottomRow.childCount - 5
@@ -2024,20 +1971,18 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         if (segs.size == 3 && n == 3) {
             fun widest(texts: List<String>) = texts.maxOf { basePaint.measureText(it) }
             val stateText = widest(segs[0].samples + segs[0].text)
-            val shortText = max(widest(segs[1].samples + segs[1].text), widest(segs[2].samples + segs[2].text))
-            val infoText = widest(listOf("Info", "Help"))   // (theirs: a width of their own, narrower)
+            // (the middle ones, MLV, Assist, Info, Help and Rotate: one width, the widest's)
+            val shortText = max(max(widest(segs[1].samples + segs[1].text), widest(segs[2].samples + segs[2].text)), widest(listOf("Info", "Help", "Rotate")))
             val soundNeed = soundOwn + meterMin
             var short: Int
-            var infoW: Int
             // (the text smaller until the two long ones fit: as wide as each other where there's room,
             // else the state's as it needs and the sound's the rest)
             while (true) {
-                val pad = 2 * dp(6f) * scale
+                val pad = 2 * dp(4f) * scale
                 short = kotlin.math.ceil(shortText * scale + pad).toInt()
-                infoW = kotlin.math.ceil(infoText * scale + pad).toInt()
                 val stateNeed = kotlin.math.ceil(stateText * scale + pad).toInt()
-                val free = inner - 2 * short - 2 * infoW - rotateBalloon.measuredWidthOr(dpi(30f)) - play.measuredWidthOr(dpi(34f)) - 7 * gap   // (the two long ones')
-                if (free >= stateNeed + soundNeed || scale <= 0.801f) {
+                val free = inner - 5 * short - play.measuredWidthOr(dpi(34f)) - 7 * gap   // (the two long ones')
+                if (free >= stateNeed + soundNeed || scale <= 0.701f) {
                     val half = free / 2
                     if (half >= max(stateNeed, soundNeed)) {
                         long = if (landscape) min(half, max(max(stateNeed, soundNeed), dpi(140f))) else half
@@ -2054,15 +1999,13 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 val t = bottomRow.getChildAt(k) as TextView
                 // (set once a scale: the size read back isn't the one set at a large font)
                 if (textScaled[t] != scale) { t.textSize = 11f * scale; textScaled[t] = scale }
-                val pad = (dp(6f) * scale).toInt()
+                val pad = (dp(4f) * scale).toInt()
                 if (t.paddingLeft != pad) t.setPadding(pad, 0, pad, 0)
                 bottomWidths[t] = if (k == 0) long else short
             }
-            bottomWidths[infoBalloon] = infoW
-            bottomWidths[helpBalloon] = infoW
+            for (v in listOf(infoBalloon, helpBalloon, rotateBalloon)) bottomWidths[v] = short
         }
-        infoBalloon.scale = scale
-        helpBalloon.scale = scale
+        for (v in listOf(infoBalloon, helpBalloon, rotateBalloon)) v.scale = scale
         bottomWidths[soundBalloon] = soundLong
     }
 

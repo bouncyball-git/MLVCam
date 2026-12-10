@@ -367,8 +367,8 @@ Pixel: the main lens and the telephoto, with their crops; elsewhere the balloon 
 result says ..."). Electronic stabilization stays off: it would crop and warp the picture, not the
 RAW frame.
 
-**Rotate** (the status bar's, after Help: a circling arrow round a phone, round a padlock and lit
-while locked): "Auto-rotate" (the default) or "Locked":
+**Rotate** (the status bar's, after Help; lit while locked): "Auto-rotate" (the default) or
+"Locked":
 the controls held as they are, portrait or landscape (kept as `turnLock`/`turnLocked`), and the
 stills' and frames' orientation with them (the native side given that turn's angle, not the
 phone's), so shooting straight up or down doesn't flip it. The help and the player open held the
