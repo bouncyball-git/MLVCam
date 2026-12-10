@@ -1390,7 +1390,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         gravity = Gravity.START
         setLineSpacing(dp(2f), 1f)
         setPadding(dpi(10f), dpi(7f), dpi(10f), dpi(7f))
-        background = panelDrawable(this, 13f)
+        background = panelDrawable(this, 13f, 0xB3000000.toInt())   // (as Assist's panel: ~70%, legible over the picture)
         setOnClickListener { toggleInfo() }
     }
     private var detailsOpen = false
