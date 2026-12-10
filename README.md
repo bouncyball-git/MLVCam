@@ -169,7 +169,9 @@ controls take no notice of it.
   (Android's thermal headroom, 100% where it throttles hard, and its state: cool, warm, hot,
   throttling; hot and over amber, **Info** too). The whole phone's CPU load, the GPU's and the
   TPU's are closed to apps (on the Pixel, `/proc/stat`, Mali's `utilization`, the TPU's files:
-  denied). A tap on it or **Info** closes it. Then
+  denied). A tap on it or **Info** closes it. Under it, **Help** opens the user's guide
+  (`assets/help/index.html` in `HelpActivity`'s WebView: offline, no JavaScript, the app's version
+  put in, turning with the phone; the camera idle meanwhile; not while recording). Then
   the mute button (muted: the microphone off, the meter there but flat) and the sound's meter (a tap: the sound's panel), a bar a channel (a peak meter read each screen frame: up at
   once, down 24 dB a second, the highest held 1.5 s); last, the player's (▶): the file browser.
   The bar's balloons in two widths: the recording's state and the sound's the long ones, MLV,

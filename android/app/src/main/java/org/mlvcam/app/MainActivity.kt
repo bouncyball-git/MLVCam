@@ -520,6 +520,15 @@ class MainActivity : Activity() {
         }
         // (the browser: a tap plays one; Back closes it)
         hud.filesPanel.onPlay = { item, filter -> startActivity(Library.playIntent(this, item, filter)) }
+        // the help (Info's link): the camera idle meanwhile, as for the browser; not while recording
+        // (leaving the camera's screen would stop it)
+        hud.onHelp = {
+            if (recording) hud.message("not while recording")
+            else {
+                standbyCamera()
+                startActivity(Intent(this, HelpActivity::class.java))
+            }
+        }
         hud.onFilesClosed = {
             filesBack?.let { if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it as android.window.OnBackInvokedCallback) }
             filesBack = null

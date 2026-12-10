@@ -1389,6 +1389,23 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         background = panelDrawable(this, 13f, 0xB3000000.toInt())   // (as Assist's panel: ~70%, legible over the picture)
         setOnClickListener { toggleInfo() }
     }
+    // (the help's link: under the info panel, shown with it; the panel closed as the help opens)
+    var onHelp: (() -> Unit)? = null
+    private val helpLink = TextView(context).apply {
+        visibility = GONE
+        text = "Help"
+        textSize = 11f
+        typeface = Look.SANS
+        letterSpacing = 0.03f
+        setTextColor(Look.TEXT)
+        setPadding(dpi(14f), dpi(5f), dpi(14f), dpi(5f))
+        background = panelDrawable(this, 15f, 0xB3000000.toInt())
+        contentDescription = "Help"
+        setOnClickListener {
+            if (detailsOpen) toggleInfo()
+            onHelp?.invoke()
+        }
+    }
     private var detailsOpen = false
     // (the info panel's warning: the info balloon amber)
     var infoWarn: Boolean
@@ -1469,7 +1486,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         focusModes.items = listOf("AF-C", "AF-S", "MF")
         soundBalloon.addView(mute, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
         soundBalloon.addView(meter, LinearLayout.LayoutParams(0, dpi(22f), 1f))   // (the balloon's rest: its width set in onMeasure)
-        for (v in listOf(focus, topRow, bottomRow, alerts, record, still, details)) addView(v)
+        for (v in listOf(focus, topRow, bottomRow, alerts, record, still, details, helpLink)) addView(v)
         // (the status's last balloons: the info's, the sound's, the player's)
         bottomRow.addView(infoBalloon)
         bottomRow.addView(soundBalloon)
@@ -1519,6 +1536,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         infoBalloon.isActivated = show
         if ((details.visibility == VISIBLE) != show) {
             details.visibility = if (show) VISIBLE else GONE
+            helpLink.visibility = details.visibility
             requestLayout()
         }
     }
@@ -1889,6 +1907,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         bottomRow.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
         alerts.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), any)
         details.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)
+        helpLink.measure(any, any)
         note.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.AT_MOST), any)   // (a long one: in lines)
         at(record, dpi(96f), dpi(96f))
         at(still, dpi(44f), dpi(44f))
@@ -1998,7 +2017,14 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             statusBottom + gap + alerts.measuredHeight
         } else statusBottom
         // (the info panel: centred on the screen)
-        if (details.visibility == VISIBLE) place(details, (w - details.measuredWidth) / 2, (h - details.measuredHeight) / 2)
+        if (details.visibility == VISIBLE) {
+            val dTop = (h - details.measuredHeight) / 2
+            place(details, (w - details.measuredWidth) / 2, dTop)
+            // (the help's link under it; where that's past the status bar (a tall panel, landscape): over it)
+            val below = dTop + details.measuredHeight + gap
+            val y = if (below + helpLink.measuredHeight <= infoTop - gap) below else max(0, dTop - gap - helpLink.measuredHeight)
+            place(helpLink, (w - helpLink.measuredWidth) / 2, y)
+        }
 
         // the arch: between the bars, open to the edge (right; portrait: bottom); the record and
         // still buttons in a line across its opening, the pair centred on its centre (by what shows
