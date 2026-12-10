@@ -198,7 +198,6 @@ class ScopeView(context: Context) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; typeface = Look.SANS }
     private val blit = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val noiseShade = Paint().apply { color = 0x2EFFFFFF }
     private val noiseLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FFFFFF.toInt(); style = Paint.Style.STROKE }
     private val curve = android.graphics.Path()
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
@@ -311,14 +310,12 @@ class ScopeView(context: Context) : View(context) {
         // (a level's height in the area: stops under the clip, the clip on top)
         fun yOf(stops: Float) = area.top + (-stops / Assist.STOPS) * area.height()
         fun xOf(stops: Float) = area.left + (stops + Assist.STOPS) / Assist.STOPS * area.width()
-        // the noise floor: below it, the sensor's own noise (a capped lens reads there too), shaded
+        // the noise floor, a dashed line: below it, the sensor's own noise (a capped lens reads there too)
         val noisy = floor < 0f && floor > -Assist.STOPS
         when (kind) {
             1 -> {
                 if (noisy) {
-                    c.drawRect(area.left, area.top, xOf(floor), area.bottom, noiseShade)
                     c.drawLine(xOf(floor), area.top, xOf(floor), area.bottom, noiseLine)
-                    c.drawText("noise", area.left + dp(2f), area.bottom - dp(2f), text)
                 }
                 for (s in 0..Assist.STOPS step 2) c.drawLine(xOf(-s.toFloat()), area.top, xOf(-s.toFloat()), area.bottom, line)
                 c.drawLine(xOf(grey), area.top, xOf(grey), area.bottom, greyLine)
@@ -350,7 +347,6 @@ class ScopeView(context: Context) : View(context) {
             }
             2, 3 -> {
                 if (noisy) {
-                    c.drawRect(area.left, yOf(floor), area.right, area.bottom, noiseShade)
                     c.drawLine(area.left, yOf(floor), area.right, yOf(floor), noiseLine)
                 }
                 for (s in 0..Assist.STOPS step 2) c.drawLine(area.left, yOf(-s.toFloat()), area.right, yOf(-s.toFloat()), line)

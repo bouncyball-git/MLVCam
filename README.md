@@ -343,7 +343,7 @@ landscape: two, the exposure's rows left, the scope, grid and magnifier right):
   spiral: a golden rectangle's squares, a quarter circle across each, stretched over the frame
   along its long side; a tap on Spiral again turns it, its eye in each corner in turn).
 
-The histogram and the waveform (and parade) shade what's under the **noise floor**: the read
+The histogram and the waveform (and parade) mark the **noise floor** with a dashed line: the read
 noise, from the noise profile Android gives with each frame (its offset at black, the mean of the
 four CFA positions' roots), as stops under the clip, so it moves with ISO (about 9.6 stops under
 at ISO 400 on the Pixel's main camera). Under it is the sensor's own noise: a capped lens reads
