@@ -1,13 +1,27 @@
 # MLVCam
 
-A raw video and stills camera for Android. MLVCam records exactly what the sensor sees, before
-the phone's own processing: no sharpening, no noise reduction, no baked-in colour. Video is
-written as **MLV** (Magic Lantern Video) and stills as **DNG**, so the files open in MLV App,
-MLVRaw Lab, Magic Lantern's tools and any raw developer.
+A raw video and stills camera for Android. MLVCam records the camera's raw output: the sensor's
+undeveloped Bayer data, without the phone's demosaicing, sharpening, noise reduction, tone curve or
+colour. Video is written as **MLV** (Magic Lantern Video) and stills as **DNG**, so the files open
+in MLV App, MLVRaw Lab, Magic Lantern's tools and any raw developer.
 
-**Contents:** [Screenshots](#screenshots) · [Features](#features) ·
-[User's guide](#users-guide) · [Requirements](#requirements) · [Installation](#installation) ·
-[Opening the files](#opening-the-files) · [Building](#building) · [Licence](#licence)
+## Contents
+
+- [Screenshots](#screenshots)
+- [Features](#features)
+  - [Recording](#recording)
+  - [Stills](#stills)
+  - [Control](#control)
+  - [Assist](#assist)
+  - [Sound](#sound)
+  - [Files](#files)
+- [User's guide](#users-guide)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Opening the files](#opening-the-files)
+  - [MLV 2.0 and MLV 2.1](#mlv-20-and-mlv-21)
+- [Building](#building)
+- [Licence](#licence)
 
 ## Screenshots
 
@@ -20,12 +34,9 @@ MLVRaw Lab, Magic Lantern's tools and any raw developer.
 
 ## Features
 
-[Recording](#recording) · [Stills](#stills) · [Control](#control) · [Assist](#assist) ·
-[Sound](#sound) · [Files](#files)
-
 ### Recording
-- Raw video as MLV 2.0, up to the full sensor (for example 4080×3072 at 30 fps on a Pixel 9 Pro
-  XL), with sound.
+- Raw video as MLV 2.0 or [2.1](#mlv-20-and-mlv-21), up to the full sensor (for example
+  4080×3072 at 30 fps on a Pixel 9 Pro XL), with sound.
 - Codecs: **LJ92 lossless** (the sensor's exact values, about half the size), **LJ92 fine /
   small** (lossy, rounded below the sensor's noise), or **uncompressed**.
 - Formats: full sensor, its 16:9 and 2.39:1 crops, binned sizes, pixel-for-pixel crop windows
@@ -104,9 +115,24 @@ Copy the whole `DCIM/MLVCam` folder, or a recording with all its `.M00`, `.M01`�
 - **MLV** opens in [MLV App](https://github.com/ilia3101/MLV-App), MLVRaw Lab and Magic Lantern's
   `mlv_dump`. They export DNG sequences for DaVinci Resolve and other editors, and ProRes and more.
 - **DNG** stills open in Lightroom, Camera Raw, darktable, RawTherapee and other raw developers.
-- **MLV 2.0** (the default) opens everywhere. **MLV 2.1** keeps the phone's metadata in blocks of
-  its own: MLVRaw Lab reads it, MLV App doesn't yet.
 - The lossy codecs (**LJ92 fine / small**) need a recent MLV App or MLVRaw Lab.
+
+### MLV 2.0 and MLV 2.1
+
+A phone's raw frames need more than MLV 2.0 can hold: two colour matrices and the forward
+matrices, and for every frame its white balance, black and white levels, noise profile and lens
+shading map. MLVCam stores them in two records of its own, **PCAM** (the camera, once per file) and
+**PFRM** (each frame). You choose how they're written with the **MLV** balloon in the bottom bar:
+
+| | MLV 2.0 (the default) | MLV 2.1 |
+|---|---|---|
+| The file says | `v2.0` | `v2.1` |
+| The phone's records | inside `DEBG` blocks, which every MLV reader skips | as blocks of their own, `PCAM` and `PFRM` |
+| Opens in | every MLV reader: MLV App, MLVRaw Lab, `mlv_dump`, FFmpeg | MLVRaw Lab; MLV App, FFmpeg and other older readers don't read it yet |
+
+The picture and sound are the same in both: only where the phone's metadata sits differs. Use
+**MLV 2.0** unless your software reads 2.1. The records are defined in
+[doc/MLV-PHONE.md](doc/MLV-PHONE.md).
 
 ## Building
 
@@ -148,4 +174,4 @@ MLVCam is free software, released under the **GNU General Public License, versio
 MLV is the Magic Lantern Video format. MLVCam is not affiliated with Magic Lantern, Google or any
 phone maker.
 
-Copyright © Bouncyball
+<p align="center">Copyright © Bouncyball</p>
