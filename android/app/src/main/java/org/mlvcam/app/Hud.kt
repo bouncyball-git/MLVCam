@@ -1900,7 +1900,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         picker.measure(MeasureSpec.makeMeasureSpec(dpi(240f), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.62f).toInt(), MeasureSpec.AT_MOST))
         pull.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
         soundPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
-        assistPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(320f), inner), MeasureSpec.EXACTLY), any)
+        // (landscape: two columns, twice as wide)
+        assistPanel.landscape = landscape
+        assistPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(if (landscape) 640f else 320f), inner), MeasureSpec.EXACTLY), any)
         scope.measure(any, any)
         // (the file browser: over all of it, its card within the margins)
         val ins = insets()

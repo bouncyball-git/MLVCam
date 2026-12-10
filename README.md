@@ -310,7 +310,8 @@ at 60 fps).
 
 All from the RAW frames (`core/scope`), what is recorded, not the camera's processed preview: its
 tone curve, its gain, its own highlights and its corrections would give a clip, a band or a level
-that isn't the file's. The status bar's **Assist** opens their panel:
+that isn't the file's. The status bar's **Assist** opens their panel (portrait: one column;
+landscape: two, the exposure's rows left, the scope, grid and magnifier right):
 
 - **Exposure**: off, **zebras** or **false colour**, over the preview (its shader, from a texture
   of the raw frame's cells; the stream and the raw frame both the sensor's way, so it falls where

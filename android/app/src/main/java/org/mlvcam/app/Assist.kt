@@ -63,7 +63,9 @@ object Assist {
     val LABEL_SAMPLES = listOf("Assist", "Parade", "Vector", "Zebra")
 }
 
-// The Assist panel: the aid (off, zebras, false colour), where zebras start, middle grey, the scope
+// The Assist panel: the aid (off, zebras, false colour), where zebras start, middle grey, the scope,
+// the grid, the magnifier. Portrait: a column; landscape (`landscape`): two, the exposure's left,
+// the rest right (one column is taller than the screen's height there)
 class AssistPanel(context: Context) : LinearLayout(context) {
     var done: (() -> Unit)? = null
     var changed: ((aid: Int, zebra: Int, grey: Int, scope: Int, grid: Int, spiral: Int, magnifier: Int) -> Unit)? = null
@@ -75,6 +77,12 @@ class AssistPanel(context: Context) : LinearLayout(context) {
     private var spiral = 0   // (the spiral's way: 0..3)
     private var magnifier = 0
     private val rows = mutableListOf<Pair<List<TextView>, () -> Int>>()
+    // each row: its name and its choices, together (laid out in one column or two)
+    private val groups = mutableListOf<LinearLayout>()
+    private val body = LinearLayout(context)
+    private val columns = List(2) { LinearLayout(context).apply { orientation = VERTICAL } }
+    var landscape = false
+        set(v) { if (v != field || body.childCount == 0) { field = v; arrange() } }
 
     init {
         orientation = VERTICAL
@@ -82,6 +90,7 @@ class AssistPanel(context: Context) : LinearLayout(context) {
         setPadding(dpi(16f), dpi(12f), dpi(16f), dpi(8f))
         isClickable = true
         addView(panelTitle(context, "Assist"))
+        addView(body)
         row("Exposure", Assist.AIDS, { aid }) { aid = it }
         row("Zebras from", Assist.ZEBRAS, { zebra }) { zebra = it }
         row("Middle grey, stops under clip", Assist.GREYS, { grey }) { grey = it }
@@ -89,11 +98,31 @@ class AssistPanel(context: Context) : LinearLayout(context) {
         row("Grid (Spiral again: turned)", Assist.GRIDS, { grid }, { if (it == Assist.SPIRAL) spiral = (spiral + 1) % 4 }) { grid = it }
         row("Magnifier (a long press on the picture)", Assist.MAGNIFIERS, { magnifier }) { magnifier = it }
         addView(panelDone(context) { done?.invoke() })
+        arrange()
+    }
+
+    // the rows in one column (portrait) or two side by side, the first three left (landscape)
+    private fun arrange() {
+        body.removeAllViews()
+        for (c in columns) c.removeAllViews()
+        for (g in groups) (g.parent as? android.view.ViewGroup)?.removeView(g)
+        if (!landscape) {
+            body.orientation = VERTICAL
+            for (g in groups) body.addView(g, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        } else {
+            body.orientation = HORIZONTAL
+            val half = (groups.size + 1) / 2
+            groups.forEachIndexed { i, g -> columns[if (i < half) 0 else 1].addView(g, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
+            body.addView(columns[0], LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dpi(8f) })
+            body.addView(columns[1], LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dpi(8f) })
+        }
     }
 
     // (`again`: a tap on the chosen one; nothing if not given)
     private fun row(name: String, labels: List<String>, now: () -> Int, again: ((Int) -> Unit)? = null, pick: (Int) -> Unit) {
-        addView(TextView(context).apply {
+        val group = LinearLayout(context).apply { orientation = VERTICAL }
+        groups += group
+        group.addView(TextView(context).apply {
             text = name
             textSize = 10f
             typeface = Look.SANS
@@ -124,7 +153,7 @@ class AssistPanel(context: Context) : LinearLayout(context) {
         }
         val margin = dpi(if (labels.size > 5) 1.5f else 2f)
         for (c in chips) line.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(margin, 0, margin, 0) })
-        addView(line)
+        group.addView(line)
         rows += chips to now
     }
 
