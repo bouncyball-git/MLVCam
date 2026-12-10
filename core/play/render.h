@@ -1,8 +1,10 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // A recorded frame as a picture to look at, quickly: each 2x2 RGGB cell one pixel (half size, no
 // demosaicing), black and white levels, the lens shading map, the white balance as shot, the
 // camera's forward matrix to sRGB, sRGB's curve, turned upright. The player's (and its tests').
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_phone.h"

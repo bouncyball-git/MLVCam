@@ -1,4 +1,8 @@
 #!/bin/sh
+# Copyright (C) 2026 bouncyball
+# Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 # Builds MLVCam: the desktop tools and tests (build/) and the Android app (its debug APK); with
 # --pkg also the release APK, as build/MLVCam-<version>.apk.
 #
@@ -12,7 +16,6 @@
 # Needs CMake (Ninja if there), a C++ compiler; for the app a JDK 17+ (JAVA_HOME, else Android
 # Studio's own) and the Android SDK (android/local.properties or ANDROID_HOME). The version is the
 # one in android/app/build.gradle.kts (mlvcamVersion). Several phones: ANDROID_SERIAL.
-# SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 cd "$(dirname "$0")"
 

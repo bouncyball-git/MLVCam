@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 bouncyball
+     Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+     SPDX-License-Identifier: GPL-2.0-or-later -->
 <!-- The preview (ours, drawn with GL: the whole screen, never resized; the activity stays
      portrait), the recorded frame's marks over the picture (the whole screen too: it places the
      picture as the preview does) and

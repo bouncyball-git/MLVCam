@@ -1,3 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The preview, drawn by us: the camera's preview stream into a texture of ours (a SurfaceTexture),
 // drawn with OpenGL ES on a thread of its own into this view's surface, which fills the screen and
 // never changes size. The picture's shape is ours to set, so a new lens, size or rate changes it
@@ -9,8 +13,6 @@
 // (both the sensor's way; the stream a centred part of the raw frame, as CropOverlay's cover()).
 // Focus peaking over it all, from the stream itself: its luminance's edges (a Sobel filter), the
 // strong ones marked in a colour.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.content.Context

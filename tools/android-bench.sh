@@ -1,4 +1,8 @@
 #!/bin/sh
+# Copyright (C) 2026 bouncyball
+# Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 # Builds lj92bench, stagebench and the tests for arm64 Android, then (if a phone is connected) runs
 # them on it through adb: the tests passing there, and the encoders' speed on the phone's cores
 # (lj92bench), or each stage's on each kind of core (--stagebench).
@@ -7,7 +11,6 @@
 #   tools/android-bench.sh --stagebench [stagebench options...]
 #
 # NDK: $ANDROID_NDK_HOME, else the newest under ~/Android/Sdk/ndk. Several devices: ANDROID_SERIAL.
-# SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 cd "$(dirname "$0")/.."
 NDK=${ANDROID_NDK_HOME:-$(ls -d "$HOME"/Android/Sdk/ndk/* 2>/dev/null | sort -V | tail -1)}

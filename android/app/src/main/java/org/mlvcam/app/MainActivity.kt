@@ -1,9 +1,11 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // MLVCam's one screen: the preview, record (MLV) and still (DNG) buttons, the recording's mode
 // (the camera, the recorded frame, its frame rate, exposure, the codec) and its figures. The
 // camera itself is native (Native.kt); every native call that can take a while (opening the
 // camera) runs on one worker thread, in order; a recording's stop on a thread of its own.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.Manifest

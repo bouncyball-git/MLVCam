@@ -1,10 +1,12 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // lj92bench [--size WxH] [--bits N] [--frames N] [--threads N] [--raw FILE] [--seconds S]
 // Times the LJ92 encoder (both layouts, one pass and two) and bit packing on photo-like frames
 // (tools/bayer_synth.h) or a raw dump (--raw: W x H 16-bit little-endian values, row by row): one
 // thread, then N threads each encoding their own frames, as the recorder will. Checks every
 // layout's first frame with liblj92's decoder. Built for the desktop and for Android (adb shell).
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #include "bayer_synth.h"
 #include "lj92.h"
 #include "lj92/lj92_encoder.h"

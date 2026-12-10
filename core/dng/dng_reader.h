@@ -1,11 +1,13 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // MLVCam's own stills read back (as dng_writer writes them): the raw frame (lossless JPEG or
 // uncompressed) and the phone's metadata from IFD0's tags (colour, calibration and forward
 // matrices, illuminants, as-shot neutral, black and white levels, the GainMap opcodes as the lens
 // shading map), for the player's renderer: a still shown in a fraction of the time Android's DNG
 // decoder takes. Another DNG (big-endian, tiled, another CFA, another compression...) is refused:
 // the caller falls back to a general decoder.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_phone.h"

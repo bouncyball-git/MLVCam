@@ -1,10 +1,12 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // Writes a recording's blocks to its files: NAME.MLV, then NAME.M00, NAME.M01... when a file would
 // pass the split size (as Magic Lantern's mlv_lite: each file starts with its headers, the first
 // with all of them). At the end every file's MLVI gets its counts and the number of files.
 //
 // One thread at a time (the recorder's writer thread). POSIX.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_writer.h"

@@ -1,8 +1,10 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // A USB drive's folder, granted once through the document picker. Android shows apps a USB drive
 // only so, never as a path (an SD card it may): its files are made as documents, each opened as a
 // descriptor the native writer writes to; the player lists and reads them the same way.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.content.ContentResolver

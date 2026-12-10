@@ -1,4 +1,8 @@
 #!/bin/sh
+# Copyright (C) 2026 bouncyball
+# Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 # Which loops of the hot code the compiler turns into NEON for arm64 Android (the app's flags:
 # -O3, armv8-a), from clang's remarks: each loop vectorized (its width) or not (why), with its
 # source line.
@@ -6,7 +10,6 @@
 #   tools/vectorize-report.sh [files...]     (default: the frames' hot paths)
 #
 # NDK: $ANDROID_NDK_HOME, else the newest under ~/Android/Sdk/ndk.
-# SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 cd "$(dirname "$0")/.."
 NDK=${ANDROID_NDK_HOME:-$(ls -d "$HOME"/Android/Sdk/ndk/* 2>/dev/null | sort -V | tail -1)}

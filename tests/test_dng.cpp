@@ -1,10 +1,12 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The DNG still writer's tests: stills written (lossless and uncompressed, 10 to 16 bits, from a
 // buffer with a row stride, every CFA) and read back by a small TIFF reader here: the tags'
 // values, the strip decoded (liblj92's decoders, or unpacked) to exactly the frame's values, the
 // GainMap opcodes' maps. With an output directory, the files are left there (tools/dngcheck.sh
 // reads them with LibRaw).
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #include "color/white_balance.h"
 #include "dng/dng_reader.h"
 #include "dng/dng_writer.h"

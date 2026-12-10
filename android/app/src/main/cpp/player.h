@@ -1,11 +1,13 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // Plays an MLV recording onto a window: decoder threads decode and render the frames just ahead
 // of the playhead (play/render.h: half size), a presenter shows each one at its time. With sound
 // (player_audio.h) the pictures follow its clock, each at its frame's capture time (one late is
 // skipped: the sound goes on); without, slower than the recording's rate when decoding can't keep
 // up (status: the rate shown), never out of order. Paused, the frame shown is made again at full
 // size (renderFull, on several threads) and shown so.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_reader.h"

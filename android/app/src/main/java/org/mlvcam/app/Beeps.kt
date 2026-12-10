@@ -1,11 +1,13 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The camera's sounds: focus found (or not), a still, a recording's start and stop. Android's own
 // camera sounds (MediaActionSound: the shutter, the video start and stop) and two of ours made
 // here, short tones in an AudioTrack: focus found as a stills camera says it (two quick high
 // piezo pips), focus not found a low double tock. None with the sounds off (the sound panel), and
 // none with the phone on silent or vibrate, but a still's shutter where the law asks for it
 // (Japan, Korea: MediaActionSound.mustPlayShutterSound). The caller keeps them out of recordings.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.content.Context

@@ -1,9 +1,11 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // A recording's sound played back (AAudio), and the clock the player's pictures follow. The sound
 // is the AUDF blocks' PCM end to end, on the video's timeline: sample n at n / rate after the first
 // frame (doc/MLV-PHONE.md). A thread of its own reads it ahead into a ring; the stream's callback
 // takes it from there, silence where it isn't there yet (the clock goes on regardless).
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_reader.h"

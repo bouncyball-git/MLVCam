@@ -1,5 +1,8 @@
-// A frame of a set aspect ratio (the preview's, as shown), as large as fits its parent.
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
 // SPDX-License-Identifier: GPL-2.0-or-later
+
+// A frame of a set aspect ratio (the preview's, as shown), as large as fits its parent.
 package org.mlvcam.app
 
 import android.content.Context

@@ -1,6 +1,8 @@
-// The app's native calls (org.mlvcam.app.Native): one camera at a time.
-//
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
 // SPDX-License-Identifier: GPL-2.0-or-later
+
+// The app's native calls (org.mlvcam.app.Native): one camera at a time.
 #include "camera.h"
 #include "color/white_balance.h"
 #include "player.h"

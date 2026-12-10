@@ -1,7 +1,9 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // MLVCam's phone metadata records, PCAM (the camera) and PFRM (a frame): doc/MLV-PHONE.md.
 // Encoded as DEBG blocks (every MLV reader skips them) or as blocks of their own.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include <cstddef>

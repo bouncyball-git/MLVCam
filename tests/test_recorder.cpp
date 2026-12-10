@@ -1,9 +1,11 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The recorder's tests: frames pushed as a camera would (some with a row stride, their capture
 // results before or after them, some never), through the encoder threads, the ring and the writer;
 // the recording read back strictly, every value and record compared. A slow storage shows frames
 // dropped (and the dropped-frames flag), never a damaged file.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #include "mlv/mlv_reader.h"
 #include "lj92/lj92_curve.h"
 #include "rec/bayer.h"

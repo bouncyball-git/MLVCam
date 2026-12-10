@@ -1,10 +1,12 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The file browser, over the camera (in the HUD's layer: turned with it): the recordings and
 // stills (Library's), newest first, each with its first frame and what it is; All / Videos /
 // Stills; as a list (a row each: its picture, then what it is) or a grid (the pictures alone, the
 // length or DNG on each), the choice kept; a tap plays one (the player), a long press offers to delete it. A tap
 // outside, ✕ or Back closes it.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.content.Context

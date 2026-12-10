@@ -1,3 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // Builds an MLV recording's blocks in the caller's memory, as Magic Lantern's raw_vidx/mlv_3.c
 // does (it writes no files: core/mlv/mlv_file.h does), with mlv_lite's file headers (all of them in
 // the first file, MLVI alone in the others, padded by a NULL block) and its frame slots (the VIDF
@@ -12,8 +16,6 @@
 // straight into the slot), finishVideo() writes the headers once its size is known.
 //
 // A Writer is not changed after it is made: one may be used from several threads.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_blocks.h"

@@ -1,8 +1,10 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // mlv_synth OUT.MLV [--frames N] [--size WxH] [--bpp 10|12|14|16] [--native] [--split BYTES]
 //                   [--no-audio] [--direct] [--lj92 | --lj92-mlvapp] [--lossy STEP]
 // Writes a synthetic recording (tools/synth.h): to open in MLV-App or MLVRaw Lab, and to time.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #include "synth.h"
 
 #include <cstdio>

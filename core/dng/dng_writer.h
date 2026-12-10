@@ -1,11 +1,13 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // A still as a DNG: a raw frame (the camera's buffer, read in place) with the phone's metadata
 // (PCAM and PFRM: both colour matrices, calibration and forward matrices, the as-shot neutral, the
 // black and white levels per CFA position, the noise profile, the lens shading map as a GainMap
 // opcode), lossless JPEG (Adobe's layout: two components, predictor 1, as DNG Converter writes
 // it; rawspeed takes no other predictor) or uncompressed. The directory code is MLVRaw Lab's
 // (shared/src/dng/dng_core.h).
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_phone.h"

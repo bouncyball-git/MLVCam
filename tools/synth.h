@@ -1,8 +1,10 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // A synthetic recording, as the phone will make one: frames of a known pattern (synthValue) with
 // their PFRM records (a lens shading map changing every 10 frames), a phone's PCAM, and sound (a
 // sine), written slot by slot through Writer and FileSink. For the tests and mlv_synth.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/frame_encoder.h"

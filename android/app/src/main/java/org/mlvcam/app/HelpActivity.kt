@@ -1,9 +1,11 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The help: assets/help/index.html in a WebView, offline, the whole screen, turning with the phone
 // (or held as the camera's controls are, their rotation locked).
 // The page is served from the APK with the app's version put in (its #version); nothing else is
 // loaded, no JavaScript. Back: back through the page's links, then closed; ✕ in the corner: closed, ↑ by it: the top.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.app.Activity

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The exposure aids and scopes, from the raw frame itself (what is recorded, not the camera's
 // processed preview): one pass over its 2x2 Bayer cells, one cell every `step` pixels, gives
 // - the overlay: a picture of the cells (the raw frame's way, its first row first), RGBA: R the
@@ -17,8 +21,6 @@
 // The black level is taken off each CFA position's own; the lens's shading (the camera's map, when
 // given) undone for all but the clipping (a value clipped is clipped whatever its gain): the
 // stops as a developed picture has them, not the corners' fall-off.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include <cstddef>

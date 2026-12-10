@@ -1,4 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
 // SPDX-License-Identifier: GPL-2.0-or-later
+
 //
 // A faster decoder for the LJ92 streams MLVs hold: one Huffman table, predictor 1 (1 to 4
 // components: camera frames are 2) or predictor 6 (1 component: MLV-App's frames). Where it

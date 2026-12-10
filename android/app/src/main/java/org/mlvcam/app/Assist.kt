@@ -1,10 +1,12 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The exposure aids and scopes, all from the raw frames (core/scope: what is recorded, not the
 // camera's processed preview): zebras or false colour over the preview (PreviewView's shader, from
 // the frames' overlay), focus peaking (the same shader, from the camera's preview picture: the
 // edges' strength is the lens's focus, which the raw frame's cells are too coarse for), and one scope in a corner (a tap on it: the next): the histogram, the
 // waveform, the RGB parade or the vectorscope. The Assist panel chooses them.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.content.Context

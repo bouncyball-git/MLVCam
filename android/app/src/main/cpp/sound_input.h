@@ -1,10 +1,12 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The microphone (AAudio): sound in 10 ms chunks on a thread of its own, each with its first
 // sample's capture time on a given clock (the camera's: CLOCK_BOOTTIME for REALTIME timestamps),
 // to a sink; its level (the peak lately) for the meter. Taken as float, unprocessed (the
 // microphone as it is: no automatic gain, no noise suppression) or as Android processes it for
 // a camcorder; our gain on it (dB), a soft limiter over -1 dBFS, then 24-bit values (in 32 bits).
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include <aaudio/AAudio.h>

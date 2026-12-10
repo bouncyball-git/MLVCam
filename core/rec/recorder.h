@@ -1,3 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The recorder: raw frames from the camera to an MLV recording, on threads of its own.
 //
 //   camera thread  pushFrame: the frame copied into a staging buffer (none free: the frame is
@@ -21,8 +25,6 @@
 // that can't be stored (LJ92 past MLV-App's buffer) is dropped too. Frame numbers count the frames
 // recorded (consecutive); the timestamps are the sensor's, so a dropped frame shows as a gap in
 // time.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_file.h"

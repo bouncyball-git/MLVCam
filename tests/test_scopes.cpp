@@ -1,9 +1,11 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The exposure aids and scopes from the raw frame: a grey's stops below the clip in the overlay,
 // the histogram and the waveform; the clipped counted apart and marked; the waveform's columns along
 // the axis asked, either way; the white balance and the black taken off; a grey at the
 // vectorscope's centre, a red toward its red.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #include "scope/scopes.h"
 
 #include <algorithm>

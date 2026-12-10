@@ -1,9 +1,11 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // White balance by colour temperature and tint, from a camera's own calibration (DNG's rules): the
 // white of a temperature (on the Planckian locus, or off it by a tint) in the camera's RGB, i.e. the
 // as-shot neutral a raw frame lit by it would have; and the other way, a neutral's temperature and
 // tint. Tint as Adobe's: across the locus in CIE 1960 uv, 1 = 1/3000 of it, + magenta, - green.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include <array>

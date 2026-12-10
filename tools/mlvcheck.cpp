@@ -1,8 +1,10 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // mlvcheck FILE.MLV [--native]
 // Reads a recording as MLV-App would take it (strictly: --native lets MLVCam's own PCAM and PFRM
 // blocks through; an MLV v2.1 is read so, said not yet MLV-App's) and says what's in it.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #include "mlv/mlv_reader.h"
 
 #include <algorithm>

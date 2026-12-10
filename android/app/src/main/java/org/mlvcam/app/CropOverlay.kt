@@ -1,10 +1,13 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The recorded part of the frame, drawn over the preview: the rest dimmed, a frame around it; and
 // the point focused on, a box (white: focusing, green: in focus, red: not found). It covers the
 // screen and places the picture itself, as the preview does (setShape): no layout when it changes.
 // Full screen: the recorded part as large as fits (the rest round it as far as the screen goes),
 // the preview placed alike (onViewport). Editing a free crop: its frame dragged (an edge, a corner,
 // or inside it: moved), in the output's raw pixels.
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.animation.ValueAnimator

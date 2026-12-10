@@ -1,8 +1,10 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // What can be recorded: the cameras with RAW output (a logical camera's own lenses too: the
 // ultrawide, the telephoto), each one's frames (formats: a RAW16 output, cropped or not), frame
 // rates, ISO range; the codecs, ISOs and shutter speeds offered.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.graphics.ImageFormat

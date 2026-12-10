@@ -1,8 +1,10 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The recordings and stills: DCIM/MLVCam on the phone, on any drive mounted as a path and on the
 // USB drive granted through the document picker (MainActivity's), newest first; each one's first
 // frame, small (kept in the app's cache), and its deletion with its other files (.M00, .M01...).
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.content.Context

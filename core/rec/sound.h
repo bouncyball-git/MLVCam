@@ -1,3 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // Sound on the video's timeline: its sample 0 at the first frame's sensor timestamp, sample n at
 // n / rate after it, as a player puts them (the frames at their timestamps). The sound comes in
 // chunks, each with its first sample's capture time on the frames' clock (Android: CLOCK_BOOTTIME
@@ -7,8 +11,6 @@
 // lost: an input overrun) has silence before it; one earlier on has its overlap skipped. Sound
 // before the first frame is left out; at the end the sound is cut or padded with silence to the
 // last frame's end.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include <cstddef>

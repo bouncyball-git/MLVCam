@@ -1,3 +1,7 @@
+# Copyright (C) 2026 bouncyball
+# Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 cmake_minimum_required(VERSION 3.20)
 project(MLVCam VERSION 1.0.1 LANGUAGES C CXX)
 

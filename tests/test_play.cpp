@@ -1,8 +1,10 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The player's rendering: a grey card comes out grey at its brightness through the white balance
 // and the forward matrix, the shading map's gains are applied where the frame falls on it,
 // clipped highlights are white, and the picture is turned upright.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #include "play/render.h"
 
 #include <algorithm>

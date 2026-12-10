@@ -1,3 +1,7 @@
+# Copyright (C) 2026 bouncyball
+# Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 # Builds MLVCam's Android app on Windows: its debug APK; with --pkg the release APK instead, as
 # build\MLVCam-<version>.apk.
 #
@@ -9,7 +13,6 @@
 # (Linux, macOS, or WSL on Windows). Needs a JDK 17+ (JAVA_HOME, else Android Studio's own) and the
 # Android SDK (android\local.properties or ANDROID_HOME). The version is the one in
 # android\app\build.gradle.kts (mlvcamVersion). Several phones: ANDROID_SERIAL.
-# SPDX-License-Identifier: GPL-2.0-or-later
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 

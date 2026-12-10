@@ -1,3 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The camera screen's controls: one layer over the preview, upright as the phone is held. The
 // activity stays portrait (the preview and the camera session never restart, a recording goes on
 // through a turn): this layer alone turns, laid out for portrait or landscape.
@@ -7,8 +11,6 @@
 // it, inside the layer: a Spinner's popup wouldn't turn); on the right (portrait: at the bottom)
 // the dial, the lens's distance on its ring and the record button at its centre; the sound's
 // meter. The settings' Pills and Toggles hold the choices; they aren't on the screen.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.content.Context

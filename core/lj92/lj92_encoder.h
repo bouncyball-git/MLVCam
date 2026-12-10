@@ -1,3 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // Lossless JPEG (ITU T.81 process 14, "LJ92") encoder for raw Bayer frames, writing into the
 // caller's memory (an MLV frame slot). Its streams decode with liblj92 as MLV-App, MLVRaw Lab and
 // Magic Lantern's mlv_dump use it, in one of the two layouts their files are known to have:
@@ -10,8 +14,6 @@
 // The design of the bit writer and the one-lookup-a-sample table is MLVRaw Lab's fast encoder
 // (third_party/liblj92, MIT, Andrew Baldwin and MLVRaw Lab); the Huffman table is JPEG's optimal
 // one (Annex K.2, K.3, as libjpeg's jpeg_gen_optimal_table).
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include <cstddef>

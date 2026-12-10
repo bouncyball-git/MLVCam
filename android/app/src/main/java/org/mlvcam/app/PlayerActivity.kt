@@ -1,3 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // Plays a recording (half size, its frames' own white balance and lens shading, upright: native
 // Player; with its sound, in sync; paused, the frame at full size) or shows a still (MLVCam's own
 // developed as a paused frame; any other by Android's DNG decoder), in the recorder's look: the
@@ -7,8 +11,6 @@
 // the browser's order, among what it showed: All, Videos or Stills; ⓘ: the file's information as a modal; ✕). Fitted, a swipe left or right goes
 // to the clip after or before. Pinch to zoom, drag to look around, a double tap for fit or 1:1
 // (full-size pixels), a tap shows or hides the controls; playing, they fade after a while.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
 
 import android.app.Activity

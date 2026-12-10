@@ -1,5 +1,8 @@
-# The app's native library: the camera (NDK Camera2), the recorder and the stills, on MLVCam's core.
+# Copyright (C) 2026 bouncyball
+# Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
 # SPDX-License-Identifier: GPL-2.0-or-later
+
+# The app's native library: the camera (NDK Camera2), the recorder and the stills, on MLVCam's core.
 cmake_minimum_required(VERSION 3.20)
 project(mlvcam_app LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)

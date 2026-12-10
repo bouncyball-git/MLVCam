@@ -1,4 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
 // SPDX-License-Identifier: GPL-2.0-or-later
+
 //
 // Lossy LJ92: the values through a curve onto fewer codes, then coded losslessly; a CURV block
 // (current MLV-App and MLVRaw Lab apply it to any frame after decoding) takes the codes back. The

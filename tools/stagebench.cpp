@@ -1,3 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // stagebench [--size WxH] [--bits N] [--exposure E] [--cpus LIST] [--seconds S] [--threads-only] [--stages-only] [--only TEXT]
 // Times each stage a frame goes through, recording and playing back, with the app's own code, on
 // one core of each kind (pinned: a phone's little, middle and big cores differ by 2-4x), on
@@ -11,8 +15,6 @@
 // then the frames a second LJ92 keeps up with on each group of cores (one thread a core)
 // and as the recorder runs them (6 threads, where the system puts them). Built for the desktop and
 // for Android (tools/android-bench.sh --stagebench).
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #include "bayer_synth.h"
 #include "lj92.h"
 #include "lj92/lj92_curve.h"

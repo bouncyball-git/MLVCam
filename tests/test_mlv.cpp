@@ -1,7 +1,9 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The writer's tests: bit packing, the phone records, and whole recordings (split, with sound,
 // both metadata forms) read back strictly, every value compared.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #include "mlv/frame_encoder.h"
 #include "mlv/mlv_file.h"
 #include "mlv/mlv_reader.h"

@@ -1,9 +1,11 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // A photo-like raw Bayer frame for timing and sizing the encoder when no real one is at hand: a
 // scene (smooth light, a few hard edges, fine texture, colour per channel) under a phone sensor's
 // noise (sqrt(S x + O), x the signal 0..1, as Android's SENSOR_NOISE_PROFILE gives it), at a
 // black and white level. Not a real camera's: a real frame decides layouts and ratios.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include <cmath>

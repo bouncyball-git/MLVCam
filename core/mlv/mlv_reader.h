@@ -1,9 +1,11 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // Reads an MLV recording (NAME.MLV and its NAME.M00...) strictly: anything MLV-App or MLVRaw Lab
 // would take as damage is an error (a block type they don't know, a block past a file's end,
 // counts that don't match), so files MLVCam writes can be checked. Also gives its frames, sound and
 // MLVCam's phone metadata.
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_blocks.h"

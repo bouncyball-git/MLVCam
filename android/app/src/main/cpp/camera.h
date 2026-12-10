@@ -1,3 +1,7 @@
+// Copyright (C) 2026 bouncyball
+// Licensed under the GNU General Public License, version 2 or later; see the LICENSE file at the project's root.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 // The camera, in native code (NDK Camera2): a RAW16 stream at the sensor's full size beside a
 // preview, every raw frame straight from the image reader's buffer into the recorder (no Java, no
 // copy but the recorder's own), every capture result to it as the frame's PFRM; stills taken from
@@ -7,8 +11,6 @@
 // frames started one column and/or row in (two columns or rows fewer), its per-CFA-position values
 // (black levels, noise profile, the shading map's two greens) moved to match. Stills keep the
 // whole frame and the sensor's CFA (a DNG says which).
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "mlv/mlv_phone.h"
