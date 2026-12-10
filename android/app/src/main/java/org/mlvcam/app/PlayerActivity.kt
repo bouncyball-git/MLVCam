@@ -4,7 +4,7 @@
 // file's balloons along the top (name, MLV version, frame, rate, codec, sound; the state: playing
 // or paused, the zoom), the timeline, timecode and transport along the bottom (loop; the
 // clip before, to the start, a frame back, play / pause, a frame on, to the end, the clip after,
-// the browser's order; ⓘ: the file's information as a modal; ✕). Fitted, a swipe left or right goes
+// the browser's order, among what it showed: All, Videos or Stills; ⓘ: the file's information as a modal; ✕). Fitted, a swipe left or right goes
 // to the clip after or before. Pinch to zoom, drag to look around, a double tap for fit or 1:1
 // (full-size pixels), a tap shows or hides the controls; playing, they fade after a while.
 //
@@ -72,7 +72,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private var scale = 1f
     private var tx = 0f
     private var ty = 0f
-    // the clips before and after this one (the browser's order: newest first)
+    // the clips before and after this one (the browser's order: newest first; of its All, Videos or Stills)
     private var before: Library.Item? = null
     private var neighboursKnown = false
     private var after: Library.Item? = null
@@ -294,7 +294,10 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun findNeighbours(name: String) {
         val path = intent.getStringExtra("path")
         Thread {
-            val all = try { Library.scan(this) } catch (_: Exception) { emptyList() }
+            // (as the browser showed them: All, Videos or Stills)
+            val all = (try { Library.scan(this) } catch (_: Exception) { emptyList() }).filter {
+                when (intent.getIntExtra("filter", 0)) { 1 -> it.isMlv; 2 -> !it.isMlv; else -> true }
+            }
             val k = all.indexOfFirst { it.name == name && (path == null || it.files.any { f -> f.absolutePath == path }) }
             ui.post {
                 if (k < 0) return@post
@@ -317,7 +320,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             opened = false
             Native.playerClose()
         }
-        startActivity(Library.playIntent(this, item))
+        startActivity(Library.playIntent(this, item, intent.getIntExtra("filter", 0)))
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }

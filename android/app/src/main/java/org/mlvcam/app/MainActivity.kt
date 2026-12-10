@@ -476,7 +476,7 @@ class MainActivity : Activity() {
             if (recording || saving) toast("Recording…") else openFiles()
         }
         // (the browser: a tap plays one; Back closes it)
-        hud.filesPanel.onPlay = { item -> startActivity(Library.playIntent(this, item)) }
+        hud.filesPanel.onPlay = { item, filter -> startActivity(Library.playIntent(this, item, filter)) }
         hud.onFilesClosed = {
             filesBack?.let { if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it as android.window.OnBackInvokedCallback) }
             filesBack = null

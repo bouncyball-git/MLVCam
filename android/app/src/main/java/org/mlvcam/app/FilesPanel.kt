@@ -32,7 +32,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 class FilesPanel(context: Context) : FrameLayout(context) {
-    var onPlay: ((Library.Item) -> Unit)? = null
+    var onPlay: ((Library.Item, Int) -> Unit)? = null   // (the item, the filter: 0 all, 1 videos, 2 stills)
     var onClose: (() -> Unit)? = null
 
     private val thumbSide = context.dpx(240f)   // (the thumbnails' longer side, made: 2× shown)
@@ -156,7 +156,7 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         card.addView(foot)
         addView(card, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         setGrid(grid)
-        list.setOnItemClickListener { _, _, pos, _ -> shown.getOrNull(pos)?.let { onPlay?.invoke(it) } }
+        list.setOnItemClickListener { _, _, pos, _ -> shown.getOrNull(pos)?.let { onPlay?.invoke(it, filter) } }
         list.setOnItemLongClickListener { _, _, pos, _ ->
             asking = shown.getOrNull(pos)
             showAsk()

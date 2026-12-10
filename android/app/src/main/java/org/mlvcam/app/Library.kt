@@ -76,8 +76,9 @@ object Library {
     private fun isPart(name: String) = name.substringAfterLast('.', "").uppercase(Locale.US).let { it == "MLV" || Regex("M\\d\\d").matches(it) }
 
     // The player for it
-    fun playIntent(context: Context, item: Item): Intent {
-        val i = Intent(context, PlayerActivity::class.java)
+    // (`filter`: the browser's, 0 all, 1 videos, 2 stills: the player's clip before and after among those)
+    fun playIntent(context: Context, item: Item, filter: Int = 0): Intent {
+        val i = Intent(context, PlayerActivity::class.java).putExtra("filter", filter)
         val main = item.files.firstOrNull { it.name == item.name }
         if (main != null) i.putExtra("path", main.absolutePath)
         else i.putExtra("name", item.name).putExtra("tree", item.tree.toString()).putExtra("doc", item.docs.first().toString())

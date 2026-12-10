@@ -371,7 +371,7 @@ timecode (HH:MM:SS:FF), the frame of how many, the length; the timeline (ticks e
 10... when they crowd; dragged anywhere along it, it scrubs, a bubble with the timecode over the
 handle, and playing goes on from where it let go); the transport: loop, the clip before, to the
 start, a frame back, play / pause (a white disc in a ring; at the end, it plays from the start), a
-frame on, to the end, the clip after (the browser's order), ⓘ: the file's information as a modal
+frame on, to the end, the clip after (the browser's order, among what it showed: with Videos chosen clips only, with Stills stills only, swipes too), ⓘ: the file's information as a modal
 (a recording's: files, format, size, bits, codec, frames, rate, length, sound, the phone's camera
 record, colour, the first frame's exposure and focus, the blocks; a still's: size, bits,
 compression, camera, EXIF's exposure, colour; for both its size, date and place), then ✕ to close. Fitted (not zoomed), a swipe left
