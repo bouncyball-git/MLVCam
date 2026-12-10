@@ -424,9 +424,10 @@ inline static int nextdiff(ljp* self) {
         }
         cnt -= t;
         diff = b >> cnt;
-        int vt = 1<<(t-1);
+        // (MLVCam: t 0 is a difference of 0; its 1<<(t-1), and -1<<t, were undefined in C)
+        int vt = t ? 1<<(t-1) : 0;
         if (diff < vt) {
-            vt = (-1 << t) + 1;
+            vt = 1 - (1 << t);
             diff += vt;
         }
     }
