@@ -4,6 +4,7 @@
 #include "lj92/lj92_decoder.h"
 #include "mlv/mlv_blocks.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -37,13 +38,6 @@ T Le(const uint8_t* p) {
 }
 
 uint32_t Be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
-double BeF64(const uint8_t* p) {
-    uint64_t b = 0;
-    for (int i = 0; i < 8; ++i) b = b << 8 | p[i];
-    double v;
-    std::memcpy(&v, &b, 8);
-    return v;
-}
 float BeF32(const uint8_t* p) {
     const uint32_t b = Be32(p);
     float v;
@@ -261,7 +255,7 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
     }
     c.illuminant1 = uint16_t(num(50778, 21));
     c.illuminant2 = uint16_t(num(50779, 0));
-    f.white = float(num(50717, (1 << bits) - 1));
+    f.white = float(std::clamp(num(50717, (1 << bits) - 1), 1.0, 65535.0));
     c.whiteLevel = uint16_t(f.white);
     if (auto it = tags.find(50714); it != tags.end()) {
         // per CFA position (a 2x2 repeat), or one for all

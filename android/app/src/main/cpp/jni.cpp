@@ -231,15 +231,6 @@ JNIEXPORT jlong JNICALL Java_org_mlvcam_app_Native_sessionStart(JNIEnv*, jclass)
     return gCamera ? jlong(gCamera->sessionStartNs()) : 0;
 }
 
-// {width, height} of the RAW16 stream (zeros: none open)
-JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_rawSize(JNIEnv* env, jclass) {
-    std::lock_guard<std::mutex> lk(gMutex);
-    const jint v[2] = {gCamera ? gCamera->rawWidth() : 0, gCamera ? gCamera->rawHeight() : 0};
-    jintArray a = env->NewIntArray(2);
-    env->SetIntArrayRegion(a, 0, 2, v);
-    return a;
-}
-
 JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_startRecording(JNIEnv* env, jclass, jstring path, jint cropWidth,
                                                                      jint cropHeight, jint shiftX, jint shiftY, jint bin, jint codec,
                                                                      jboolean nativeMeta,
@@ -461,8 +452,8 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeRawWindow(JNIEnv* env, jcl
 
 // The latest scope, if newer than `seen`: the histogram (3 x kBins, then the clipped R, G, B), the
 // waveform (kCols x kLevels: a column's levels, the bottom first; the parade, three of them) or
-// the vectorscope (kVec x kVec, Cr's top row first) into `data`; info: {what, cells}. Its number,
-// or 0
+// the vectorscope (kVec x kVec, Cr's top row first) into `data`; info: {what, cells, the noise
+// floor in hundredths of a stop under the clip (0: not known)}. Its number, or 0
 JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeScopeData(JNIEnv* env, jclass, jint seen, jintArray data, jintArray info) {
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
     if (!lk.owns_lock() || !gCamera) return 0;
@@ -494,7 +485,13 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_status(JNIEnv* env, jc
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
     if (lk.owns_lock()) {
         mlvcam::app::Status s;
-        if (gCamera) s = gCamera->status();
+        if (gCamera) {
+            // (the rotation's and the scopes' latest: theirs don't wait for a call in progress, so
+            // one made meanwhile was kept here alone)
+            gCamera->setDeviceRotation(gRotation);
+            gCamera->setScopes(gScopeWhat, gScopeAxis, gScopeReversed, gScopeGrey);
+            s = gCamera->status();
+        }
         last = {double(s.open), double(s.recording), double(s.rawWidth), double(s.rawHeight), double(s.bits),
                 double(s.fps), s.measuredFps, double(s.iso), double(s.exposureNs),
                 double(s.rec.captured), double(s.rec.dropped), double(s.rec.written), double(s.rec.withoutMeta),
@@ -532,13 +529,15 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_lastError(JNIEnv* env, jcla
 namespace {
 std::mutex gPlayerMutex;
 std::unique_ptr<mlvcam::app::Player> gPlayer;
+int gPlayerId = 0;   // (the one open's; each open a new one)
 }  // namespace
 
-// Opens a recording. False: lastError()
+// Opens a recording: its player's id (playerClose's), 0: failed (lastError())
 // `opener` (org.mlvcam.app.FileOpener, a drive's: each file by name, to read) or null: by path
-JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jclass, jstring path, jobject opener) {
+JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jclass, jstring path, jobject opener) {
     std::lock_guard<std::mutex> lk(gPlayerMutex);
     gPlayer.reset();
+    gPlayerId = 0;
     auto p = std::make_unique<mlvcam::app::Player>();
     std::string err;
     std::function<int(const std::string&)> openFile;
@@ -551,7 +550,9 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jc
     }
     if (!p->open(Str(env, path), &err, openFile)) return Fail(err);
     gPlayer = std::move(p);
-    return JNI_TRUE;
+    static int ids = 0;
+    gPlayerId = ++ids > 0 ? ids : (ids = 1);
+    return gPlayerId;
 }
 
 // A recording's first frame, small (its longer side at most `maxSide`), and what it is, for the
@@ -701,7 +702,6 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, j
 // --- a file's information, for the player's info panel: lines "#Section" and "label\tvalue" ---
 
 namespace {
-
 
 std::string Fmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
 std::string Fmt(const char* f, ...) {
@@ -873,9 +873,12 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_fileInfo(JNIEnv* env, jclas
     return env->NewStringUTF(o.c_str());
 }
 
-JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerClose(JNIEnv*, jclass) {
+// Closes player `id` (another opened since: kept)
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerClose(JNIEnv*, jclass, jint id) {
     std::lock_guard<std::mutex> lk(gPlayerMutex);
+    if (id != gPlayerId) return;
     gPlayer.reset();
+    gPlayerId = 0;
 }
 
 // {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}; codec and camera: playerText()
@@ -916,7 +919,6 @@ JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerStep(JNIEnv*, jclass, ji
     if (gPlayer) gPlayer->step(delta);
 }
 
-// {frame shown, playing, frames shown a second, ms a frame's decoding}
 // {channels (0: no sound), dB left, dB right}: the sound's peaks since the last call (the meter's)
 JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_soundMeter(JNIEnv* env, jclass) {
     double db[2] = {-99, -99};
@@ -932,6 +934,7 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_soundMeter(JNIEnv* env
     return a;
 }
 
+// {frame shown, playing, frames shown a second, ms a frame's decoding, shown at full size}
 JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerStatus(JNIEnv* env, jclass) {
     std::lock_guard<std::mutex> lk(gPlayerMutex);
     mlvcam::app::Player::Status s;

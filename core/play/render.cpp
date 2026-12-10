@@ -157,7 +157,7 @@ inline void Cell(const uint16_t* r0, const uint16_t* r1, const float* black, con
 // white balance scale; the scales alone without a map
 class CellGains {
 public:
-    CellGains(const Look& l, int cells) : l_(l), cw_(cells), shading_(!l.shading.empty()), gains_(size_t(4) * cells) {
+    CellGains(const Look& l, int cells) : l_(l), shading_(!l.shading.empty()), gains_(size_t(4) * cells) {
         for (int p = 0; p < 4; ++p) g[p] = gains_.data() + size_t(p) * cells;
         if (!shading_) {
             for (int p = 0; p < 4; ++p) std::fill_n(g[p], cells, l.scale[p]);
@@ -197,7 +197,6 @@ public:
 
 private:
     const Look& l_;
-    int cw_;
     bool shading_;
     std::vector<float> gains_, fx_, col_;
     std::vector<int> segStart_;

@@ -205,8 +205,6 @@ public:
 
     Status status();
     std::string takeError();   // the camera's last error, once (empty: none)
-    int rawWidth() const { return rawW_; }
-    int rawHeight() const { return rawH_; }
 
 private:
     static void OnImage(void* self, AImageReader* reader);
@@ -226,7 +224,7 @@ private:
     bool ReadCharacteristics(const ACameraMetadata* c, std::string* error);
     // the sensor's CFA positions; what `result` lacks from `fallback` (a physical camera's: the logical's)
     PhoneFrame FrameOf(const ACameraMetadata* result, const ACameraMetadata* fallback = nullptr) const;
-    PhoneFrame Stored(const PhoneFrame& f) const;             // moved to the recorded frame's
+    PhoneFrame Stored(const PhoneFrame& f, const Area& a) const;   // moved to a recording's frame (`a`)
     void StillLoop();
     void SetError(const std::string& e);
     void CloseSession();
@@ -269,7 +267,7 @@ private:
     std::mutex windowMutex_;
     RawWindow window_, windowWork_;   // (the latest, under windowMutex_; the one being made)
     std::vector<uint16_t> windowLut_;   // (each CFA position's raw value to the window's: 4 tables)
-    float windowLutKey_[5] = {};        // (its gains and white)
+    float windowLutKey_[9] = {};        // (its gains, white, blacks and first R)
     void Window(const uint16_t* px, size_t stride);
     void UpdateColour();   // (scopeGain_, scopeMatrix_ from the latest result's neutral; mutex_ held)
     // the frame shown (the RAW frame's aspect, the middle of the active array) in regionArray_: x, y, w, h
@@ -285,7 +283,7 @@ private:
     int wantW_ = 0, wantH_ = 0; // the RAW16 size asked for
     // the RAW16 frame on the active array: from (areaX_, areaY_), scale_ sensor pixels a raw one
     int scale_ = 1, areaX_ = 0, areaY_ = 0;
-    Area area_;                 // the recording's (Stored() moves the PFRMs to it)
+    Area area_;                 // the recording's (Stored() moves the PFRMs to it; recMutex_)
     int mapW_ = 0, mapH_ = 0;   // the lens shading map's size (0: none)
     bool frontFacing_ = false;
     std::atomic<int64_t> sessionStartNs_{0};
@@ -346,6 +344,10 @@ private:
     void ScopeLoop();
     std::atomic<bool> oisLogged_{false};
     std::atomic<int> oisResults_{0};
+    // (the capture results taken: not while open() rewrites what FrameOf and Stored read, until
+    // startPreview's session; the old session's still in flight then left out)
+    std::mutex resultMutex_;
+    bool resultsOpen_ = false;
     void LogOis(const ACameraMetadata* r);
     clockid_t timestampClock_ = CLOCK_MONOTONIC;   // the sensor timestamps' (REALTIME: CLOCK_BOOTTIME)
     SoundInput sound_;
@@ -365,6 +367,7 @@ private:
     // recording
     std::unique_ptr<Recorder> recorder_;
     Recorder* closing_ = nullptr;   // (detached, stopping: still given its frames' results; recMutex_)
+    Area closingArea_;              // (its area)
     std::atomic<bool> recording_{false};
     std::mutex recMutex_;   // recorder_ start/stop against the callbacks
     int64_t recStartNs_ = 0;
@@ -376,11 +379,15 @@ private:
     std::string error_, lastStill_;
 
     // stills
+    // (the camera's as it was asked for: open() may change it while the still is written)
     struct StillJob {
         std::string path;
         FileOpener open;
         bool lossless = true;
         int rotation = 0;
+        int width = 0, height = 0, bits = 0;
+        float black[4] = {};
+        std::shared_ptr<const PhoneCamera> camera;
         std::vector<uint16_t> pixels;
         int64_t timestamp = -1;   // -1: waiting for a frame
     };

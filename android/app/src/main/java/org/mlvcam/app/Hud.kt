@@ -44,7 +44,6 @@ import kotlin.math.sin
 
 object Look {
     const val PANEL = 0x59000000             // thin glass: black, ~35%
-    const val DIAL = 0x47000000              // the dial's disk
     const val EDGE = 0x38FFFFFF              // a hairline edge
     const val TEXT = 0xF2FFFFFF.toInt()
     const val DIM = 0x99FFFFFF.toInt()
@@ -54,7 +53,6 @@ object Look {
     const val REC = 0xFFFF3B30.toInt()
     const val WARN = 0xFFFFB300.toInt()
     const val GOOD = 0xFF4CDB4C.toInt()
-    val MONO: Typeface = Typeface.MONOSPACE
     val SANS: Typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
     val SANS_BOLD: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
 }
@@ -972,7 +970,7 @@ class PlayBalloon(context: Context) : View(context) {
 class InfoBalloon(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Look.SANS
-        textSize = 11f * context.resources.displayMetrics.scaledDensity
+        textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11f, context.resources.displayMetrics)
         letterSpacing = 0.03f
         textAlign = Paint.Align.CENTER
     }
@@ -980,7 +978,7 @@ class InfoBalloon(context: Context) : View(context) {
         set(v) { if (field != v) { field = v; invalidate() } }
     // (the status bar's text a little smaller when portrait's row is short of room)
     var scale = 1f
-        set(v) { if (field != v) { field = v; paint.textSize = 11f * v * context.resources.displayMetrics.scaledDensity; invalidate() } }
+        set(v) { if (field != v) { field = v; paint.textSize = v * android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11f, context.resources.displayMetrics); invalidate() } }
 
     init {
         background = panelDrawable(this, 15f)
@@ -1922,7 +1920,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     private val textScaled = java.util.WeakHashMap<View, Float>()
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Look.SANS
-        textSize = 11f * context.resources.displayMetrics.scaledDensity
+        textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11f, context.resources.displayMetrics)
         letterSpacing = 0.03f
         fontFeatureSettings = "tnum"
     }

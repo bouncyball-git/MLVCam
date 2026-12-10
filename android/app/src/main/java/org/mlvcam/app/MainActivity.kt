@@ -51,14 +51,18 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 class MainActivity : Activity() {
-    private val worker = Executors.newSingleThreadExecutor()
+    // (one thread, in order; what comes once it's shut down, as the activity ends, dropped: a
+    // callback or a post still on its way then would throw)
+    private val worker = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(), ThreadPoolExecutor.DiscardPolicy())
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var prefs: SharedPreferences
     private lateinit var preview: PreviewView
@@ -277,10 +281,7 @@ class MainActivity : Activity() {
         // the microphone: the phone's, or one plugged in (followed as they come and go)
         micExternal = prefs.getBoolean("micExternal", false)
         applyMic()
-        getSystemService(AudioManager::class.java).registerAudioDeviceCallback(object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = applyMic()
-            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = applyMic()
-        }, ui)
+        getSystemService(AudioManager::class.java).registerAudioDeviceCallback(micWatch, ui)
         aid = prefs.getInt("aid", 0).coerceIn(0, Assist.AIDS.size - 1)
         zebraIndex = prefs.getInt("zebra", 1).coerceIn(0, Assist.ZEBRAS.size - 1)
         greyIndex = prefs.getInt("grey", 1).coerceIn(0, Assist.GREYS.size - 1)
@@ -643,6 +644,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         application.unregisterActivityLifecycleCallbacks(appGone)
+        getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(micWatch)
         closeCamera()   // (an idle one too)
         hud.filesPanel.release()
         beeps.release()
@@ -911,11 +913,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun reopen() {
-        closeCamera()
-        openIfReady()
-    }
-
     // Another lens, size or rate: the camera opened again without closing it (the native side keeps
     // the device and the microphone when it's the same camera: no status bar from Android)
     private fun reconfigure() {
@@ -1164,7 +1161,7 @@ class MainActivity : Activity() {
     // The lens as it is (the status): AF's distance on the bar; the box's colour by AF's state
     private fun showFocus(s: Status) {
         if (!s.open || focusInfo[0] <= 0) return
-        focusSound(s.afState.toInt())
+        focusSound(s.afState)
         val white = 0xFFFFFFFF.toInt()
         val color = when (s.afState) {
             2, 4 -> 0xFF4CDB4C.toInt()   // focused (passively, locked)
@@ -1647,6 +1644,12 @@ class MainActivity : Activity() {
     }
 
     // The microphone as asked and as plugged in: set (not while recording: after it), the panel told
+    // (microphones plugged in or out: followed while the activity lives)
+    private val micWatch = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = applyMic()
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = applyMic()
+    }
+
     private fun applyMic() {
         val (phone, ext) = mics()
         val want = if (micExternal && ext != null) ext.id else phone?.id ?: 0

@@ -14,7 +14,6 @@ object Native {
     // The camera idle (no RAW frames; a small stream, the microphone kept): open() of it again resumes
     @JvmStatic external fun standby()
     @JvmStatic external fun close()
-    @JvmStatic external fun rawSize(): IntArray
     @JvmStatic external fun startRecording(path: String, cropWidth: Int, cropHeight: Int, shiftX: Int, shiftY: Int, bin: Int, codec: Int, nativeMeta: Boolean,
                                            ringMb: Int, splitBytes: Long, opener: FileOpener?): Boolean
     // {width, height, x, y, bin} of a recording of this crop (0: as large as it goes), its centre moved
@@ -53,7 +52,7 @@ object Native {
     @JvmStatic external fun wbTemperature(r: Float, b: Float): FloatArray
     // the microphone: an AudioDeviceInfo id (0: Android's choice); not while recording
     @JvmStatic external fun setMicrophone(deviceId: Int): Boolean
-    @JvmStatic external fun setSoundBits(bits: Int)   // (16 or 24: the next recording's)   // (the current session's start, the sensor timestamps' clock)
+    @JvmStatic external fun setSoundBits(bits: Int)   // (16 or 24: the next recording's)
     @JvmStatic external fun setDeviceRotation(degrees: Int)
     // the exposure aids and scopes from the raw frames (Assist's what, or'ed; 0: none), the
     // waveform's across (0: the raw frame's x, 1: its y; reversed: the other way), middle grey
@@ -63,10 +62,11 @@ object Native {
     @JvmStatic external fun takeScopeOverlay(seen: Int, buffer: java.nio.ByteBuffer, info: IntArray): Int
     @JvmStatic external fun takeScopeData(seen: Int, data: IntArray, info: IntArray): Int
 
-    // playback (one recording at a time): open false: lastError()
+    // playback (one recording at a time): open gives its player's id (0: failed, lastError()),
+    // close takes it (another opened since, by another screen: left open)
     // `opener`: a drive's (each file by name, to read), else null: by path
-    @JvmStatic external fun playerOpen(path: String, opener: FileOpener?): Boolean
-    @JvmStatic external fun playerClose()
+    @JvmStatic external fun playerOpen(path: String, opener: FileOpener?): Int
+    @JvmStatic external fun playerClose(id: Int)
     // a recording's first frame, small, and what it is (the file browser's; any thread):
     // {width, height, frames, fps × 1000, sound, raw width, raw height, codec, MLV version × 10} then ARGB pixels
     @JvmStatic external fun mlvThumb(path: String, opener: FileOpener?, maxSide: Int): IntArray?

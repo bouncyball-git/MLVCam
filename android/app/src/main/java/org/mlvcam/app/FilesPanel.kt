@@ -27,7 +27,6 @@ import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -42,13 +41,16 @@ class FilesPanel(context: Context) : FrameLayout(context) {
     private val facts = HashMap<String, Library.Facts>()
     private val failed = HashSet<String>()
     private val pending = HashSet<String>()
-    private val loader = Executors.newFixedThreadPool(2)
+    // (two at a time; once released, what still comes dropped)
+    private val loader = java.util.concurrent.ThreadPoolExecutor(2, 2, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        java.util.concurrent.LinkedBlockingQueue(), java.util.concurrent.ThreadPoolExecutor.DiscardPolicy())
     private var all = listOf<Library.Item>()
     private var shown = listOf<Library.Item>()
     private var filter = 0   // 0 all, 1 videos, 2 stills
     private val prefs = context.getSharedPreferences("mlvcam", Context.MODE_PRIVATE)
     private var grid = prefs.getBoolean("filesGrid", false)   // (pictures in columns, else rows)
     private var scanning = false
+    private var again = false   // (a refresh asked while scanning)
     private var asking: Library.Item? = null   // (to delete: asked)
     private val adapter by lazy { Adapter() }
 
@@ -198,7 +200,10 @@ class FilesPanel(context: Context) : FrameLayout(context) {
 
     // Looks again (on opening, and back from the player)
     fun refresh() {
-        if (scanning) return
+        if (scanning) {   // (once this one's done: again, it may have missed a change)
+            again = true
+            return
+        }
         scanning = true
         if (all.isEmpty()) foot.text = "looking…"
         Thread {
@@ -207,6 +212,10 @@ class FilesPanel(context: Context) : FrameLayout(context) {
                 scanning = false
                 all = found
                 show()
+                if (again) {
+                    again = false
+                    refresh()
+                }
             }
         }.start()
     }

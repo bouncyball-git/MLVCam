@@ -60,6 +60,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private lateinit var timeCount: TextView
     private lateinit var timeTotal: TextView
     private var opened = false
+    private var playerId = 0   // (the native player's, ours: closed by it)
     private var frames = 0
     private var fps = 30.0
     private var wasPlaying = false
@@ -142,14 +143,21 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         }
 
         Thread {
-            val ok = if (path != null) Native.playerOpen(path, null) else Native.playerOpen(name, Drive(contentResolver, tree!!).reader())
+            val id = if (path != null) Native.playerOpen(path, null) else Native.playerOpen(name, Drive(contentResolver, tree!!).reader())
+            val ok = id != 0
             val e = if (ok) "" else Native.lastError()
             ui.post {
+                // (left meanwhile: no one to play it to)
+                if (isDestroyed) {
+                    if (ok) Native.playerClose(id)
+                    return@post
+                }
                 if (!ok) {
                     setBalloons(listOf(name to null, "can't play: $e" to Look.WARN))
                     return@post
                 }
                 opened = true
+                playerId = id
                 val i = Native.playerInfo()
                 val t = Native.playerText().split("\n")
                 val codec = t.getOrElse(0) { "" }
@@ -318,7 +326,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         ui.removeCallbacks(fade)
         if (opened) {
             opened = false
-            Native.playerClose()
+            Native.playerClose(playerId)
         }
         startActivity(Library.playIntent(this, item, intent.getIntExtra("filter", 0)))
         finish()
@@ -645,7 +653,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     override fun onDestroy() {
         ui.removeCallbacks(tick)
         ui.removeCallbacks(fade)
-        if (opened) Native.playerClose()
+        if (opened) Native.playerClose(playerId)
         super.onDestroy()
     }
 }

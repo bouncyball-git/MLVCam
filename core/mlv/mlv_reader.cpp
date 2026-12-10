@@ -79,6 +79,13 @@ bool Reader::open(const std::string& mlvPath, const std::function<int(const std:
         if (error) *error = "no RAWI block";
         return false;
     }
+    // (a damaged RAWI: no frame of that size or depth to make)
+    if (rawi_.xRes < 2 || rawi_.yRes < 2 || rawi_.xRes > 16384 || rawi_.yRes > 16384 || rawi_.raw_info.bits_per_pixel < 1 ||
+        rawi_.raw_info.bits_per_pixel > 16) {
+        if (error) *error = "RAWI: " + std::to_string(rawi_.xRes) + " x " + std::to_string(rawi_.yRes) + ", " +
+                            std::to_string(rawi_.raw_info.bits_per_pixel) + " bits: not a frame read here";
+        return false;
+    }
     std::sort(frames_.begin(), frames_.end(), [](const Data& a, const Data& b) { return a.number < b.number; });
     for (size_t i = 0; i < frames_.size(); ++i) {
         if (frames_[i].number != frames_[0].number + i) {

@@ -118,9 +118,10 @@ void PlayerAudio::Feed() {
         }
         const int64_t gen = generation_;
         lk.unlock();
-        const bool ok = Read(write, count, buf.data());
+        // (the sound unreadable there, a damaged file: silence, and on: not read again and again)
+        if (!Read(write, count, buf.data())) std::fill(buf.begin(), buf.end(), int16_t(0));
         lk.lock();
-        if (gen != generation_ || !ok) continue;   // (a new start meanwhile)
+        if (gen != generation_) continue;   // (a new start meanwhile)
         for (int64_t i = 0; i < count; ++i)
             std::memcpy(&ring_[size_t((write + i) % kRing) * channels_], &buf[size_t(i) * channels_], size_t(channels_) * 2);
         writePos_.store(write + count);

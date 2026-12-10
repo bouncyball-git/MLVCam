@@ -236,9 +236,9 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
             for (int bx = 0; bx < blocksW; ++bx) {
                 float* a = &acc[size_t(bx) * 4];
                 const float cr = a[0] * per * inv, cg = a[1] * per * inv, cb = a[2] * per * inv;
-                const bool out = a[3] != 0 || lr * a[0] * per + 2 * lg * a[1] * per + lb * a[2] * per <= 1.0f / 256;
+                const bool skip = a[3] != 0 || lr * a[0] * per + 2 * lg * a[1] * per + lb * a[2] * per <= 1.0f / 256;
                 a[0] = a[1] = a[2] = a[3] = 0;
-                if (out) continue;
+                if (skip) continue;
                 float sr = m[0] * cr + m[1] * cg + m[2] * cb;
                 float sg = m[3] * cr + m[4] * cg + m[5] * cb;
                 float sb = m[6] * cr + m[7] * cg + m[8] * cb;
@@ -276,21 +276,21 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
             uint32_t* h = out.histogram.data() + size_t(c) * kBins;
             const uint32_t* n = rawN + size_t(c) * rawStride;
             const float scale = c == 1 ? 8.0f : 16.0f;
-            float acc[kBins] = {};
+            float bins[kBins] = {};
             for (int v = 0; v <= irange; ++v) {
                 if (!n[v]) continue;
                 const float lo = out.spanLo[size_t(v)], hi = out.spanHi[size_t(v)];
                 const float amount = float(n[v]) * scale;
                 if (hi - lo < 1e-6f) {
-                    acc[std::min(kBins - 1, int(lo))] += amount;
+                    bins[std::min(kBins - 1, int(lo))] += amount;
                     continue;
                 }
                 for (int b = int(lo); b < kBins && float(b) < hi; ++b) {
-                    const float part = std::min(hi, float(b + 1)) - std::max(lo, float(b));
-                    if (part > 0) acc[b] += amount * part / (hi - lo);
+                    const float share = std::min(hi, float(b + 1)) - std::max(lo, float(b));
+                    if (share > 0) bins[b] += amount * share / (hi - lo);
                 }
             }
-            for (int b = 0; b < kBins; ++b) h[b] = uint32_t(acc[b] + 0.5f);
+            for (int b = 0; b < kBins; ++b) h[b] = uint32_t(bins[b] + 0.5f);
         }
     }
     out.cells = uint32_t(cw) * uint32_t(ch);

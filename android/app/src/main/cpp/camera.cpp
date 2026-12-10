@@ -98,7 +98,6 @@ bool Camera::ReadCharacteristics(const ACameraMetadata* c, std::string* error) {
     bool raw = false;
     if (Entry(c, ACAMERA_REQUEST_AVAILABLE_CAPABILITIES, &e))
         for (uint32_t i = 0; i < e.count; ++i) raw = raw || e.data.u8[i] == ACAMERA_REQUEST_AVAILABLE_CAPABILITIES_RAW;
-    // the largest RAW16 output
     // the RAW16 output asked for, else the largest
     rawW_ = rawH_ = 0;
     bool wanted = false;
@@ -217,6 +216,10 @@ bool Camera::open(const std::string& id, const std::string& physicalId, const st
     // the same camera device (another of its lenses, size or rate): kept open, its session made
     // again; so is the microphone (opening either again, Android shows its status bar a while)
     const bool keep = device_ && id == id_ && !recording_;
+    {   // (the old session's results still in flight: left out, what they're read by changing now)
+        std::lock_guard<std::mutex> lk(resultMutex_);
+        resultsOpen_ = false;
+    }
     if (keep) CloseSession();
     else close();
     wantW_ = rawWidth;
@@ -264,6 +267,7 @@ bool Camera::open(const std::string& id, const std::string& physicalId, const st
 }
 
 bool Camera::startPreview(ANativeWindow* preview, std::string* error) {
+    preview_ = preview;  // (the caller's reference, ours now: released by CloseSession, whatever fails)
     if (!device_) {
         if (error) *error = "no camera open";
         return false;
@@ -288,7 +292,6 @@ bool Camera::startPreview(ANativeWindow* preview, std::string* error) {
     AImageReader_setImageListener(reader_, &imageListener_);
     AImageReader_getWindow(reader_, &rawWindow_);
     ANativeWindow_acquire(rawWindow_);
-    preview_ = preview;  // (the caller's reference, ours now)
 
     camera_status_t st;
     ACaptureSessionOutputContainer_create(&outputs_);
@@ -326,6 +329,10 @@ bool Camera::startPreview(ANativeWindow* preview, std::string* error) {
     if ((st = ACameraDevice_createCaptureSession(device_, outputs_, &sessionCallbacks_, &session_)) != ACAMERA_OK) {
         session_ = nullptr;
         return fail("createCaptureSession", st);
+    }
+    {
+        std::lock_guard<std::mutex> lk(resultMutex_);
+        resultsOpen_ = true;
     }
     captureCallbacks_ = {};
     captureCallbacks_.context = this;
@@ -493,10 +500,6 @@ bool Camera::measureWhite(float size, float x, float y, float out[3], std::strin
     return true;
 }
 
-// (the frame's callback, under mutex_) the box's 2x2 cells from an R on: their R, G, B means over
-// black; a cell with a value near white left out
-// The frame's mean over black, of white over black: every 16th pixel of every 16th row (an even
-// step: all four colours, as they come)
 void Camera::setScopes(int what, int axis, bool reversed, float grey) {
     scopeGrey_ = grey;
     scopeWhat_ = what;
@@ -511,8 +514,6 @@ int Camera::takeScopes(int seen, const std::function<void(const scope::Result&)>
     return scopeSeq_;
 }
 
-// One frame's scopes (OnImage's, about ten a second): its cells gathered (a 2x2 cell every 4
-// pixels, from the first red), each CFA position's black, the white balance and the colour matrix
 // The white balance's gains and its temperature's matrix (white-balanced camera RGB to linear
 // sRGB), from the latest result's neutral, when it's a new one (mutex_ held)
 void Camera::UpdateColour() {
@@ -553,9 +554,10 @@ void Camera::Window(const uint16_t* px, size_t stride) {
     }
     // (the tables again when the gains or the white change)
     const int top = std::max(1, int(white));
-    const float key[5] = {gain[0], gain[1], gain[2], white, float(blackPattern_[0])};
-    if (windowLut_.size() != size_t(4) * (top + 1) || !std::equal(key, key + 5, windowLutKey_)) {
-        std::copy_n(key, 5, windowLutKey_);
+    const float key[9] = {gain[0], gain[1], gain[2], white, blackPattern_[0], blackPattern_[1], blackPattern_[2], blackPattern_[3],
+                          float(offY_ * 2 + offX_)};
+    if (windowLut_.size() != size_t(4) * (top + 1) || !std::equal(key, key + 9, windowLutKey_)) {
+        std::copy_n(key, 9, windowLutKey_);
         windowLut_.assign(size_t(4) * (top + 1), 0);
         for (int p = 0; p < 4; ++p) {
             const float black = blackPattern_[(((p >> 1) + offY_) & 1) * 2 + (((p & 1) + offX_) & 1)];
@@ -593,6 +595,8 @@ int Camera::takeRawWindow(int seen, const std::function<void(const RawWindow&)>&
     return window_.seq;
 }
 
+// One frame's scopes (OnImage's, about ten a second): its cells gathered (a 2x2 cell every 4
+// pixels, from the first red), each CFA position's black, the white balance and the colour matrix
 // as the latest result has them; the rest on the scopes' thread (none while it's busy)
 void Camera::Scopes(const uint16_t* px, size_t stride) {
     {
@@ -686,6 +690,8 @@ void Camera::ScopeLoop() {
     }
 }
 
+// (the frame's callback, under mutex_) The frame's mean over black, of white over black: every
+// 16th pixel of every 16th row (an even step: all four colours, as they come)
 void Camera::Level(const uint16_t* px, size_t stride) {
     double black = 0;
     for (float b : blackPattern_) black += b;
@@ -701,6 +707,8 @@ void Camera::Level(const uint16_t* px, size_t stride) {
     if (n) level_ = std::clamp((sum / n - black) / range, 0.0, 1.0);
 }
 
+// (the frame's callback, under mutex_) The box's 2x2 cells from an R on: their R, G, B means over
+// black; a cell with a value near white left out
 void Camera::Measure(const uint16_t* px, size_t stride) {
     measureAsked_ = false;
     measureDone_ = true;
@@ -735,7 +743,10 @@ void Camera::Measure(const uint16_t* px, size_t stride) {
         const float ax = fx - float(ix), ay = fy - float(iy);
         const size_t n = size_t(mw) * mh;
         for (int k = 0; k < 4; ++k) {
-            const float* p = f.shading.data() + size_t(k) * n;
+            // (Android's planes R, the even rows' G, the odd rows' G, B; the cells' first G on the
+            // first red's row: the odd rows' when the frame starts a row in)
+            const int plane = offY_ && (k == 1 || k == 2) ? 3 - k : k;
+            const float* p = f.shading.data() + size_t(plane) * n;
             auto at = [&](int x, int y) { return p[size_t(y) * mw + x]; };
             const float g = (1 - ay) * ((1 - ax) * at(ix, iy) + ax * at(ix + 1, iy)) + ay * ((1 - ax) * at(ix, iy + 1) + ax * at(ix + 1, iy + 1));
             if (g > 0) sum[k] *= g;
@@ -1007,8 +1018,9 @@ void Camera::OnImage(void* self, AImageReader* reader) {
                 while (c->frameTimes_.size() > 31) c->frameTimes_.pop_front();
                 for (auto& s : c->stills_) {
                     if (s.timestamp != -1) continue;
-                    s.pixels.resize(size_t(c->rawW_) * c->rawH_);
-                    for (int y = 0; y < c->rawH_; ++y) std::memcpy(&s.pixels[size_t(y) * c->rawW_], px + size_t(y) * stride, size_t(c->rawW_) * 2);
+                    if (s.width != c->rawW_ || s.height != c->rawH_) continue;   // (asked of another session's)
+                    s.pixels.resize(size_t(s.width) * s.height);
+                    for (int y = 0; y < s.height; ++y) std::memcpy(&s.pixels[size_t(y) * s.width], px + size_t(y) * stride, size_t(s.width) * 2);
                     s.timestamp = ts;
                     c->stillCv_.notify_all();
                     break;   // (one still a frame)
@@ -1066,7 +1078,7 @@ PhoneFrame Camera::FrameOf(const ACameraMetadata* r, const ACameraMetadata* fall
     return f;
 }
 
-PhoneFrame Camera::Stored(const PhoneFrame& in) const {
+PhoneFrame Camera::Stored(const PhoneFrame& in, const Area& area) const {
     PhoneFrame f = in;
     // stored position (x, y) is the raw frame's (x + offX, y + offY)
     for (int y = 0; y < 2; ++y)
@@ -1083,7 +1095,7 @@ PhoneFrame Camera::Stored(const PhoneFrame& in) const {
     }
     // binned: a value the sum of four (the levels four times; the noise, of the four's mean, a
     // quarter: var (x1 + .. + x4) / 4 / 4 of the normalized signal)
-    if (area_.bin == 2) {
+    if (area.bin == 2) {
         for (float& b : f.black) b *= 4;
         f.white *= 4;
         for (double& n : f.noise) n /= 4;
@@ -1103,6 +1115,8 @@ void Camera::LogOis(const ACameraMetadata* r) {
 
 void Camera::OnResult(void* self, ACameraCaptureSession*, ACaptureRequest*, const ACameraMetadata* result) {
     auto* c = static_cast<Camera*>(self);
+    std::lock_guard<std::mutex> open(c->resultMutex_);
+    if (!c->resultsOpen_) return;
     ACameraMetadata_const_entry e;
     if (Entry(result, ACAMERA_CONTROL_AF_STATE, &e)) c->afState_ = e.data.u8[0];
     c->LogOis(result);
@@ -1113,6 +1127,8 @@ void Camera::OnResult(void* self, ACameraCaptureSession*, ACaptureRequest*, cons
 void Camera::OnLogicalResult(void* self, ACameraCaptureSession*, ACaptureRequest*, const ACameraMetadata* result, size_t count,
                              const char** physicalIds, const ACameraMetadata** physicalResults) {
     auto* c = static_cast<Camera*>(self);
+    std::lock_guard<std::mutex> open(c->resultMutex_);
+    if (!c->resultsOpen_) return;
     const ACameraMetadata* mine = nullptr;
     for (size_t i = 0; i < count; ++i)
         if (physicalIds[i] && c->physicalId_ == physicalIds[i]) mine = physicalResults[i];
@@ -1132,11 +1148,8 @@ void Camera::Result(PhoneFrame f) {
     {
         // (the recording's, and the one stopping's: its last frames' results come after their pictures)
         std::lock_guard<std::mutex> lk(recMutex_);
-        if (recorder_ || closing_) {
-            const PhoneFrame stored = Stored(f);
-            if (recorder_) recorder_->pushMetadata(stored);
-            if (closing_) closing_->pushMetadata(stored);
-        }
+        if (recorder_) recorder_->pushMetadata(Stored(f, area_));
+        if (closing_) closing_->pushMetadata(Stored(f, closingArea_));
     }
     {
         std::lock_guard<std::mutex> lk(mutex_);
@@ -1195,8 +1208,7 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
         if (error) *error = "the crop is too small";
         return false;
     }
-    area_ = area;
-    const PhoneFrame stored = Stored(latest);
+    const PhoneFrame stored = Stored(latest, area);
     RecorderConfig cfg;
     cfg.bin = area.bin;
     RecordingInfo& i = cfg.info;
@@ -1281,6 +1293,7 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     if (!rec->start(path, cfg, error)) return false;
     {
         std::lock_guard<std::mutex> lk(recMutex_);
+        area_ = area;
         recorder_ = std::move(rec);
         recStartNs_ = Now();
     }
@@ -1334,7 +1347,7 @@ bool Camera::setSoundDevice(int deviceId, std::string* error) {
 std::unique_ptr<Recorder> Camera::detachRecorder() {
     recording_ = false;
     std::lock_guard<std::mutex> lk(recMutex_);
-    if (recorder_) closing_ = recorder_.get();
+    if (recorder_) closing_ = recorder_.get(), closingArea_ = area_;
     return std::move(recorder_);
 }
 
@@ -1383,6 +1396,11 @@ bool Camera::takeStill(const std::string& path, bool lossless, const FileOpener&
     j.open = open;
     j.lossless = lossless;
     j.rotation = PictureRotation();
+    j.width = rawW_;
+    j.height = rawH_;
+    j.bits = bits_;
+    std::copy_n(blackPattern_, 4, j.black);
+    j.camera = std::make_shared<const PhoneCamera>(camera_);
     stills_.push_back(std::move(j));
     return true;
 }
@@ -1395,15 +1413,20 @@ static bool WriteStillTo(const FileOpener& open, const std::string& path, const 
     const int fd = open(slash == std::string::npos ? path : path.substr(slash + 1), error);
     if (fd < 0) return false;
     size_t done = 0;
+    int err = 0;
     while (done < file.size()) {
         const ssize_t n = ::write(fd, file.data() + done, file.size() - done);
         if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) break;
+        if (n <= 0) {
+            err = n < 0 ? errno : ENOSPC;
+            break;
+        }
         done += size_t(n);
     }
-    const bool ok = done == file.size() && ::fsync(fd) == 0;
+    if (!err && ::fsync(fd) != 0) err = errno;
     ::close(fd);
-    if (!ok && error) *error = std::string("can't write ") + path + ": " + std::strerror(errno);
+    const bool ok = !err;
+    if (!ok && error) *error = std::string("can't write ") + path + ": " + std::strerror(err);
     return ok;
 }
 
@@ -1433,22 +1456,23 @@ void Camera::StillLoop() {
             job = std::move(stills_.front());
             stills_.pop_front();
         }
+        const PhoneCamera& cam = *job.camera;
         if (!haveMeta) {
             meta.sensorTimestamp = job.timestamp;
-            std::copy_n(blackPattern_, 4, meta.black);
-            meta.white = camera_.whiteLevel;
+            std::copy_n(job.black, 4, meta.black);
+            meta.white = cam.whiteLevel;
         }
         // the bit depth that holds every value (a sensor may give some above its white level)
         uint16_t top = 0;
         for (uint16_t v : job.pixels) top = std::max(top, v);
         dng::Still s;
         s.data = job.pixels.data();
-        s.width = rawW_;
-        s.height = rawH_;
-        s.stride = size_t(rawW_);
-        s.bits = std::max(bits_, BitsOf(top));
-        s.cfa = camera_.sensorCfa;
-        s.camera = &camera_;
+        s.width = job.width;
+        s.height = job.height;
+        s.stride = size_t(job.width);
+        s.bits = std::max(job.bits, BitsOf(top));
+        s.cfa = cam.sensorCfa;
+        s.camera = &cam;
         s.frame = &meta;
         s.orientation = job.rotation;
         const std::time_t now = std::time(nullptr);
