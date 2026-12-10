@@ -4,7 +4,7 @@ plugins {
 }
 
 // The version: the app's, and the software named in its files (MLV and DNG)
-val mlvcamVersion = "1.0.0"
+val mlvcamVersion = "1.0.1"
 
 android {
     namespace = "org.mlvcam.app"
@@ -15,7 +15,7 @@ android {
         applicationId = "org.mlvcam.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10000   // (major × 10000 + minor × 100 + patch)
+        versionCode = 10001   // (major × 10000 + minor × 100 + patch)
         versionName = mlvcamVersion
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {

@@ -309,7 +309,7 @@ flash's fast part), 2032 x 1534 (the sensor's binning) at 60 fps (~85 MB/s), 2.3
 dropped) and a DNG; it and the telephoto run at their formats' rates (the ultrawide's 4032 x 2272
 at 60 fps).
 
-### Exposure aids and scopes
+### Exposure aids, focus peaking and scopes
 
 All but focus peaking from the RAW frames (`core/scope`), what is recorded, not the camera's
 processed preview: its tone curve, its gain, its own highlights and its corrections would give a
