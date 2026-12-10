@@ -376,7 +376,10 @@ white-balanced); the preview's shader demosaics it (Malvar, He and Cutler's 5x5:
 softening of its own), the colour matrix, middle grey to 18%, a display curve. At 4x a raw pixel
 is about two of the screen's. The camera's own crop isn't used, so auto exposure and white
 balance go on measuring the whole frame; the recording and DNGs are the whole frame as ever.
-Another long press: the whole. All of it works while recording; each frame's PFRM says
+Another long press: the whole. Assist's **Magnifier** chooses: **RAW (GPU)** (the default, as
+above) or **Android** (the camera's crop region: its processed picture zoomed, the digital zoom
+at most, auto exposure and white balance held meanwhile, as they'd measure the part shown alone);
+a change while magnified shows the same part by the other. All of it works while recording; each frame's PFRM says
 the lens's distance and whether it was moving (`mlvcheck` counts those frames).
 
 Every lens of the Pixel focuses: the ultrawide from 2 cm, the main from 10.5 cm, the telephoto

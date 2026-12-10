@@ -141,10 +141,11 @@ public:
     bool setFocus(const Focus& f, bool trigger, std::string* error);
     const FocusInfo& focusInfo() const { return focusInfo_; }
     // The preview magnified `factor` times about a point (fractions of the frame as the sensor sees
-    // it), from the raw frames (rawWindow): the magnifier's window of each. 1: whole. The camera's
-    // own crop isn't used (its picture processed, its pixels not the file's). Returns the factor
-    // applied (8 at most).
-    float setMagnify(float factor, float x, float y, std::string* error);
+    // it). 1: whole. `raw`: from the raw frames (takeRawWindow: the magnifier's window of each; 8x
+    // at most), the camera's crop not used; else Android's: the camera's crop region (its
+    // processed picture; the digital zoom at most; AE and AWB held meanwhile, they'd measure the
+    // part shown alone). Returns the factor applied (0: failed)
+    float setMagnify(float factor, float x, float y, bool raw, std::string* error);
     // The magnifier's window of the raw frame (each frame while magnified): black off, at most the
     // clip, white-balanced, of the range / 4 in 16 bits; R at its (0, 0); x, y its place in the raw frame;
     // the colour matrix (white-balanced camera RGB to linear sRGB)
@@ -264,6 +265,7 @@ private:
     int32_t regionArray_[2] = {0, 0};          // the active array regions are given in (the logical camera's)
     float maxZoom_ = 1;                         // SCALER_AVAILABLE_MAX_DIGITAL_ZOOM (the logical camera's)
     std::atomic<float> magnify_{1}, magnifyX_{0.5f}, magnifyY_{0.5f};   // (the frames' thread reads them)
+    std::atomic<bool> magnifyRaw_{true};
     std::mutex windowMutex_;
     RawWindow window_, windowWork_;   // (the latest, under windowMutex_; the one being made)
     std::vector<uint16_t> windowLut_;   // (each CFA position's raw value to the window's: 4 tables)

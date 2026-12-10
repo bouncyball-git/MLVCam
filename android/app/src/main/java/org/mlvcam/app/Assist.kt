@@ -52,6 +52,9 @@ object Assist {
     // safe areas (90% action, 80% title), the golden spiral (a tap on it again: turned, four ways)
     val GRIDS = listOf("Off", "Thirds", "Golden", "Diagonal", "Safe", "Spiral")
     const val SPIRAL = 5
+    // the magnifier (a long press on the picture): from the RAW (the GPU demosaics it) or Android's
+    // (the camera's processed picture, zoomed)
+    val MAGNIFIERS = listOf("RAW (GPU)", "Android")
 
     // The status bar's balloon, short (the bar fits portrait): the scope on, else the aid, else
     // "Assist" (the aid shows itself over the picture)
@@ -63,13 +66,14 @@ object Assist {
 // The Assist panel: the aid (off, zebras, false colour), where zebras start, middle grey, the scope
 class AssistPanel(context: Context) : LinearLayout(context) {
     var done: (() -> Unit)? = null
-    var changed: ((aid: Int, zebra: Int, grey: Int, scope: Int, grid: Int, spiral: Int) -> Unit)? = null
+    var changed: ((aid: Int, zebra: Int, grey: Int, scope: Int, grid: Int, spiral: Int, magnifier: Int) -> Unit)? = null
     private var aid = 0
     private var zebra = 1
     private var grey = 1
     private var scope = 0
     private var grid = 0
     private var spiral = 0   // (the spiral's way: 0..3)
+    private var magnifier = 0
     private val rows = mutableListOf<Pair<List<TextView>, () -> Int>>()
 
     init {
@@ -83,6 +87,7 @@ class AssistPanel(context: Context) : LinearLayout(context) {
         row("Middle grey, stops under clip", Assist.GREYS, { grey }) { grey = it }
         row("Scope (a tap on it: the next)", Assist.SCOPES, { scope }) { scope = it }
         row("Grid (Spiral again: turned)", Assist.GRIDS, { grid }, { if (it == Assist.SPIRAL) spiral = (spiral + 1) % 4 }) { grid = it }
+        row("Magnifier (a long press on the picture)", Assist.MAGNIFIERS, { magnifier }) { magnifier = it }
         addView(panelDone(context) { done?.invoke() })
     }
 
@@ -113,7 +118,7 @@ class AssistPanel(context: Context) : LinearLayout(context) {
                         pick(i)
                     }
                     show()
-                    changed?.invoke(aid, zebra, grey, scope, grid, spiral)
+                    changed?.invoke(aid, zebra, grey, scope, grid, spiral, magnifier)
                 }
             }
         }
@@ -123,7 +128,8 @@ class AssistPanel(context: Context) : LinearLayout(context) {
         rows += chips to now
     }
 
-    fun set(aid: Int, zebra: Int, grey: Int, scope: Int, grid: Int, spiral: Int) {
+    fun set(aid: Int, zebra: Int, grey: Int, scope: Int, grid: Int, spiral: Int, magnifier: Int) {
+        this.magnifier = magnifier
         this.grid = grid
         this.spiral = spiral
         this.aid = aid

@@ -30,9 +30,10 @@ object Native {
     @JvmStatic external fun setFocus(mode: Int, diopters: Float, x: Float, y: Float, trigger: Boolean): Boolean
     // the open lens's {autofocus 0/1, closest (diopters; 0 fixed focus), hyperfocal, calibration 0-2}
     @JvmStatic external fun focusInfo(): FloatArray
-    // the preview magnified (1: whole) about a point (fractions of the frame as the sensor sees it),
-    // at the sensor's resolution (the recording stays whole); the factor applied (0: failed)
-    @JvmStatic external fun setMagnify(factor: Float, x: Float, y: Float): Float
+    // the preview magnified (1: whole) about a point (fractions of the frame as the sensor sees it);
+    // raw: from the raw frames (takeRawWindow), else Android's (the camera's crop region, its
+    // processed picture); the recording stays whole; the factor applied (0: failed)
+    @JvmStatic external fun setMagnify(factor: Float, x: Float, y: Float, raw: Boolean): Float
     // the magnifier's latest raw window, if newer than `seen`: its values (16 bits: black off,
     // white-balanced, of the range / 4; R at its corner) into `buffer`, info {w, h, x, y} (its place
     // in the raw frame), the colour matrix (row by row) into `matrix`; its number, or 0

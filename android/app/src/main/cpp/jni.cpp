@@ -336,11 +336,11 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_setFocus(JNIEnv*, jclass, 
 
 // The preview magnified (1: whole) about a point (fractions of the frame as the sensor sees it);
 // the factor applied (the camera's digital zoom at most; 0: failed, lastError())
-JNIEXPORT jfloat JNICALL Java_org_mlvcam_app_Native_setMagnify(JNIEnv*, jclass, jfloat factor, jfloat x, jfloat y) {
+JNIEXPORT jfloat JNICALL Java_org_mlvcam_app_Native_setMagnify(JNIEnv*, jclass, jfloat factor, jfloat x, jfloat y, jboolean raw) {
     std::lock_guard<std::mutex> lk(gMutex);
     if (!gCamera) return 1;
     std::string err;
-    const float f = gCamera->setMagnify(factor, x, y, &err);
+    const float f = gCamera->setMagnify(factor, x, y, raw, &err);
     if (f == 0) Fail(err);
     return f;
 }

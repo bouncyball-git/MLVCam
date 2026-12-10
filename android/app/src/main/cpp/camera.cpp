@@ -409,19 +409,26 @@ void Camera::SetCropEntries() {
     if (regionArray_[0] <= 0) return;
     double vx, vy, vw, vh;
     Shown(&vx, &vy, &vw, &vh);
-    int32_t crop[4] = {0, 0, regionArray_[0], regionArray_[1]};   // left, top, width, height (whole: the magnifier's ours)
+    int32_t crop[4] = {0, 0, regionArray_[0], regionArray_[1]};   // left, top, width, height
+    if (magnify_ > 1 && !magnifyRaw_) {   // (Android's magnifier; the RAW one's ours: whole)
+        const double w = vw / magnify_, h = vh / magnify_;
+        const double l = std::clamp(vx + magnifyX_ * vw - w / 2, vx, vx + vw - w);
+        const double t = std::clamp(vy + magnifyY_ * vh - h / 2, vy, vy + vh - h);
+        crop[0] = int32_t(l), crop[1] = int32_t(t), crop[2] = int32_t(w), crop[3] = int32_t(h);
+    }
     ACaptureRequest_setEntry_i32(request_, ACAMERA_SCALER_CROP_REGION, 4, crop);
 }
 
-float Camera::setMagnify(float factor, float x, float y, std::string* error) {
-    magnify_ = std::clamp(factor, 1.0f, 8.0f);
+float Camera::setMagnify(float factor, float x, float y, bool raw, std::string* error) {
+    magnifyRaw_ = raw;
+    magnify_ = std::clamp(factor, 1.0f, raw ? 8.0f : maxZoom_);
     magnifyX_ = std::clamp(x, 0.0f, 1.0f);
     magnifyY_ = std::clamp(y, 0.0f, 1.0f);
     if (!session_) return magnify_;
     SetCropEntries();
     SetFocusEntries(false);
-    if (!ApplyExposure(error)) return 0;   // (the focus region's size, as shown)
-    LOGI("magnify %.1fx at %.2f,%.2f", magnify_.load(), magnifyX_.load(), magnifyY_.load());
+    if (!ApplyExposure(error)) return 0;   // (the focus region's size, as shown; Android's: AE, AWB held)
+    LOGI("magnify %.1fx at %.2f,%.2f, %s", magnify_.load(), magnifyX_.load(), magnifyY_.load(), raw ? "RAW" : "Android's");
     return magnify_;
 }
 
@@ -581,7 +588,7 @@ void Camera::Window(const uint16_t* px, size_t stride) {
 
 int Camera::takeRawWindow(int seen, const std::function<void(const RawWindow&)>& copy) {
     std::lock_guard<std::mutex> lk(windowMutex_);
-    if (window_.seq == 0 || window_.seq == seen || magnify_ <= 1) return 0;
+    if (window_.seq == 0 || window_.seq == seen || magnify_ <= 1 || !magnifyRaw_) return 0;
     copy(window_);
     return window_.seq;
 }
@@ -762,7 +769,7 @@ bool Camera::ApplyExposure(std::string* error) {
     const Exposure& e = exposure_;
     const uint8_t aeOn = ACAMERA_CONTROL_AE_MODE_ON, aeOff = ACAMERA_CONTROL_AE_MODE_OFF;
     // (magnified: AE and AWB would measure the part shown alone, so they hold)
-    const bool hold = e.mode == Exposure::kLocked;
+    const bool hold = e.mode == Exposure::kLocked || (magnify_ > 1 && !magnifyRaw_);
     const uint8_t lock = hold ? ACAMERA_CONTROL_AE_LOCK_ON : ACAMERA_CONTROL_AE_LOCK_OFF;
     // White balance: the camera's (auto held with AE, or magnified), or a temperature: AWB off, the
     // calibration's gains at it, the camera's colour transform lately (the preview's colours alone:
@@ -975,7 +982,7 @@ void Camera::OnImage(void* self, AImageReader* reader) {
                 if (c->recorder_) c->recorder_->pushFrame(px + size_t(c->area_.y) * stride + c->area_.x, stride, ts);
             }
             // (the magnifier's window: each frame while magnified)
-            if (c->magnify_ > 1) c->Window(px, stride);
+            if (c->magnify_ > 1 && c->magnifyRaw_) c->Window(px, stride);
             // (the scopes: about ten a second, when asked)
             if (c->scopeWhat_ != 0 && ts - c->scopeLastTs_ >= 90'000'000) {
                 c->scopeLastTs_ = ts;

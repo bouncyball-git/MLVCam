@@ -106,6 +106,7 @@ class MainActivity : Activity() {
     private var scopeKind = 0
     private var gridIndex = 0   // (Assist.GRIDS)
     private var spiralWay = 0   // (the golden spiral's: 0..3)
+    private var magnifier = 0   // (Assist.MAGNIFIERS: 0 from the RAW, 1 Android's)
     private var scopesSent = ""   // (the camera's sounds)
     // (a focus asked for, by a tap or AF-S: its sound as it's found, or not; never while recording)
     private var focusAskedAt = 0L
@@ -286,9 +287,15 @@ class MainActivity : Activity() {
         scopeKind = prefs.getInt("scope", 0).coerceIn(0, Assist.SCOPES.size - 1)
         gridIndex = prefs.getInt("grid", 0).coerceIn(0, Assist.GRIDS.size - 1)
         spiralWay = prefs.getInt("spiral", 0).coerceIn(0, 3)
+        magnifier = prefs.getInt("magnifier", 0).coerceIn(0, Assist.MAGNIFIERS.size - 1)
         hud.onAssist = {
-            hud.openAssist(aid, zebraIndex, greyIndex, scopeKind, gridIndex, spiralWay) { a, z, g, k, d, sp ->
+            hud.openAssist(aid, zebraIndex, greyIndex, scopeKind, gridIndex, spiralWay, magnifier) { a, z, g, k, d, sp, m ->
                 aid = a; zebraIndex = z; greyIndex = g; scopeKind = k; gridIndex = d; spiralWay = sp
+                // (another magnifier while magnified: the same part, by the other)
+                if (m != magnifier) {
+                    magnifier = m
+                    if (magnify > 1) setMagnify(magnify, magnifyX, magnifyY)
+                }
                 applyAssist()
             }
         }
@@ -1060,13 +1067,15 @@ class MainActivity : Activity() {
     private fun setMagnify(factor: Float, x: Float, y: Float) {
         if (!cameraOpen) return
         val (sx, sy) = overlay.toSensor(x, y, modes.sensorOrientation, modes.front)
-        val f = Native.setMagnify(factor, sx, sy)
+        val raw = magnifier == 0
+        val f = Native.setMagnify(factor, sx, sy, raw)
         if (f <= 0) return toast("Magnify: ${Native.lastError()}")
         magnify = f
         val half = 0.5f / f   // (the middle kept so the magnified part stays in the frame, as the camera does)
         magnifyX = x.coerceIn(half, 1 - half)
         magnifyY = y.coerceIn(half, 1 - half)
-        preview.setMagnify(f, magnifyX, magnifyY, Assist.GREY_AT[greyIndex])
+        // (Android's: the camera's stream zoomed, drawn as it comes; the RAW's: ours)
+        preview.setMagnify(if (raw) f else 1f, magnifyX, magnifyY, Assist.GREY_AT[greyIndex])
         overlay.cropHidden = f > 1
         showFocusBox()
     }
@@ -1321,7 +1330,7 @@ class MainActivity : Activity() {
         overlay.grid = gridIndex
         overlay.spiral = spiralWay
         prefs.edit().putInt("aid", aid).putInt("zebra", zebraIndex).putInt("grey", greyIndex).putInt("scope", scopeKind)
-            .putInt("grid", gridIndex).putInt("spiral", spiralWay).apply()
+            .putInt("grid", gridIndex).putInt("spiral", spiralWay).putInt("magnifier", magnifier).apply()
         sendScopes()
     }
 
