@@ -1651,7 +1651,8 @@ class MainActivity : Activity() {
                 s.recordSeconds, s.written, s.dropped, s.bytes / 1e6, s.ringUsed / 1048576.0, s.stagingUsed, s.encodeMs))
         showFocus(s)
         // the toolbar: its parts apart, each the setting it opens (red for recording, amber for what
-        // needs looking at); the recording's details under it (shown when its state is tapped)
+        // needs looking at); the status bar; the info panel (the info balloon's: the rate, the free
+        // space, the focus's distance, the details)
         val line = mutableListOf<Seg>()   // (the toolbar: the settings)
         val info = mutableListOf<Seg>()   // (the status bar)
         val alerts = mutableListOf<Seg>()   // (warnings: under the toolbar)
@@ -1660,6 +1661,14 @@ class MainActivity : Activity() {
             val at = sb.length
             sb.append(text)
             if (color != null) sb.setSpan(android.text.style.ForegroundColorSpan(color), at, sb.length, 0)
+        }
+        // (the info panel's lines: larger than the details', in the text's colour or their own)
+        var infoWarn = false
+        fun line(text: String, color: Int? = null) {
+            val at = more.length
+            more.append(text).append('\n')
+            more.setSpan(android.text.style.ForegroundColorSpan(color ?: Look.TEXT), at, at + text.length, 0)
+            more.setSpan(android.text.style.RelativeSizeSpan(1.2f), at, at + text.length, 0)
         }
         if (!s.open) {
             cameras.getOrNull(cameraIndex)?.let { line.add(Seg("${it.label} closed", "lens")) }
@@ -1675,8 +1684,7 @@ class MainActivity : Activity() {
             // (the rate measured and the data rate: one balloon)
             val rate = String.format(Locale.US, "%.1f fps", s.measuredFps)
             val area = recordArea()
-            val rateSample = listOf("888.8 fps ≈888 MB/s")   // (with its data rate or not: as wide)
-            if (area == null) info.add(Seg(rate, "rec", samples = rateSample))
+            if (area == null) line(rate)
             line.add(Seg("${s.fps} fps", "fps", samples = listOf("888 fps")))
             line.add(Seg(shutter, "shutter", samples = listOf("1/8888")))
             // (over the analog gain's top: amber; auto held under it: "AE cap" and how far down)
@@ -1702,7 +1710,7 @@ class MainActivity : Activity() {
                 val mbs = estimateMBs(a[0], a[1], s.bits)
                 line.add(Seg("${a[0]}×${a[1]}", "format", samples = listOf("8888×8888")))
                 line.add(Seg(CODECS[codec].label, "codec", samples = CODECS.map { it.label }))
-                info.add(Seg(String.format(Locale.US, "%s ≈%.0f MB/s", rate, mbs), "rec", samples = rateSample))
+                line(String.format(Locale.US, "%s ≈%.0f MB/s", rate, mbs))
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)
                 val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes
@@ -1712,15 +1720,14 @@ class MainActivity : Activity() {
                     // (as wide as "888 GB ≈888 min": a terabyte and more in TB, a thousand minutes and more in hours)
                     val space = if (free >= 1e12) String.format(Locale.US, "%.1f TB", free / 1e12) else String.format(Locale.US, "%.0f GB", free / 1e9)
                     val time = if (minutes >= 1000) "≈${minutes / 60} h" else "≈$minutes min"
-                    info.add(Seg("$where $space $time", "rec", if (minutes < 2) Look.WARN else null,
-                        samples = listOf("$where 888 GB ≈888 min")))
+                    if (minutes < 2) infoWarn = true
+                    line("$where $space $time", if (minutes < 2) Look.WARN else null)
                 }
             }
             if (focusInfo[0] > 0) {
                 line.add(Seg(focusChips.items.getOrElse(focusMode) { "AF" }, "focus", samples = focusChips.items))
                 // (where the lens is: MF's, or AF's in its state's colour)
-                info.add(Seg("⌖ " + focusScale.valueText, "focus", if (focusMode == 2) null else focusScale.valueColor,
-                    samples = listOf("⌖ 888 cm", "⌖ 88.8 m", "⌖ 8.88 D")))
+                line("⌖ " + focusScale.valueText, if (focusMode == 2) null else focusScale.valueColor)
             }
             // (the toolbar's last; always there: a lens without it says so)
             line.add(Seg(if (!modes.ois) "no OIS" else if (hud.ois.isChecked) "OIS" else "OIS off", "ois",
@@ -1733,14 +1740,16 @@ class MainActivity : Activity() {
             if (s.stillsPending > 0) alerts.add(Seg("still…", "rec"))
             // the details
             add(more, String.format(Locale.US, "RAW %dx%d %d-bit", s.rawWidth, s.rawHeight, s.bits))
-            if (s.soundChannels > 0 && soundBox.isChecked) add(more, String.format(Locale.US, "   sound %s%s", if (s.soundChannels == 2) "stereo" else "mono",
+            hud.infoWarn = infoWarn
+            // (short lines: the panel kept narrow, clear of the record button)
+            if (s.soundChannels > 0 && soundBox.isChecked) add(more, String.format(Locale.US, "\nsound %s%s", if (s.soundChannels == 2) "stereo" else "mono",
                 if (s.soundOverruns > 0) ", lost ${s.soundOverruns}×" else ""), if (s.soundOverruns > 0) Look.WARN else null)
             if (s.recording) {
                 val mbps = if (s.recordSeconds > 0) s.bytes / s.recordSeconds / 1e6 else 0.0
                 val capacity = if (s.encodeMs > 0) s.encoders * 1000 / s.encodeMs else 0.0
-                add(more, String.format(Locale.US, "\n%d frames  %d dropped  %.0f MB  %.0f MB/s\nbuffer %.0f/%.0f MB  staging %d/%d  encode %.1f ms (≤%.0f fps)  no meta %d",
+                add(more, String.format(Locale.US, "\n%d frames, %d dropped\n%.0f MB, %.0f MB/s\nbuffer %.0f/%.0f MB\nstaging %d/%d, no meta %d\nencode %.1f ms (≤%.0f fps)",
                     s.written, s.dropped, s.bytes / 1e6, mbps, s.ringUsed / 1048576.0, s.ringSize / 1048576.0, s.stagingUsed,
-                    s.stagingSize, s.encodeMs, capacity, s.withoutMeta))
+                    s.stagingSize, s.withoutMeta, s.encodeMs, capacity))
             }
         }
         // (the camera opening again for a new choice: the balloons kept as they were until its

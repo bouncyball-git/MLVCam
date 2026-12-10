@@ -156,9 +156,13 @@ controls take no notice of it.
   turned, it takes the choice it stops on; a tap on the chosen one closes it.
   Each balloon is as wide as the widest it may say, so none changes size as values change.
 - Along the bottom, centred, a balloon for each part of the status: ● STBY in green
-  (standby) or "● REC" and the timecode in red, the frame rate measured and MB/s (one balloon), the space free and
-  its minutes, where the lens is focused (⌖, in AF's state's colour); amber for what needs looking
-  at. A tap shows the recording's details above them. Then
+  (standby) or "● REC" and the timecode in red, the MLV version; then the info balloon (**i**; lit
+  while its panel's open, amber when the panel has a warning: under 2 minutes of space left). A tap
+  on it (or on the recording's state) opens the info panel above them at the left, kept narrow,
+  clear of the record button: the frame rate measured and MB/s, the space free and its minutes,
+  where the lens is focused (⌖, in AF's state's colour), then smaller the RAW frame, the sound and,
+  recording, its counts (frames, dropped, MB, buffer, staging, encode); a tap on it or the **i**
+  closes it. Then
   the mute button (muted: the microphone off, the meter there but flat) and the sound's meter (a tap: the sound's panel), a bar a channel (a peak meter read each screen frame: up at
   once, down 24 dB a second, the highest held 1.5 s); last, the player's (▶): the file browser.
 - In MF, between them at the right (portrait: the bottom), the focus arch: a band half a ring
@@ -179,7 +183,7 @@ controls take no notice of it.
 - The recorded frame: corner marks and a centre cross. Full screen (a crop's format, under its
   choices: "Full screen"; or a pinch out, in to leave): the recorded part as large as the screen
   takes, the rest round it dimmed as far as the screen goes.
-- Every balloon as wide as the most it can say (its widest choice, "888 GB ≈888 min", "⌖ 88.8 m"):
+- Every balloon as wide as the most it can say (its widest choice, "AWB 88800K", "8888×8888"):
   a value changing moves nothing; each is always there. Warnings (magnified, frames dropped, the
   buffer filling, saving) have a line of their own under the settings.
 

@@ -966,6 +966,39 @@ class PlayBalloon(context: Context) : View(context) {
     }
 }
 
+// The info balloon: an "i" on glass (a tap: the info panel at the bottom's left, the rate, the
+// free space, the focus's distance, the details); lit while the panel's open, amber when the
+// panel has a warning (little space left)
+class InfoBalloon(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    var warn = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+
+    init {
+        background = panelDrawable(this, 15f)
+        contentDescription = "Info"
+    }
+
+    override fun setActivated(activated: Boolean) {
+        if (activated == isActivated) return
+        super.setActivated(activated)
+        background = if (activated) panelDrawable(this, 15f, 0x59FFFFFF) else panelDrawable(this, 15f)
+        invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(36f), dpi(30f))
+
+    override fun onDraw(c: Canvas) {
+        paint.color = if (warn) Look.WARN else Look.TEXT
+        val cx = width / 2f
+        val cy = height / 2f
+        val s = dp(6.5f)
+        // (an "i": its dot, its stem)
+        c.drawCircle(cx, cy - s * 0.78f, dp(1.7f), paint)
+        c.drawRoundRect(RectF(cx - dp(1.3f), cy - s * 0.32f, cx + dp(1.3f), cy + s), dp(1.2f), dp(1.2f), paint)
+    }
+}
+
 class MuteButton(context: Context) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.FILL }
     private val wave = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.STROKE; strokeWidth = dp(1.5f); strokeCap = Paint.Cap.ROUND }
@@ -1325,13 +1358,14 @@ class Wheel(context: Context) : View(context) {
 // The layer: the toolbar, the dial, the meter; the drop-downs and messages
 class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, attrs) {
     // the settings' balloons along the top (a tap: that setting's choices), the status's along the
-    // bottom (a tap: the recording's details above them); the mute button and the sound's meter in
-    // a balloon at the bottom's right
+    // bottom; the info balloon (a tap, or one on the recording's state: the info panel at the
+    // bottom's left), the mute button and the sound's meter in a balloon, the player's, at its right
     private val topRow = Balloons(context, true)
     private val bottomRow = Balloons(context, true)
     private val alerts = Balloons(context, true).apply { visibility = GONE }
     val mute = MuteButton(context)
     val play = PlayBalloon(context)
+    private val infoBalloon = InfoBalloon(context)
     private val soundBalloon = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -1344,11 +1378,22 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         typeface = Look.SANS
         fontFeatureSettings = "tnum"
         setTextColor(Look.DIM)
-        gravity = Gravity.CENTER
-        setPadding(dpi(12f), dpi(4f), dpi(12f), dpi(4f))
-        background = panelDrawable(this, 11f)
+        gravity = Gravity.START
+        setLineSpacing(dp(2f), 1f)
+        setPadding(dpi(10f), dpi(7f), dpi(10f), dpi(7f))
+        background = panelDrawable(this, 13f)
+        setOnClickListener { toggleInfo() }
     }
     private var detailsOpen = false
+    // (the info panel's warning: the info balloon amber)
+    var infoWarn: Boolean
+        get() = infoBalloon.warn
+        set(v) { infoBalloon.warn = v }
+
+    private fun toggleInfo() {
+        detailsOpen = !detailsOpen
+        setStatus(lastTop, lastBottom, lastMore)
+    }
     val meter = LevelMeter(context)
     // the settings (their choices; the toolbar shows them)
     val lenses = Pill(context, "LENS")
@@ -1414,9 +1459,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         focusModes.items = listOf("AF-C", "AF-S", "MF")
         soundBalloon.addView(mute, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
         soundBalloon.addView(meter, LinearLayout.LayoutParams(dpi(74f), dpi(22f)))
-        for (v in listOf(focus, topRow, bottomRow, alerts, details, record, still)) addView(v)
-        bottomRow.addView(soundBalloon)   // (the status's last balloons: the sound's, the player's)
+        for (v in listOf(focus, topRow, bottomRow, alerts, record, still, details)) addView(v)
+        // (the status's last balloons: the info's, the sound's, the player's)
+        bottomRow.addView(infoBalloon)
+        bottomRow.addView(soundBalloon)
         bottomRow.addView(play)
+        infoBalloon.setOnClickListener { toggleInfo() }
         play.setOnClickListener { files.performClick() }
         mute.isActivated = !sound.isChecked
         meter.setOnClickListener { onMeter?.invoke() }
@@ -1455,6 +1503,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         mute.isActivated = !sound.isChecked
         details.text = more
         val show = detailsOpen && more.isNotEmpty()
+        infoBalloon.isActivated = show
         if ((details.visibility == VISIBLE) != show) {
             details.visibility = if (show) VISIBLE else GONE
             requestLayout()
@@ -1462,8 +1511,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     }
 
     private fun fill(row: Balloons, segs: List<Seg>) {
-        // (the bottom row's last: the sound's balloon and the player's, kept)
-        val tail = if (row === bottomRow) 2 else 0
+        // (the bottom row's last: the info's, the sound's balloon and the player's, kept)
+        val tail = if (row === bottomRow) 3 else 0
         while (row.childCount - tail > segs.size) row.removeViewAt(segs.size)
         while (row.childCount - tail < segs.size) {
             row.addView(TextView(context).apply {
@@ -1507,10 +1556,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         val p = pills[key]
         val t = toggles[key]
         when {
-            key == null || key == "rec" -> {
-                detailsOpen = !detailsOpen
-                setStatus(lastTop, lastBottom, lastMore)
-            }
+            key == null || key == "rec" -> toggleInfo()
             key == "files" -> files.performClick()
             p != null -> {
                 if (!p.isEnabled) { message("${p.label.lowercase()}: not now"); return }
@@ -1842,8 +1888,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             v.layout(l0, t0, r0, b0)
         }
 
-        // the settings along the top, the status along the bottom, both centred; the details above
-        // the status
+        // the settings along the top, the status along the bottom, both centred; the info panel above
+        // the status, at its left
         place(topRow, left, top)
         val statusBottom = top + topRow.measuredHeight
         val infoTop = bottom - bottomRow.measuredHeight
@@ -1852,7 +1898,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             place(alerts, left, statusBottom + gap)
             statusBottom + gap + alerts.measuredHeight
         } else statusBottom
-        if (details.visibility == VISIBLE) place(details, (w - details.measuredWidth) / 2, infoTop - gap - details.measuredHeight)
+        if (details.visibility == VISIBLE) place(details, left, infoTop - gap - details.measuredHeight)
 
         // the arch: between the bars, open to the edge (right; portrait: bottom); the record and
         // still buttons in a line across its opening, the pair centred on its centre (by what shows
