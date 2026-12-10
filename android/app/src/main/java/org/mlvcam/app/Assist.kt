@@ -48,6 +48,10 @@ object Assist {
     val SCOPES = listOf("Off", "Histo", "Wave", "Parade", "Vector")
     val SCOPE_SHORT = listOf("", "Histo", "Wave", "Parade", "Vector")
     val SCOPE_WHAT = intArrayOf(0, HISTOGRAM, WAVEFORM, PARADE, VECTOR)
+    // the grid over the recorded frame: none, thirds, golden (the phi grid), the diagonals, the
+    // safe areas (90% action, 80% title), the golden spiral (a tap on it again: turned, four ways)
+    val GRIDS = listOf("Off", "Thirds", "Golden", "Diagonal", "Safe", "Spiral")
+    const val SPIRAL = 5
 
     // The status bar's balloon, short (the bar fits portrait): the scope on, else the aid, else
     // "Assist" (the aid shows itself over the picture)
@@ -59,11 +63,13 @@ object Assist {
 // The Assist panel: the aid (off, zebras, false colour), where zebras start, middle grey, the scope
 class AssistPanel(context: Context) : LinearLayout(context) {
     var done: (() -> Unit)? = null
-    var changed: ((aid: Int, zebra: Int, grey: Int, scope: Int) -> Unit)? = null
+    var changed: ((aid: Int, zebra: Int, grey: Int, scope: Int, grid: Int, spiral: Int) -> Unit)? = null
     private var aid = 0
     private var zebra = 1
     private var grey = 1
     private var scope = 0
+    private var grid = 0
+    private var spiral = 0   // (the spiral's way: 0..3)
     private val rows = mutableListOf<Pair<List<TextView>, () -> Int>>()
 
     init {
@@ -76,10 +82,12 @@ class AssistPanel(context: Context) : LinearLayout(context) {
         row("Zebras from", Assist.ZEBRAS, { zebra }) { zebra = it }
         row("Middle grey, stops under clip", Assist.GREYS, { grey }) { grey = it }
         row("Scope (a tap on it: the next)", Assist.SCOPES, { scope }) { scope = it }
+        row("Grid (Spiral again: turned)", Assist.GRIDS, { grid }, { if (it == Assist.SPIRAL) spiral = (spiral + 1) % 4 }) { grid = it }
         addView(panelDone(context) { done?.invoke() })
     }
 
-    private fun row(name: String, labels: List<String>, now: () -> Int, pick: (Int) -> Unit) {
+    // (`again`: a tap on the chosen one; nothing if not given)
+    private fun row(name: String, labels: List<String>, now: () -> Int, again: ((Int) -> Unit)? = null, pick: (Int) -> Unit) {
         addView(TextView(context).apply {
             text = name
             textSize = 10f
@@ -94,21 +102,30 @@ class AssistPanel(context: Context) : LinearLayout(context) {
                 textSize = 11f
                 gravity = Gravity.CENTER
                 isSingleLine = true
-                setPadding(dpi(4f), dpi(7f), dpi(4f), dpi(7f))
+                // (six to a row: tighter)
+                val side = dpi(if (labels.size > 5) 1f else 4f)
+                setPadding(side, dpi(7f), side, dpi(7f))
                 setOnClickListener {
-                    if (now() == i) return@setOnClickListener
-                    pick(i)
+                    if (now() == i) {
+                        if (again == null) return@setOnClickListener
+                        again(i)
+                    } else {
+                        pick(i)
+                    }
                     show()
-                    changed?.invoke(aid, zebra, grey, scope)
+                    changed?.invoke(aid, zebra, grey, scope, grid, spiral)
                 }
             }
         }
-        for (c in chips) line.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(2f), 0, dpi(2f), 0) })
+        val margin = dpi(if (labels.size > 5) 1.5f else 2f)
+        for (c in chips) line.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(margin, 0, margin, 0) })
         addView(line)
         rows += chips to now
     }
 
-    fun set(aid: Int, zebra: Int, grey: Int, scope: Int) {
+    fun set(aid: Int, zebra: Int, grey: Int, scope: Int, grid: Int, spiral: Int) {
+        this.grid = grid
+        this.spiral = spiral
         this.aid = aid
         this.zebra = zebra
         this.grey = grey

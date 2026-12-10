@@ -126,6 +126,79 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
         invalidate()
     }
 
+    // the grid over the recorded frame (Assist.GRIDS: 0 none, 1 thirds, 2 golden, 3 the
+    // diagonals, 4 the safe areas, 5 the golden spiral, `spiral` its way: 0..3, mirrored across,
+    // then up and down): thin, fainter than the frame's marks
+    var grid = 0
+        set(v) { if (v != field) { field = v; invalidate() } }
+    var spiral = 0
+        set(v) { if (v != field) { field = v; invalidate() } }
+    private val spiralPath = android.graphics.Path()
+    private val gridLine = Paint().apply {
+        color = 0x8CFFFFFF.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * resources.displayMetrics.density
+        isAntiAlias = true
+        setShadowLayer(1.5f * resources.displayMetrics.density, 0f, 0f, 0x66000000)   // (seen on white too)
+    }
+
+    private fun drawGrid(c: Canvas, l: Float, t: Float, r: Float, b: Float) {
+        val w = r - l
+        val h = b - t
+        fun across(f: Float) = c.drawLine(l, t + f * h, r, t + f * h, gridLine)
+        fun down(f: Float) = c.drawLine(l + f * w, t, l + f * w, b, gridLine)
+        when (grid) {
+            1 -> for (f in floatArrayOf(1 / 3f, 2 / 3f)) { across(f); down(f) }
+            2 -> for (f in floatArrayOf(0.381966f, 0.618034f)) { across(f); down(f) }
+            3 -> { c.drawLine(l, t, r, b, gridLine); c.drawLine(r, t, l, b, gridLine) }
+            4 -> for (f in floatArrayOf(0.05f, 0.1f)) c.drawRect(l + f * w, t + f * h, r - f * w, b - f * h, gridLine)
+            5 -> drawSpiral(c, l, t, r, b)
+        }
+    }
+
+    // The golden spiral: a golden rectangle (phi x 1) cut into squares, each next one turned a
+    // quarter, a quarter circle across each; the rectangle stretched over the frame (its long side
+    // along the frame's), as editors lay it over a picture
+    private fun drawSpiral(c: Canvas, l: Float, t: Float, r: Float, b: Float) {
+        val phi = 1.6180339f
+        val wide = r - l >= b - t
+        val flipX = spiral and 1 != 0
+        val flipY = spiral and 2 != 0
+        // (the rectangle's u along the frame's long side, 0..phi; v across, 0..1)
+        fun map(u: Float, v: Float): Pair<Float, Float> {
+            var fx = if (wide) u / phi else v
+            var fy = if (wide) v else u / phi
+            if (flipX) fx = 1 - fx
+            if (flipY) fy = 1 - fy
+            return (l + fx * (r - l)) to (t + fy * (b - t))
+        }
+        spiralPath.reset()
+        var x = 0f
+        var y = 0f
+        var w = phi
+        var h = 1f
+        var first = true
+        for (k in 0 until 12) {
+            // the square's side, its arc's centre and start (screen angles: 0 right, 90 down)
+            val s: Float
+            val cx: Float
+            val cy: Float
+            val a0: Float
+            when (k % 4) {
+                0 -> { s = h; cx = x + s; cy = y + s; a0 = 180f; x += s; w -= s }
+                1 -> { s = w; cx = x; cy = y + s; a0 = 270f; y += s; h -= s }
+                2 -> { s = h; cx = x + w - s; cy = y; a0 = 0f; w -= s }
+                else -> { s = w; cx = x + s; cy = y + h - s; a0 = 90f; h -= s }
+            }
+            for (j in 0..16) {
+                val a = Math.toRadians((a0 + 90f * j / 16).toDouble())
+                val (px, py) = map(cx + s * Math.cos(a).toFloat(), cy + s * Math.sin(a).toFloat())
+                if (first) { spiralPath.moveTo(px, py); first = false } else spiralPath.lineTo(px, py)
+            }
+        }
+        c.drawPath(spiralPath, gridLine)
+    }
+
     var cropHidden = false     // (the preview magnified: the recorded area not as shown)
         set(v) { if (v != field) { field = v; updateViewport(true) }; invalidate() }
     private var focusX = -1f   // fractions of the view (< 0: none)
@@ -471,11 +544,16 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
             val cy = pic.top + focusY * pic.height()
             corners(canvas, cx - half, cy - half, cx + half, cy + half, half * 0.45f, focusBox)
         }
-        if (!shown || cropHidden) return
+        if (cropHidden) return
         val x0 = maxOf(pic.left, 0f)
         val y0 = maxOf(pic.top, 0f)
         val x1 = minOf(pic.right, width.toFloat())
         val y1 = minOf(pic.bottom, height.toFloat())
+        // (the whole picture recorded: the grid over it, no marks)
+        if (!shown) {
+            if (grid != 0) drawGrid(canvas, x0, y0, x1, y1)
+            return
+        }
         val l = (pic.left + area.left * pic.width()).coerceIn(x0, x1)
         val t = (pic.top + area.top * pic.height()).coerceIn(y0, y1)
         val r = (pic.left + area.right * pic.width()).coerceIn(x0, x1)
@@ -484,6 +562,7 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
         canvas.drawRect(x0, b, x1, y1, dim)
         canvas.drawRect(x0, t, l, b, dim)
         canvas.drawRect(r, t, x1, b, dim)
+        if (grid != 0) drawGrid(canvas, l, t, r, b)
         // the recorded frame: its corners, a cross at its centre (thin, as a camera's guides)
         corners(canvas, l, t, r, b, minOf(r - l, b - t) * 0.07f, line)
         val cx = (l + r) / 2

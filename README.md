@@ -336,6 +336,11 @@ that isn't the file's. The status bar's **Assist** opens their panel:
   centre, past white all three channels down together, the hue kept; Rec.709's curve, as Cb
   across and Cr up; the 75% bars' targets and the skin tone line; the darkest, under 8 stops, and
   the clipped left out).
+- **Grid**, over the recorded frame (a crop's own, else the whole picture), thin and faint: off,
+  **thirds**, **golden** (the phi grid: lines at 0.382 and 0.618), **diagonal** (corner to
+  corner), **safe** (the 90% action-safe and 80% title-safe frames) or **spiral** (the golden
+  spiral: a golden rectangle's squares, a quarter circle across each, stretched over the frame
+  along its long side; a tap on Spiral again turns it, its eye in each corner in turn).
 
 The lens's shading (the camera's map with each frame) is undone for all but the clipping, as a
 development undoes it: without, the front lens's 2 stops of fall-off showed an evenly lit door

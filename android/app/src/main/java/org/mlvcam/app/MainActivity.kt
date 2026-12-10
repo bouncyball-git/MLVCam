@@ -104,6 +104,8 @@ class MainActivity : Activity() {
     private var zebraIndex = 1
     private var greyIndex = 1
     private var scopeKind = 0
+    private var gridIndex = 0   // (Assist.GRIDS)
+    private var spiralWay = 0   // (the golden spiral's: 0..3)
     private var scopesSent = ""   // (the camera's sounds)
     // (a focus asked for, by a tap or AF-S: its sound as it's found, or not; never while recording)
     private var focusAskedAt = 0L
@@ -282,9 +284,11 @@ class MainActivity : Activity() {
         zebraIndex = prefs.getInt("zebra", 1).coerceIn(0, Assist.ZEBRAS.size - 1)
         greyIndex = prefs.getInt("grey", 1).coerceIn(0, Assist.GREYS.size - 1)
         scopeKind = prefs.getInt("scope", 0).coerceIn(0, Assist.SCOPES.size - 1)
+        gridIndex = prefs.getInt("grid", 0).coerceIn(0, Assist.GRIDS.size - 1)
+        spiralWay = prefs.getInt("spiral", 0).coerceIn(0, 3)
         hud.onAssist = {
-            hud.openAssist(aid, zebraIndex, greyIndex, scopeKind) { a, z, g, k ->
-                aid = a; zebraIndex = z; greyIndex = g; scopeKind = k
+            hud.openAssist(aid, zebraIndex, greyIndex, scopeKind, gridIndex, spiralWay) { a, z, g, k, d, sp ->
+                aid = a; zebraIndex = z; greyIndex = g; scopeKind = k; gridIndex = d; spiralWay = sp
                 applyAssist()
             }
         }
@@ -1313,7 +1317,10 @@ class MainActivity : Activity() {
     private fun applyAssist() {
         preview.setAid(aid, Assist.ZEBRA_AT[zebraIndex], Assist.GREY_AT[greyIndex])
         hud.showScope(scopeKind, Assist.GREY_AT[greyIndex])
-        prefs.edit().putInt("aid", aid).putInt("zebra", zebraIndex).putInt("grey", greyIndex).putInt("scope", scopeKind).apply()
+        overlay.grid = gridIndex
+        overlay.spiral = spiralWay
+        prefs.edit().putInt("aid", aid).putInt("zebra", zebraIndex).putInt("grey", greyIndex).putInt("scope", scopeKind)
+            .putInt("grid", gridIndex).putInt("spiral", spiralWay).apply()
         sendScopes()
     }
 
