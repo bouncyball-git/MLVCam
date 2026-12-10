@@ -161,8 +161,7 @@ controls take no notice of it.
   exposure aids and scopes, see below: it names the scope on, else the aid, else "Assist"); then
   the info balloon (**Info**; lit
   while its panel's open, amber when the panel has a warning: under 2 minutes of space left). A tap
-  on it (or on the recording's state) opens the info panel above them at the left, kept narrow,
-  clear of the record button: the frame rate measured and MB/s, the space free and its minutes,
+  on it (or on the recording's state) opens the info panel at the screen's centre, kept narrow: the frame rate measured and MB/s, the space free and its minutes,
   where the lens is focused ("Focus 21 cm", in AF's state's colour), then smaller the RAW frame, the sound and,
   recording, its counts (frames, dropped, MB, buffer, staging, encode), and the phone's load as
   far as Android lets an app know it (`Load.kt`, each second): the app's CPU (its share of all the

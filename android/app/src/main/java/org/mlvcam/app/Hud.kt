@@ -967,7 +967,7 @@ class PlayBalloon(context: Context) : View(context) {
 }
 
 // The info balloon: "Info" on glass, as the status's balloons say theirs (a tap: the info panel at
-// the bottom's left, the rate, the free space, the focus's distance, the details); lit while the
+// the screen's centre, the rate, the free space, the focus's distance, the details); lit while the
 // panel's open, amber when the panel has a warning (little space left)
 class InfoBalloon(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1989,8 +1989,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             v.layout(l0, t0, r0, b0)
         }
 
-        // the settings along the top, the status along the bottom, both centred; the info panel above
-        // the status, at its left
+        // the settings along the top, the status along the bottom, both centred
         place(topRow, left, top)
         val statusBottom = top + topRow.measuredHeight
         val infoTop = bottom - bottomRow.measuredHeight
@@ -1999,7 +1998,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             place(alerts, left, statusBottom + gap)
             statusBottom + gap + alerts.measuredHeight
         } else statusBottom
-        if (details.visibility == VISIBLE) place(details, left, infoTop - gap - details.measuredHeight)
+        // (the info panel: centred on the screen)
+        if (details.visibility == VISIBLE) place(details, (w - details.measuredWidth) / 2, (h - details.measuredHeight) / 2)
 
         // the arch: between the bars, open to the edge (right; portrait: bottom); the record and
         // still buttons in a line across its opening, the pair centred on its centre (by what shows
