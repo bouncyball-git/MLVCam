@@ -958,7 +958,7 @@ class PlayBalloon(context: Context) : View(context) {
         contentDescription = "Files and player"
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(40f), dpi(30f))
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(34f), dpi(30f))
 
     override fun onDraw(canvas: android.graphics.Canvas) {
         val cx = width / 2f + dp(1.5f)   // (a triangle's look-centre: a little right of its box's)
@@ -1010,6 +1010,61 @@ class InfoBalloon(context: Context, private val label: String = "Info") : View(c
         paint.color = if (warn) Look.WARN else Look.TEXT
         val fm = paint.fontMetrics
         c.drawText(label, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2, paint)
+    }
+}
+
+// The rotation lock's balloon: a circular arrow round a phone (the controls turning with it), round
+// a padlock while locked, the balloon lit; a tap: its choices
+class RotateBalloon(context: Context) : View(context) {
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.STROKE; strokeWidth = dp(1.4f); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.FILL }
+    var locked = false
+        set(v) {
+            if (field == v) return
+            field = v
+            background = if (v) panelDrawable(this, 15f, 0x59FFFFFF) else panelDrawable(this, 15f)
+            contentDescription = if (v) "Rotation locked" else "Auto-rotate"
+            invalidate()
+        }
+
+    init {
+        background = panelDrawable(this, 15f)
+        contentDescription = "Auto-rotate"
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(30f), dpi(30f))
+
+    override fun onDraw(c: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = dp(8.5f)
+        // (the arrow: most of a circle, its head at the end, clockwise)
+        c.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -60f, 290f, false, ink)
+        val end = Math.toRadians(230.0)
+        val ex = cx + r * kotlin.math.cos(end).toFloat()
+        val ey = cy + r * kotlin.math.sin(end).toFloat()
+        // (its head: two strokes back from the tip, 35° each side of the arc's way there)
+        val head = dp(3.2f)
+        val way = end + Math.PI / 2   // (clockwise's tangent)
+        fun wing(a: Double) = Pair(ex - head * kotlin.math.cos(way + a).toFloat(), ey - head * kotlin.math.sin(way + a).toFloat())
+        val (ax, ay) = wing(Math.toRadians(35.0))
+        val (bx, by) = wing(Math.toRadians(-35.0))
+        c.drawPath(android.graphics.Path().apply { moveTo(ax, ay); lineTo(ex, ey); lineTo(bx, by) }, ink)
+        if (!locked) {
+            // (a phone, on its side)
+            val pw = dp(4.5f)
+            val ph = dp(3f)
+            c.drawRoundRect(RectF(cx - pw, cy - ph, cx + pw, cy + ph), dp(1f), dp(1f), ink)
+        } else {
+            // (a padlock)
+            val bw = dp(3.6f)
+            val top = cy - dp(0.5f)
+            c.drawRoundRect(RectF(cx - bw, top, cx + bw, top + dp(4.5f)), dp(0.8f), dp(0.8f), fill)
+            val sr = dp(2.3f)
+            c.drawArc(RectF(cx - sr, top - 2 * sr, cx + sr, top + dp(0.5f)), 180f, 180f, false, ink)
+            c.drawLine(cx - sr, top - sr + dp(0.25f), cx - sr, top, ink)
+            c.drawLine(cx + sr, top - sr + dp(0.25f), cx + sr, top, ink)
+        }
     }
 }
 
@@ -1384,6 +1439,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val play = PlayBalloon(context)
     private val infoBalloon = InfoBalloon(context)
     private val helpBalloon = InfoBalloon(context, "Help")
+    private val rotateBalloon = RotateBalloon(context)   // (the rotation lock's)
     private val soundBalloon = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -1424,7 +1480,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val wb = Pill(context, "WB")
     val lock = Toggle(context, "AE·WB LOCK")
     val ois = Toggle(context, "OIS")
-    val turnLock = Toggle(context, "ROTATION")   // (on: the controls held as they are, the files' too)
+    val turnLock = Toggle(context, "ROTATION")   // (on: the controls held as they are, the files' too; its balloon the status bar's)
     val mlv = Toggle(context, "MLV")   // (on: MLV v2.1)
     val codec = Pill(context, "CODEC")
     val sound = Toggle(context, "SOUND")
@@ -1438,7 +1494,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         "codec" to codec, "focus" to focusModes)
     // (off and on, said as their drop-downs say them)
     private val toggles = mapOf("lock" to Triple(lock, "AE·WB auto", "AE·WB locked"), "ois" to Triple(ois, "OIS off", "OIS on"),
-        "mlv" to Triple(mlv, "MLV 2.0", "MLV 2.1"), "turn" to Triple(turnLock, "Rotate with the phone", "Rotation locked"))
+        "mlv" to Triple(mlv, "MLV 2.0", "MLV 2.1"), "turn" to Triple(turnLock, "Auto-rotate", "Locked"))
 
     private val scrim = View(context).apply { visibility = GONE; setOnClickListener { closePicker() } }
     private val picker = Wheel(context).apply { visibility = GONE; done = { closePicker() } }
@@ -1470,6 +1526,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         private set
     private var turn = 0   // the layer's rotation: 0, 90 or -90
     val currentTurn get() = turn
+
+    // (the rotation lock's balloon: as the lock is)
+    fun showTurnLock() { rotateBalloon.locked = turnLock.isChecked }
     val turned get() = turn
     private var insetPortrait = IntArray(4)   // left, top, right, bottom: the screen's (cutout)
     var focusShown = true
@@ -1490,10 +1549,16 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         // (the status's last balloons: the info's, the sound's, the player's)
         bottomRow.addView(infoBalloon)
         bottomRow.addView(helpBalloon)
+        bottomRow.addView(rotateBalloon)
         bottomRow.addView(soundBalloon)
         bottomRow.addView(play)
         bottomRow.fixedWidth = { v -> bottomWidths[v] ?: 0 }
         infoBalloon.setOnClickListener { toggleInfo() }
+        rotateBalloon.setOnClickListener { v ->
+            val x = (bottomRow.left + v.left).toFloat()
+            val y = (bottomRow.top + v.top).toFloat()
+            open("turn", RectF(x, y, x + v.width, y + v.height))
+        }
         helpBalloon.setOnClickListener {
             if (detailsOpen) toggleInfo()
             onHelp?.invoke()
@@ -1546,8 +1611,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     }
 
     private fun fill(row: Balloons, segs: List<Seg>) {
-        // (the bottom row's last: the info's, the help's, the sound's balloon and the player's, kept)
-        val tail = if (row === bottomRow) 4 else 0
+        // (the bottom row's last: the info's, the help's, the rotation's, the sound's balloon and the player's, kept)
+        val tail = if (row === bottomRow) 5 else 0
         while (row.childCount - tail > segs.size) row.removeViewAt(segs.size)
         while (row.childCount - tail < segs.size) {
             row.addView(TextView(context).apply {
@@ -1933,7 +1998,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     // the margin at either side, the same both sides (the larger: the camera's hole's)
     // The status bar's widths: the recording's state and the sound's balloon one width (the long
-    // ones), MLV and Assist another (the widest of their texts), Info and Help a third, the player's
+    // ones), MLV and Assist another (the widest of their texts), Info and Help a third, Rotate's icon and the player's their own
     // its own; in one row. Landscape: the long ones 140 dp; portrait: the row's rest (its text a
     // little smaller, down to 80%, if even their own won't fit; then the sound's the rest after the
     // state's)
@@ -1950,9 +2015,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         bottomWidths.clear()
         val gap = dpi(4f)
         val soundOwn = dpi(30f) + dpi(16f)   // (the mute button, the balloon's padding)
-        val meterMin = dpi(if (landscape) 74f else 24f)
+        val meterMin = dpi(if (landscape) 74f else 16f)
         val segs = lastBottom
-        val n = bottomRow.childCount - 4
+        val n = bottomRow.childCount - 5
         var scale = 1f
         var long = soundOwn + meterMin
         var soundLong = long
@@ -1971,7 +2036,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 short = kotlin.math.ceil(shortText * scale + pad).toInt()
                 infoW = kotlin.math.ceil(infoText * scale + pad).toInt()
                 val stateNeed = kotlin.math.ceil(stateText * scale + pad).toInt()
-                val free = inner - 2 * short - 2 * infoW - play.measuredWidthOr(dpi(40f)) - 6 * gap   // (the two long ones')
+                val free = inner - 2 * short - 2 * infoW - rotateBalloon.measuredWidthOr(dpi(30f)) - play.measuredWidthOr(dpi(34f)) - 7 * gap   // (the two long ones')
                 if (free >= stateNeed + soundNeed || scale <= 0.801f) {
                     val half = free / 2
                     if (half >= max(stateNeed, soundNeed)) {
@@ -2083,18 +2148,24 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         scrim.layout(0, 0, w, h)
         pickerAt?.let { a ->
             // under its part of the toolbar, within the layer; a status balloon's: over it, beside
-            // the record and still buttons (to their left), not over them
+            // the record and still buttons (to their left, else their right), not over them; no room
+            // either side: over them
             var px = (a.centerX().toInt() - picker.measuredWidth / 2).coerceIn(left, max(left, right - picker.measuredWidth))
             if (a.centerY() < h / 2f) {
                 place(picker, px, statusBottom + gap)
                 place(extras, px, statusBottom + gap + picker.measuredHeight)
             } else {
-                val py = infoTop - gap - picker.measuredHeight - extras.measuredHeight
+                var py = infoTop - gap - picker.measuredHeight - extras.measuredHeight
                 val bl = min(record.left, still.left) - gap
                 val br = max(record.right, still.right) + gap
                 val bt = min(record.top, still.top)
-                if (px < br && px + picker.measuredWidth > bl && py < max(record.bottom, still.bottom) && infoTop - gap > bt)
-                    px = max(left, bl - picker.measuredWidth)
+                if (px < br && px + picker.measuredWidth > bl && py < max(record.bottom, still.bottom) && infoTop - gap > bt) {
+                    when {
+                        bl - picker.measuredWidth >= left -> px = bl - picker.measuredWidth
+                        br + picker.measuredWidth <= right -> px = br
+                        else -> py = bt - gap - picker.measuredHeight - extras.measuredHeight
+                    }
+                }
                 place(picker, px, py)
                 place(extras, px, py + picker.measuredHeight)
             }

@@ -1,7 +1,7 @@
 // The help: assets/help/index.html in a WebView, offline, the whole screen, turning with the phone
 // (or held as the camera's controls are, their rotation locked).
 // The page is served from the APK with the app's version put in (its #version); nothing else is
-// loaded, no JavaScript. Back: back through the page's links, then closed; ✕ in the corner: closed.
+// loaded, no JavaScript. Back: back through the page's links, then closed; ✕ in the corner: closed, ↑ by it: the top.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
@@ -58,6 +58,17 @@ class HelpActivity : Activity() {
         val side = (40 * resources.displayMetrics.density).toInt()
         val margin = (12 * resources.displayMetrics.density).toInt()
         root.addView(close, FrameLayout.LayoutParams(side, side, Gravity.TOP or Gravity.END).apply { setMargins(margin, margin, margin, margin) })
+        // (and ↑ left of it: back to the top)
+        val top = TextView(this).apply {
+            text = "↑"
+            textSize = 19f
+            setTextColor(Look.TEXT)
+            gravity = Gravity.CENTER
+            background = panelDrawable(this, 20f, 0xB3000000.toInt())
+            contentDescription = "Back to the top"
+            setOnClickListener { web.pageUp(true) }
+        }
+        root.addView(top, FrameLayout.LayoutParams(side, side, Gravity.TOP or Gravity.END).apply { setMargins(margin, margin, margin + side + margin / 2, margin) })
         // (the text clear of the camera's hole: the cutout's insets, the bars hidden)
         root.setOnApplyWindowInsetsListener { v, insets ->
             val c = insets.displayCutout

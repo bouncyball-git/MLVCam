@@ -151,7 +151,7 @@ controls take no notice of it.
 
 - Along the top, centred, a balloon for each setting: the frame rate, shutter, ISO, exposure (AE
   auto, AE·L locked, M manual), the lens (as its choices: "1× 24mm", "0.5× 12mm", …), the format, the codec, the focus mode,
-  OIS, then Rotate (the rotation lock) last. A
+  OIS last. A
   tap opens its choices under it as a wheel, no window round it: five of them, the chosen one in a
   balloon at the centre (near the list's ends, at its place), the others fainter toward the ends;
   turned, it takes the choice it stops on; a tap on the chosen one closes it.
@@ -171,7 +171,8 @@ controls take no notice of it.
   TPU's are closed to apps (on the Pixel, `/proc/stat`, Mali's `utilization`, the TPU's files:
   denied). A tap on it or **Info** closes it. Then **Help**, the user's guide
   (`assets/help/index.html` in `HelpActivity`'s WebView: offline, no JavaScript, the app's version
-  put in, turning with the phone; the camera idle meanwhile; not while recording). Then
+  put in, turning with the phone; the camera idle meanwhile; not while recording; ↑ to its top, ✕
+  to close). Then **Rotate**, the rotation lock (below). Then
   the mute button (muted: the microphone off, the meter there but flat) and the sound's meter (a tap: the sound's panel), a bar a channel (a peak meter read each screen frame: up at
   once, down 24 dB a second, the highest held 1.5 s); last, the player's (▶): the file browser.
   The bar's balloons in two widths: the recording's state and the sound's the long ones, MLV,
@@ -366,7 +367,8 @@ Pixel: the main lens and the telephoto, with their crops; elsewhere the balloon 
 result says ..."). Electronic stabilization stays off: it would crop and warp the picture, not the
 RAW frame.
 
-**Rotate**: "Rotate with the phone" (the default) or "Rotation locked" (the balloon "Rotate·L"):
+**Rotate** (the status bar's, after Help: a circling arrow round a phone, round a padlock and lit
+while locked): "Auto-rotate" (the default) or "Locked":
 the controls held as they are, portrait or landscape (kept as `turnLock`/`turnLocked`), and the
 stills' and frames' orientation with them (the native side given that turn's angle, not the
 phone's), so shooting straight up or down doesn't flip it. The help and the player open held the

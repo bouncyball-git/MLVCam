@@ -337,7 +337,9 @@ class MainActivity : Activity() {
             hud.turnTo(t)
             Native.setDeviceRotation(degreesOf(t))
         }
+        hud.showTurnLock()
         hud.turnLock.setOnCheckedChangeListener { _, on ->
+            hud.showTurnLock()
             if (on) {
                 val t = hud.currentTurn
                 prefs.edit().putBoolean("turnLock", true).putInt("turnLocked", t).apply()
@@ -1884,8 +1886,6 @@ class MainActivity : Activity() {
             // (the toolbar's last; always there: a lens without it says so)
             line.add(Seg(if (!modes.ois) "no OIS" else if (hud.ois.isChecked) "OIS" else "OIS off", "ois",
                 if (modes.ois && hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off", "no OIS")))
-            // (the rotation lock: "Rotate", the controls turning with the phone; "Rotate·L", held)
-            line.add(Seg(if (hud.turnLock.isChecked) "Rotate·L" else "Rotate", "turn", samples = listOf("Rotate·L")))
             // (warnings: their own line, each as wide as it can say)
             if (magnify > 1) alerts.add(Seg(String.format(Locale.US, "MAGNIFIED ×%.0f", magnify), "rec", Look.WARN, samples = listOf("MAGNIFIED ×88")))
             if (s.recording && s.dropped > 0) alerts.add(Seg("${s.dropped} DROPPED", "rec", Look.WARN, samples = listOf("88888 DROPPED")))
