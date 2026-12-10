@@ -159,7 +159,8 @@ bool Reader::ScanFile(uint16_t fileNum, std::string* error) {
             if (!ReadBlock(fd, at, h.blockSize, &rawi_)) return fail("RAWI too short");
             hasRawi_ = true;
         } else if (t == "RAWC") {
-            if (!ReadBlock(fd, at, h.blockSize, &rawc_)) return fail("RAWC too short");
+            mlv_rawc_hdr_t rawc;   // (checked only: nothing read from it)
+            if (!ReadBlock(fd, at, h.blockSize, &rawc)) return fail("RAWC too short");
         } else if (t == "IDNT") {
             if (!ReadBlock(fd, at, h.blockSize, &idnt_)) return fail("IDNT too short");
         } else if (t == "CURV") {

@@ -41,7 +41,6 @@ public:
 
     const mlv_file_hdr_t& mlvi() const { return mlvi_; }
     const mlv_rawi_hdr_t& rawi() const { return rawi_; }
-    const mlv_rawc_hdr_t& rawc() const { return rawc_; }
     const mlv_idnt_hdr_t& idnt() const { return idnt_; }
     const mlv_wavi_hdr_t& wavi() const { return wavi_; }
     bool hasWavi() const { return hasWavi_; }
@@ -78,7 +77,6 @@ private:
     std::vector<int> fds_;
     mlv_file_hdr_t mlvi_{};
     mlv_rawi_hdr_t rawi_{};
-    mlv_rawc_hdr_t rawc_{};
     mlv_idnt_hdr_t idnt_{};
     mlv_wavi_hdr_t wavi_{};
     bool hasRawi_ = false, hasWavi_ = false, hasCamera_ = false;

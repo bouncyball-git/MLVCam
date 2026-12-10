@@ -68,7 +68,6 @@ bool SoundInput::start(int rate, int channels, clockid_t clock, bool processed, 
     sink_ = std::move(sink);
     quit_ = false;
     overruns_ = 0;
-    processed_ = processed;
     thread_ = std::thread(&SoundInput::Loop, this);
     LOGI("sound: %d Hz, %d channel(s), buffer %d of %d frames, %s (preset %d), device %d (asked %d)", rate_, channels_,
          AAudioStream_getBufferSizeInFrames(stream_), AAudioStream_getBufferCapacityInFrames(stream_), processed ? "processed" : "unprocessed",

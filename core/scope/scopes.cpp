@@ -202,7 +202,7 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
             }
             if (rawN) {
                 // (by raw value: spread over the stops after)
-                auto at = [irange](float v) { return std::min(irange, int(v + 0.5f)); };
+                auto at = [irange](float v) { return std::clamp(int(v + 0.5f), 0, irange); };   // (a gain under 0 or NaN: none here)
                 if (R >= clipAt) ++clippedN[0];
                 else ++rawN[at(fR)];
                 if (std::max(G1, G2) >= clipAt) ++clippedN[1];

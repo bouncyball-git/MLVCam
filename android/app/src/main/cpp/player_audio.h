@@ -25,7 +25,6 @@ public:
     // Plays from sample `from` (stopping what played)
     void start(int64_t from);
     void stop();
-    bool playing() const { return playing_; }
     // The sample heard now (the first until the stream says; -1: not playing)
     int64_t position() const;
     int rate() const { return rate_; }

@@ -26,7 +26,6 @@ public:
     // `channels`: 2 asked for (the phone may give 1); false: no microphone (or no permission)
     // `deviceId`: the input (Android's AudioDeviceInfo id; 0: Android's choice)
     bool start(int rate, int channels, clockid_t clock, bool processed, int deviceId, Sink sink, std::string* error);
-    bool processed() const { return processed_; }
     // (at once, a recording's too)
     void setGainDb(float db) { gain_ = std::pow(10.0f, db / 20); }
     void stop();
@@ -53,7 +52,6 @@ private:
     std::atomic<int> meterPeak_[2] = {0, 0};
     std::atomic<uint64_t> overruns_{0};
     std::atomic<float> gain_{1.0f};
-    bool processed_ = false;
 };
 
 }  // namespace mlvcam::app
