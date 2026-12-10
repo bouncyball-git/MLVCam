@@ -472,7 +472,7 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
             uniform mat3 uMat;          // (white-balanced camera RGB to linear sRGB)
             uniform float uExposure;
             varying vec2 vUv;
-            // a value of the window (its range: 1 the clip, 4 the clipped)
+            // a value of the window (1: the clip, times its white balance gain)
             float F(vec2 q) {
                 vec4 t = texture2D(uRaw, (q + 0.5) / uWin.zw);
                 return (t.r * 255.0 + t.a * 65280.0) * (4.0 / 65535.0);

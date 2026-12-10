@@ -145,8 +145,8 @@ public:
     // own crop isn't used (its picture processed, its pixels not the file's). Returns the factor
     // applied (8 at most).
     float setMagnify(float factor, float x, float y, std::string* error);
-    // The magnifier's window of the raw frame (each frame while magnified): black off, white-balanced,
-    // of the range / 4 in 16 bits (4: the clipped); R at its (0, 0); x, y its place in the raw frame;
+    // The magnifier's window of the raw frame (each frame while magnified): black off, at most the
+    // clip, white-balanced, of the range / 4 in 16 bits; R at its (0, 0); x, y its place in the raw frame;
     // the colour matrix (white-balanced camera RGB to linear sRGB)
     struct RawWindow {
         std::vector<uint16_t> px;

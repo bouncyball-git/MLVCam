@@ -527,7 +527,7 @@ void Camera::UpdateColour() {
 
 // The magnifier's window of this frame: the part shown (the raw frame over the factor, about the
 // point) and a margin for the demosaic, R at its corner; each value through its CFA position's
-// table (black off, the white balance's gain, of the range / 4; at the clip: 4)
+// table (black off, at most the clip, the white balance's gain, of the range / 4)
 void Camera::Window(const uint16_t* px, size_t stride) {
     const float f = magnify_;
     if (f <= 1 || rawW_ < 16 || rawH_ < 16) return;
@@ -555,8 +555,10 @@ void Camera::Window(const uint16_t* px, size_t stride) {
             const float range = std::max(1.0f, white - black);
             const float g = gain[p == 0 ? 0 : p == 3 ? 2 : 1] * 65535.0f / 4 / range;
             for (int v = 0; v <= top; ++v) {
-                const float d = float(v) - black;
-                windowLut_[size_t(p) * (top + 1) + v] = d >= range * 0.985f ? 65535 : uint16_t(std::clamp(d * g + 0.5f, 0.0f, 65535.0f));
+                // (the clipped at the clip itself: a jump past it rang round each clipped patch, the
+                // demosaic's 5x5 having negative weights)
+                const float d = std::clamp(float(v) - black, 0.0f, range);
+                windowLut_[size_t(p) * (top + 1) + v] = uint16_t(std::clamp(d * g + 0.5f, 0.0f, 65535.0f));
             }
         }
     }
