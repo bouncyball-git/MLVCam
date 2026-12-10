@@ -1,7 +1,7 @@
-// The camera's sounds: focus found (or not), a still, a recording's start and stop, Manual WB's
-// white measured. Android's own camera sounds (MediaActionSound: the focus beep, the shutter, the
-// video start and stop) and two of ours made here (a chime for the white, a low double tock for
-// focus not found), short tones in an AudioTrack. None with the sounds off (the sound panel), and
+// The camera's sounds: focus found (or not), a still, a recording's start and stop. Android's own
+// camera sounds (MediaActionSound: the shutter, the video start and stop) and two of ours made
+// here, short tones in an AudioTrack: focus found as a stills camera says it (two quick high
+// piezo pips), focus not found a low double tock. None with the sounds off (the sound panel), and
 // none with the phone on silent or vibrate, but a still's shutter where the law asks for it
 // (Japan, Korea: MediaActionSound.mustPlayShutterSound). The caller keeps them out of recordings.
 //
@@ -24,18 +24,22 @@ class Beeps(context: Context) {
     var on = true
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val sounds = MediaActionSound().apply {
-        for (s in listOf(MediaActionSound.FOCUS_COMPLETE, MediaActionSound.SHUTTER_CLICK,
-                MediaActionSound.START_VIDEO_RECORDING, MediaActionSound.STOP_VIDEO_RECORDING)) load(s)
+        for (s in listOf(MediaActionSound.SHUTTER_CLICK, MediaActionSound.START_VIDEO_RECORDING,
+                MediaActionSound.STOP_VIDEO_RECORDING)) load(s)
     }
-    // ours: (frequency Hz, start s, length s) notes, made once
-    private val chime by lazy { track(listOf(Triple(1318.5, 0.0, 0.16), Triple(1760.0, 0.09, 0.28))) }
-    private val tock by lazy { track(listOf(Triple(330.0, 0.0, 0.07), Triple(330.0, 0.12, 0.07))) }
+    // ours, made once: a piezo's pips (flat, a square-ish tone) and a ringing tock
+    // (the pips quieter than Android's record start and stop sounds, -30 and -24 dBFS while they
+    // sound: -39.5, at 2.9 kHz the ear's keenest; the tock's low pitch the phone's speaker gives
+    // softer, so more)
+    private val pips by lazy { track(listOf(Note(2900.0, 0.0, 0.055, true), Note(2900.0, 0.1, 0.055, true)), 0.02f) }
+    private val tock by lazy { track(listOf(Note(330.0, 0.0, 0.07), Note(330.0, 0.12, 0.07)), 0.35f) }
+
+    private class Note(val hz: Double, val at: Double, val length: Double, val piezo: Boolean = false)
 
     private val allowed get() = on && audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
 
-    fun focused() { if (allowed) sounds.play(MediaActionSound.FOCUS_COMPLETE) }
+    fun focused() { if (allowed) play(pips) }
     fun focusFailed() { if (allowed) play(tock) }
-    fun white() { if (allowed) play(chime) }
     fun recordStart() { if (allowed) sounds.play(MediaActionSound.START_VIDEO_RECORDING) }
     fun recordStop() { if (allowed) sounds.play(MediaActionSound.STOP_VIDEO_RECORDING) }
 
@@ -48,7 +52,7 @@ class Beeps(context: Context) {
 
     fun release() {
         sounds.release()
-        for (t in listOf(chime, tock)) runCatching { t.release() }
+        for (t in listOf(pips, tock)) runCatching { t.release() }
     }
 
     private fun play(t: AudioTrack) {
@@ -59,22 +63,29 @@ class Beeps(context: Context) {
         }
     }
 
-    // Sine notes, each with a quick rise and a ringing fall, mixed; a static track of them
-    private fun track(notes: List<Triple<Double, Double, Double>>): AudioTrack {
+    // Notes mixed, at `level` of full scale; a static track of them. A piezo's: flat, its odd
+    // harmonics (a softened square), 3 ms in and out; else a sine with a quick rise, ringing away
+    private fun track(notes: List<Note>, level: Float): AudioTrack {
         val rate = 48000
-        val total = notes.maxOf { it.second + it.third }
+        val total = notes.maxOf { it.at + it.length }
         val pcm = ShortArray((total * rate).toInt() + 1)
         val mix = FloatArray(pcm.size)
-        for ((f, at, len) in notes) {
-            val n0 = (at * rate).toInt()
-            val n = (len * rate).toInt()
+        for (note in notes) {
+            val n0 = (note.at * rate).toInt()
+            val n = (note.length * rate).toInt()
             for (i in 0 until n) {
                 val t = i.toDouble() / rate
-                val env = min(1.0, t / 0.004) * exp(-t * 5.0 / len)
-                mix[min(n0 + i, mix.size - 1)] += (sin(2 * PI * f * t) * env).toFloat()
+                val w = 2 * PI * note.hz * t
+                val v = if (note.piezo) {
+                    val edge = min(1.0, min(t, note.length - t) / 0.003)
+                    (sin(w) + sin(3 * w) / 3 + sin(5 * w) / 5 * 0.5) * 0.75 * edge
+                } else {
+                    sin(w) * min(1.0, t / 0.004) * exp(-t * 5.0 / note.length)
+                }
+                mix[min(n0 + i, mix.size - 1)] += v.toFloat()
             }
         }
-        for (i in pcm.indices) pcm[i] = (mix[i].coerceIn(-1f, 1f) * 0.35f * Short.MAX_VALUE).toInt().toShort()
+        for (i in pcm.indices) pcm[i] = (mix[i].coerceIn(-1f, 1f) * level * Short.MAX_VALUE).toInt().toShort()
         return AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())

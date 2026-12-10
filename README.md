@@ -342,13 +342,14 @@ sound to the end (20.0 s: to the end of the last 100 ms block) with
 nothing to correct; mlv_dump extracts it whole.
 
 The camera's own sounds (`Beeps.kt`; the sound panel's **Camera sounds / Silent**, kept): Android's
-camera sounds (MediaActionSound) for a focus found, a still and a recording's start and stop, and
-two of ours made in code: a chime as Manual WB's white is measured, a low double tock for a focus
-not found. The focus's only for one asked for (a tap on the picture, AF-S chosen), once it has
+camera sounds (MediaActionSound) for a still and a recording's start and stop, and two of ours made
+in code: a focus found as a stills camera says it (two quick high pips, a piezo's 2.9 kHz softened
+square, quieter than Android's record sounds: -39.5 dBFS while sounding, theirs -30 and -24), a low double tock for a focus not found. Manual WB's measure has no sound: its box
+flashes green (measured) or red (not), fading back in 0.7 s. The focus's only for one asked for (a tap on the picture, AF-S chosen), once it has
 settled; not AF-S's own focus as the camera starts. None with the phone on silent or vibrate (a
 still's shutter where the law asks for it, Japan, Korea). Kept out of recordings: the start's
 sound first and the recording 0.45 s after it (a stop meanwhile: none recorded), the stop's once
-the recording has let the microphone go; while recording no focus, WB or still sound (but the
+the recording has let the microphone go; while recording no focus or still sound (but the
 law's shutter). Checked on the Pixel: a 2.5 s recording's sound had neither (its quietest the
 start, -97 dBFS, the room ~-87).
 

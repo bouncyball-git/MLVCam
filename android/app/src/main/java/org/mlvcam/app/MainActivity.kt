@@ -1192,8 +1192,8 @@ class MainActivity : Activity() {
             val v = Native.measureWhite(size, x, y)
             val e = if (v.size < 5) Native.lastError() else ""
             ui.post {
+                overlay.flashMeasure(v.size >= 5)   // (the box: green, or red)
                 if (v.size < 5) return@post hud.wbPanel.setNote(e)
-                if (!recording) beeps.white()
                 setManualWhite(v[0], v[2])
                 hud.wbPanel.setGains(1 / v[0], 1 / v[2])
                 hud.wbPanel.setTempTint(v[3].roundToInt(), v[4].roundToInt())

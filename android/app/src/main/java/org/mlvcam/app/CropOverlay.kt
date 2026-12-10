@@ -415,6 +415,17 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private var measureX = 0.5f
     private var measureY = 0.5f
 
+    // (a measure's outcome: the box flashes green, or red, fading back to white in 0.7 s)
+    private var flashColor = 0
+    private var flashAt = 0L
+    private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun flashMeasure(ok: Boolean) {
+        flashColor = if (ok) 0xFF4CDB4C.toInt() else 0xFFFF5050.toInt()
+        flashAt = android.os.SystemClock.uptimeMillis()
+        invalidate()
+    }
+
     fun setMeasureBox(size: Float, x: Float, y: Float) {
         measureSize = size
         measureX = x
@@ -435,6 +446,18 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
         val r = pic.left + maxOf(ax, bx) * pic.width()
         val t = pic.top + minOf(ay, by) * pic.height()
         val b = pic.top + maxOf(ay, by) * pic.height()
+        val f = (android.os.SystemClock.uptimeMillis() - flashAt) / 700f
+        if (flashColor != 0 && f < 1f) {
+            val a = 1f - f * f   // (held, then quickly away)
+            flashPaint.style = Paint.Style.FILL
+            flashPaint.color = flashColor and 0x00FFFFFF or ((0x40 * a).toInt() shl 24)
+            canvas.drawRect(l, t, r, b, flashPaint)
+            flashPaint.style = Paint.Style.STROKE
+            flashPaint.strokeWidth = handle.strokeWidth * 2
+            flashPaint.color = flashColor and 0x00FFFFFF or ((0xFF * a).toInt() shl 24)
+            canvas.drawRect(l, t, r, b, flashPaint)
+            postInvalidateOnAnimation()
+        }
         canvas.drawRect(l, t, r, b, handle)
     }
 
