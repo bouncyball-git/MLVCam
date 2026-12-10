@@ -318,7 +318,7 @@ class MainActivity : Activity() {
             }) { b ->
                 soundBits = b
                 prefs.edit().putInt("soundBits", b).apply()
-                Native.setSoundBits(b)
+                worker.execute { Native.setSoundBits(b) }   // (gMutex: held through an open)
             }
         }
         // the lens's optical stabilization (kept by the native side for each open)
