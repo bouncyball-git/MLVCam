@@ -151,7 +151,7 @@ controls take no notice of it.
 
 - Along the top, centred, a balloon for each setting: the frame rate, shutter, ISO, exposure (AE
   auto, AE·L locked, M manual), the lens (as its choices: "1× 24mm", "0.5× 12mm", …), the format, the codec, the focus mode,
-  OIS last. A
+  OIS, then Rotate (the rotation lock) last. A
   tap opens its choices under it as a wheel, no window round it: five of them, the chosen one in a
   balloon at the centre (near the list's ends, at its place), the others fainter toward the ends;
   turned, it takes the choice it stops on; a tap on the chosen one closes it.
@@ -365,6 +365,12 @@ and the vectorscope on dropped no frame.
 Pixel: the main lens and the telephoto, with their crops; elsewhere the balloon says "no OIS"); the camera's own result confirms it (the log: "OIS: asked ..., the
 result says ..."). Electronic stabilization stays off: it would crop and warp the picture, not the
 RAW frame.
+
+**Rotate**: "Rotate with the phone" (the default) or "Rotation locked" (the balloon "Rotate·L"):
+the controls held as they are, portrait or landscape (kept as `turnLock`/`turnLocked`), and the
+stills' and frames' orientation with them (the native side given that turn's angle, not the
+phone's), so shooting straight up or down doesn't flip it. The help and the player open held the
+same way (`holdTurn`); let go, the controls follow the phone again from its next reading.
 
 Apart from exposure, kept across lens switches: **AF-C** (continuous), **AF-S** (focuses once, then
 holds) or **MF** (the bar: the closest focus on the left, infinity on the right; it starts where

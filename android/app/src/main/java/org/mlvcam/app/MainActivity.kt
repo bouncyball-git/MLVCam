@@ -83,6 +83,7 @@ class MainActivity : Activity() {
     // the cameras with RAW output, and the chosen one's modes
     private var cameras = listOf<CameraChoice>()
     private var forcedTurn: Int? = null
+    private var lastDegrees = -1   // (the phone's, as last seen: the lock let go, the controls to it)
     private var cameraIndex = 0
     private var modes = CameraModes(emptyList(), emptyList(), 90, false, false, 100, 100, 0)
     private var format: Format? = null     // the recorded frame
@@ -328,6 +329,29 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean("ois", on).apply()
             worker.execute { if (!Native.setStabilization(on)) ui.post { toast("OIS: ${Native.lastError()}") } }
         }
+        // the rotation lock: the controls held as they are (the stills' and frames' angle with them),
+        // and the help's and the player's screens; let go, back to how the phone is held
+        if (prefs.getBoolean("turnLock", false)) {
+            val t = prefs.getInt("turnLocked", 0).takeIf { it in listOf(0, 90, -90) } ?: 0
+            hud.turnLock.isChecked = true
+            hud.turnTo(t)
+            Native.setDeviceRotation(degreesOf(t))
+        }
+        hud.turnLock.setOnCheckedChangeListener { _, on ->
+            if (on) {
+                val t = hud.currentTurn
+                prefs.edit().putBoolean("turnLock", true).putInt("turnLocked", t).apply()
+                Native.setDeviceRotation(degreesOf(t))
+                hud.message(if (t == 0) "rotation locked: portrait" else "rotation locked: landscape")
+            } else {
+                prefs.edit().putBoolean("turnLock", false).apply()
+                if (lastDegrees >= 0) {
+                    Native.setDeviceRotation(lastDegrees)
+                    if (forcedTurn == null) hud.turnFor(lastDegrees)
+                }
+                hud.message("rotation unlocked")
+            }
+        }
         // white balance: the camera's auto or presets, or a temperature (kept by the native side for each open)
         // (Manual: its panel, chosen or tapped again; "Kelvin", as it was, is Manual now)
         val wbSaved = prefs.getString("wb", "Auto").let { if (it == "Kelvin") "Manual" else it }
@@ -537,6 +561,8 @@ class MainActivity : Activity() {
         orientation = object : OrientationEventListener(this) {
             override fun onOrientationChanged(degrees: Int) {
                 if (degrees == ORIENTATION_UNKNOWN) return
+                lastDegrees = degrees
+                if (hud.turnLock.isChecked) return   // (locked: the controls and the files' angle held)
                 Native.setDeviceRotation(degrees)
                 if (forcedTurn == null) hud.turnFor(degrees)   // (the controls upright as the phone is held)
             }
@@ -901,6 +927,9 @@ class MainActivity : Activity() {
         override fun onActivitySaveInstanceState(a: android.app.Activity, b: Bundle) {}
         override fun onActivityDestroyed(a: android.app.Activity) {}
     }
+
+    // The phone's angle (OrientationEventListener's) a turn of the controls is for: turnFor's inverse
+    private fun degreesOf(turn: Int) = when (turn) { -90 -> 90; 90 -> 270; else -> 0 }
 
     private fun standbyCamera() {
         if (!cameraOpen || recording || saving) return
@@ -1855,6 +1884,8 @@ class MainActivity : Activity() {
             // (the toolbar's last; always there: a lens without it says so)
             line.add(Seg(if (!modes.ois) "no OIS" else if (hud.ois.isChecked) "OIS" else "OIS off", "ois",
                 if (modes.ois && hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off", "no OIS")))
+            // (the rotation lock: "Rotate", the controls turning with the phone; "Rotate·L", held)
+            line.add(Seg(if (hud.turnLock.isChecked) "Rotate·L" else "Rotate", "turn", samples = listOf("Rotate·L")))
             // (warnings: their own line, each as wide as it can say)
             if (magnify > 1) alerts.add(Seg(String.format(Locale.US, "MAGNIFIED ×%.0f", magnify), "rec", Look.WARN, samples = listOf("MAGNIFIED ×88")))
             if (s.recording && s.dropped > 0) alerts.add(Seg("${s.dropped} DROPPED", "rec", Look.WARN, samples = listOf("88888 DROPPED")))

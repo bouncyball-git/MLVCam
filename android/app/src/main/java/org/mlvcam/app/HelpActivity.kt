@@ -1,4 +1,5 @@
-// The help: assets/help/index.html in a WebView, offline, the whole screen, turning with the phone.
+// The help: assets/help/index.html in a WebView, offline, the whole screen, turning with the phone
+// (or held as the camera's controls are, their rotation locked).
 // The page is served from the APK with the app's version put in (its #version); nothing else is
 // loaded, no JavaScript. Back: back through the page's links, then closed; ✕ in the corner: closed.
 //
@@ -24,6 +25,7 @@ class HelpActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        holdTurn(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR)   // (as the camera's controls: no upside down)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         web = WebView(this).apply {
             setBackgroundColor(Color.BLACK)   // (no white before the page)

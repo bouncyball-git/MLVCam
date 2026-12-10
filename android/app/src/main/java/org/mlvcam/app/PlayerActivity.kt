@@ -80,6 +80,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        holdTurn(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR)   // (the camera's rotation lock held)
         // a file by path, or a drive's document (opened through the drive's tree)
         val path = intent.getStringExtra("path")
         val tree = intent.getStringExtra("tree")?.let { Uri.parse(it) }

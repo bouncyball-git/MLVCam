@@ -55,6 +55,17 @@ object Look {
     val SANS_BOLD: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
 }
 
+// The rotation lock (the status's Rotate balloon) for the app's other screens (the help, the
+// player): held as the camera's controls are while it's on; else `free`, their own way
+fun android.app.Activity.holdTurn(free: Int) {
+    val p = getSharedPreferences("mlvcam", Context.MODE_PRIVATE)
+    requestedOrientation = if (!p.getBoolean("turnLock", false)) free else when (p.getInt("turnLocked", 0)) {
+        -90 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE   // (the phone's top to the right)
+        90 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE            // (its top to the left)
+        else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+}
+
 fun View.dp(v: Float) = v * resources.displayMetrics.density
 fun View.dpi(v: Float) = dp(v).roundToInt()
 
@@ -1413,6 +1424,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val wb = Pill(context, "WB")
     val lock = Toggle(context, "AE·WB LOCK")
     val ois = Toggle(context, "OIS")
+    val turnLock = Toggle(context, "ROTATION")   // (on: the controls held as they are, the files' too)
     val mlv = Toggle(context, "MLV")   // (on: MLV v2.1)
     val codec = Pill(context, "CODEC")
     val sound = Toggle(context, "SOUND")
@@ -1426,7 +1438,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         "codec" to codec, "focus" to focusModes)
     // (off and on, said as their drop-downs say them)
     private val toggles = mapOf("lock" to Triple(lock, "AE·WB auto", "AE·WB locked"), "ois" to Triple(ois, "OIS off", "OIS on"),
-        "mlv" to Triple(mlv, "MLV 2.0", "MLV 2.1"))
+        "mlv" to Triple(mlv, "MLV 2.0", "MLV 2.1"), "turn" to Triple(turnLock, "Rotate with the phone", "Rotation locked"))
 
     private val scrim = View(context).apply { visibility = GONE; setOnClickListener { closePicker() } }
     private val picker = Wheel(context).apply { visibility = GONE; done = { closePicker() } }
@@ -1457,6 +1469,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     var landscape = false
         private set
     private var turn = 0   // the layer's rotation: 0, 90 or -90
+    val currentTurn get() = turn
     val turned get() = turn
     private var insetPortrait = IntArray(4)   // left, top, right, bottom: the screen's (cutout)
     var focusShown = true
@@ -1920,9 +1933,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     // the margin at either side, the same both sides (the larger: the camera's hole's)
     // The status bar's widths: the recording's state and the sound's balloon one width (the long
-    // ones), MLV, Assist and Info another (the widest of their texts), the player's its own; in one
-    // row. Landscape: the long ones 140 dp; portrait: the row's rest (its text a little smaller,
-    // down to 85%, if even their own won't fit)
+    // ones), MLV and Assist another (the widest of their texts), Info and Help a third, the player's
+    // its own; in one row. Landscape: the long ones 140 dp; portrait: the row's rest (its text a
+    // little smaller, down to 80%, if even their own won't fit; then the sound's the rest after the
+    // state's)
     private val bottomWidths = HashMap<View, Int>()
     private val textScaled = java.util.WeakHashMap<View, Float>()
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1936,23 +1950,37 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         bottomWidths.clear()
         val gap = dpi(4f)
         val soundOwn = dpi(30f) + dpi(16f)   // (the mute button, the balloon's padding)
-        val meterMin = dpi(if (landscape) 74f else 30f)
+        val meterMin = dpi(if (landscape) 74f else 24f)
         val segs = lastBottom
         val n = bottomRow.childCount - 4
         var scale = 1f
         var long = soundOwn + meterMin
+        var soundLong = long
         if (segs.size == 3 && n == 3) {
             fun widest(texts: List<String>) = texts.maxOf { basePaint.measureText(it) }
             val stateText = widest(segs[0].samples + segs[0].text)
-            val shortText = max(max(widest(segs[1].samples + segs[1].text), widest(segs[2].samples + segs[2].text)), widest(listOf("Info", "Help")))
+            val shortText = max(widest(segs[1].samples + segs[1].text), widest(segs[2].samples + segs[2].text))
+            val infoText = widest(listOf("Info", "Help"))   // (theirs: a width of their own, narrower)
+            val soundNeed = soundOwn + meterMin
             var short: Int
+            var infoW: Int
+            // (the text smaller until the two long ones fit: as wide as each other where there's room,
+            // else the state's as it needs and the sound's the rest)
             while (true) {
                 val pad = 2 * dp(6f) * scale
                 short = kotlin.math.ceil(shortText * scale + pad).toInt()
-                val need = max(kotlin.math.ceil(stateText * scale + pad).toInt(), soundOwn + meterMin)
-                val room = (inner - 4 * short - play.measuredWidthOr(dpi(40f)) - 6 * gap) / 2
-                if (room >= need || scale <= 0.851f) {
-                    long = if (landscape) max(need, min(room, dpi(140f))) else max(need, room)
+                infoW = kotlin.math.ceil(infoText * scale + pad).toInt()
+                val stateNeed = kotlin.math.ceil(stateText * scale + pad).toInt()
+                val free = inner - 2 * short - 2 * infoW - play.measuredWidthOr(dpi(40f)) - 6 * gap   // (the two long ones')
+                if (free >= stateNeed + soundNeed || scale <= 0.801f) {
+                    val half = free / 2
+                    if (half >= max(stateNeed, soundNeed)) {
+                        long = if (landscape) min(half, max(max(stateNeed, soundNeed), dpi(140f))) else half
+                        soundLong = long
+                    } else {
+                        long = stateNeed
+                        soundLong = max(soundNeed, free - stateNeed)
+                    }
                     break
                 }
                 scale -= 0.025f
@@ -1965,12 +1993,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 if (t.paddingLeft != pad) t.setPadding(pad, 0, pad, 0)
                 bottomWidths[t] = if (k == 0) long else short
             }
-            bottomWidths[infoBalloon] = short
-            bottomWidths[helpBalloon] = short
+            bottomWidths[infoBalloon] = infoW
+            bottomWidths[helpBalloon] = infoW
         }
         infoBalloon.scale = scale
         helpBalloon.scale = scale
-        bottomWidths[soundBalloon] = long
+        bottomWidths[soundBalloon] = soundLong
     }
 
     private fun View.measuredWidthOr(fallback: Int): Int {
