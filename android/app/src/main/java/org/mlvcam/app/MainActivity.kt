@@ -476,7 +476,11 @@ class MainActivity : Activity() {
         }
         // (the browser: a tap plays one; Back closes it)
         hud.filesPanel.onPlay = { item -> startActivity(Library.playIntent(this, item)) }
-        hud.onFilesClosed = { filesBack?.let { if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it as android.window.OnBackInvokedCallback) }; filesBack = null }
+        hud.onFilesClosed = {
+            filesBack?.let { if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it as android.window.OnBackInvokedCallback) }
+            filesBack = null
+            openIfReady()   // (the camera back: off while browsing)
+        }
         orientation = object : OrientationEventListener(this) {
             override fun onOrientationChanged(degrees: Int) {
                 if (degrees == ORIENTATION_UNKNOWN) return
@@ -783,7 +787,9 @@ class MainActivity : Activity() {
     private fun openIfReady() {
         val surface = preview.cameraSurface
         val ps = previewSize
-        if (!resumed || surface == null || ps == null || cameraOpen || cameras.isEmpty()) return
+        // (not with the browser open: the camera's off while browsing, and so through the player
+        // and back, else Android's camera and microphone chip, with its clock, at each return)
+        if (!resumed || surface == null || ps == null || cameraOpen || cameras.isEmpty() || hud.filesOpen) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         val cam = cameras[cameraIndex]
         val (w, h, f) = Triple(size.width, size.height, fps)
@@ -1452,6 +1458,7 @@ class MainActivity : Activity() {
 
     private fun openFiles() {
         hud.openFiles()
+        closeCamera()   // (its preview keeps the last frame; back on as the browser closes)
         if (Build.VERSION.SDK_INT >= 33 && filesBack == null) {
             val cb = android.window.OnBackInvokedCallback { hud.closeFiles() }
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
