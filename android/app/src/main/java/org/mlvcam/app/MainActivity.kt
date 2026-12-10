@@ -1326,10 +1326,11 @@ class MainActivity : Activity() {
         val (u1, v1) = overlay.toSensor(0.5f + 0.25f * dx, 0.5f + 0.25f * dy, modes.sensorOrientation, modes.front)
         val axis = if (kotlin.math.abs(u1 - u0) >= kotlin.math.abs(v1 - v0)) 0 else 1
         val reversed = if (axis == 0) u1 < u0 else v1 < v0
-        val key = "$what $axis $reversed"
+        val grey = Assist.GREY_AT[greyIndex]
+        val key = "$what $axis $reversed $grey"
         if (key == scopesSent) return
         scopesSent = key
-        Native.setScopes(what, axis, reversed)
+        Native.setScopes(what, axis, reversed, grey)
     }
 
     private fun updateOverlay() {

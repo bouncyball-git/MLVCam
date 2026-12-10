@@ -4,15 +4,19 @@
 //   white-balanced luminance in stops below the clip (0 = kStops under or less, 255 = the clip or
 //   over), G the brightest raw channel of the cell, linear, of the range (255 = the white level):
 //   zebras and false colour drawn from it over the preview by its shader;
-// - the histogram: each raw channel's cells (R, the two greens' mean, B; not balanced: each clips at
-//   the same white) in kBins of stops below the clip, the clipped counted apart;
+// - the histogram: each raw channel's values (R, both greens, B; not balanced: each clips at the
+//   same white) in kBins of stops below the clip, the clipped counted apart (cells, a green clipped
+//   either one): counted by raw value, each value's count then spread over the stops it spans (the
+//   shadows' few values a smooth curve, not a comb of empty bins), 16 to a value;
 // - the waveform: per column of the picture as it's held (kCols, along the frame's x or y, either
 //   way), the cells' luminance in kLevels of stops; or the parade: each raw channel's, as the
 //   histogram's;
-// - the vectorscope: the cells white-balanced, to linear sRGB by the camera's matrix, Rec.709's
-//   curve, as Cb (across) and Cr (up) in a kVec x kVec grid (the darkest left out: noise).
-// The black level is taken off each CFA position's own; the lens's shading isn't undone (the
-// corners as dark as the file has them).
+// - the vectorscope: the cells white-balanced, to linear sRGB by the camera's matrix, brought up
+//   so middle grey is 18%, Rec.709's curve, as Cb (across) and Cr (up) in a kVec x kVec grid (the
+//   darkest left out: noise; over the white, clipped as a picture would be).
+// The black level is taken off each CFA position's own; the lens's shading (the camera's map, when
+// given) undone for all but the clipping (a value clipped is clipped whatever its gain): the
+// stops as a developed picture has them, not the corners' fall-off.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
@@ -45,6 +49,10 @@ struct Frame {
     float white = 0;
     float gain[3] = {1, 1, 1};          // the white balance (R, G, B; G 1)
     float toSrgb[9] = {};               // white-balanced camera RGB -> linear sRGB (the vectorscope's)
+    // the lens's shading map: mapW x mapH gains a plane, four planes (R, G of R's row, G of B's
+    // row, B), over the whole frame (its corners on the frame's); null: none
+    const float* shading = nullptr;
+    int mapW = 0, mapH = 0;
 };
 
 struct Settings {
@@ -52,6 +60,8 @@ struct Settings {
     int step = 4;           // (a cell every `step` pixels: even)
     int axis = 0;           // the waveform's across: 0 the frame's x, 1 its y
     bool reversed = false;  // (right to left, bottom to top)
+    float grey = -3.5f;     // middle grey, stops under the clip: the vectorscope's picture
+                            // developed with it at 18% (its colours as bright as a picture's)
 };
 
 struct Result {
@@ -65,8 +75,9 @@ struct Result {
     std::vector<uint16_t> vector;        // kVec x kVec (Cr's top row first)
     // (Sample's own: its tables by a raw value, for the range they were made for)
     int cacheRange = -1;
-    std::vector<uint16_t> indexCache;
     std::vector<uint8_t> linearCache;
+    std::vector<uint32_t> rawCounts;     // (the histogram's: 3 x the range + 1)
+    std::vector<float> spanLo, spanHi;   // (a raw value's stops, as bins: from, to)
 };
 
 // One frame's: `out` as `s.what` asks (the rest left empty)

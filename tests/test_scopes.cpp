@@ -153,6 +153,164 @@ int main() {
             CHECK(sy / n < scope::kVec / 2 - 20);
         }
     }
+    // the histogram smooth in the shadows: a ramp over the darkest raw values (each a few tenths of
+    // a stop wide down there) leaves no empty bin between its ends
+    {
+        auto px = Frame([](int x, int y, float& r, float& g, float& b) {
+            const float v = float((y / 2 * (W / 2) + x / 2) % 24 + 1) / (kWhite - kBlack);
+            r = g = b = v;
+        });
+        scope::Settings s;
+        s.what = scope::kHistogram;
+        s.step = 2;
+        scope::Result out;
+        scope::Sample(Of(px), s, out);
+        int first = -1, last = -1, empty = 0;
+        for (int b = 0; b < scope::kBins; ++b)
+            if (out.histogram[b]) { if (first < 0) first = b; last = b; }
+        for (int b = first; b <= last; ++b) empty += out.histogram[b] == 0;
+        CHECK(first >= 0 && last - first > 30);
+        CHECK(empty == 0);
+    }
+    // the vectorscope at a picture's exposure: a saturated red by middle grey 3.5 stops under the
+    // clip is brought up (grey to 18%) and reaches further out than as the raw has it (grey where
+    // it is: 18% already, -2.47 stops)
+    {
+        auto px = Frame([](int, int, float& r, float& g, float& b) { r = 0.06f, g = 0.004f, b = 0.004f; });
+        auto reach = [&](float grey) {
+            scope::Settings s;
+            s.what = scope::kVector;
+            s.grey = grey;
+            scope::Result out;
+            scope::Sample(Of(px), s, out);
+            double far = 0;
+            for (int y = 0; y < scope::kVec; ++y)
+                for (int x = 0; x < scope::kVec; ++x)
+                    if (out.vector[size_t(y) * scope::kVec + x])
+                        far = std::max(far, std::hypot(x - scope::kVec / 2.0, y - scope::kVec / 2.0));
+            return far;
+        };
+        const double lifted = reach(-3.5f), raw = reach(std::log2(0.18f));
+        CHECK(lifted > raw * 1.3);
+        CHECK(lifted > scope::kVec * 0.12);
+    }
+    // the waveform smooth in the shadows: a ramp over the darkest raw values leaves no empty row
+    // between its ends (a table by the range's steps had rows a stop apart down there)
+    {
+        constexpr int WW = 1000, HH = 64;   // (16000 cells: the darkest values' many rows filled)
+        std::vector<uint16_t> px(size_t(WW) * HH);
+        for (int y = 0; y < HH; ++y)
+            for (int x = 0; x < WW; ++x) px[size_t(y) * WW + x] = uint16_t(kBlack + 1 + (y / 2 * (WW / 2) + x / 2) % 24);
+        scope::Frame f;
+        f.pixels = px.data();
+        f.stride = WW;
+        f.width = WW, f.height = HH;
+        for (float& b : f.black) b = kBlack;
+        f.white = kWhite;
+        const float id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        std::copy(id, id + 9, f.toSrgb);
+        scope::Settings s;
+        s.what = scope::kWaveform;
+        s.step = 2;
+        scope::Result out;
+        scope::Sample(f, s, out);
+        std::vector<uint32_t> rows(scope::kLevels);
+        for (int c = 0; c < scope::kCols; ++c)
+            for (int l = 0; l < scope::kLevels; ++l) rows[size_t(l)] += out.waveform[size_t(c) * scope::kLevels + l];
+        int first = -1, last = -1, empty = 0;
+        for (int l = 0; l < scope::kLevels; ++l)
+            if (rows[size_t(l)]) { if (first < 0) first = l; last = l; }
+        for (int l = first; l <= last; ++l) empty += rows[size_t(l)] == 0;
+        CHECK(first >= 0 && last - first > 30);
+        CHECK(empty == 0);
+    }
+    // the waveform's columns even: 500 cells across 256 columns (1 or 2 each) read alike
+    {
+        constexpr int WW = 1000, HH = 8;
+        std::vector<uint16_t> px(size_t(WW) * HH, uint16_t(kBlack + 0.1f * (kWhite - kBlack)));
+        scope::Frame f;
+        f.pixels = px.data();
+        f.stride = WW;
+        f.width = WW, f.height = HH;
+        for (float& b : f.black) b = kBlack;
+        f.white = kWhite;
+        const float id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        std::copy(id, id + 9, f.toSrgb);
+        scope::Settings s;
+        s.what = scope::kWaveform;
+        s.step = 2;
+        scope::Result out;
+        scope::Sample(f, s, out);
+        uint32_t lo = ~0u, hi = 0;
+        for (int c = 0; c < scope::kCols; ++c) {
+            uint32_t n = 0;
+            for (int l = 0; l < scope::kLevels; ++l) n += out.waveform[size_t(c) * scope::kLevels + l];
+            lo = std::min(lo, n), hi = std::max(hi, n);
+        }
+        CHECK(lo > 0 && hi == lo);
+    }
+    // a face on the skin line: a skin tone (sRGB 0.8, 0.6, 0.5) with each pixel's noise of ±40%
+    // lands by 123° (the cells averaged, not each its own noise), dim as a raw has it or past
+    // white once brought up (its hue kept, not each channel clipped toward yellow)
+    for (float exposure : {0.49f, 1.4f}) {
+        uint32_t seed = 12345;
+        auto noise = [&seed]() { seed = seed * 1664525u + 1013904223u; return 1.0f + 0.8f * (float(seed >> 8) / 16777216.0f - 0.5f); };
+        std::vector<uint16_t> px(size_t(W) * H);
+        auto v = [](float f) { return uint16_t(std::lround(kBlack + std::clamp(f, 0.0f, 0.97f) * (kWhite - kBlack))); };
+        const float lin[3] = {0.604f, 0.319f, 0.214f};
+        for (int y = 0; y < H; y += 2)
+            for (int x = 0; x < W; x += 2) {
+                px[size_t(y) * W + x] = v(lin[0] * exposure * noise());
+                px[size_t(y) * W + x + 1] = v(lin[1] * exposure * noise());
+                px[size_t(y + 1) * W + x] = v(lin[1] * exposure * noise());
+                px[size_t(y + 1) * W + x + 1] = v(lin[2] * exposure * noise());
+            }
+        scope::Settings s;
+        s.what = scope::kVector;
+        s.step = 2;
+        s.grey = -3.5f;
+        scope::Result out;
+        scope::Sample(Of(px), s, out);
+        double sx = 0, sy = 0, n = 0;
+        for (int y = 0; y < scope::kVec; ++y)
+            for (int x = 0; x < scope::kVec; ++x) {
+                const double c = out.vector[size_t(y) * scope::kVec + x];
+                sx += c * (x + 0.5 - scope::kVec / 2.0), sy += c * (scope::kVec / 2.0 - y - 0.5), n += c;
+            }
+        const double angle = std::atan2(sy, sx) * 180 / M_PI;
+        std::printf("skin at exposure %.2f: %.1f deg, radius %.1f of %d\n", exposure, angle, std::hypot(sx, sy) / std::max(1.0, n), scope::kVec / 2);
+        CHECK(n > 0);
+        CHECK(std::fabs(angle - 123) < 8);
+    }
+    // the lens's shading undone: a grey fallen off to the corners as the map's gains say reads as
+    // one grey (a stop under, everywhere); without the map, the corners darker
+    {
+        constexpr int MW = 17, MH = 13;   // (as fine as a phone's: the bilinear between its points near the curve)
+        auto gainAt = [](float u, float v) { return 1.0f + 3.0f * ((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f)) / 0.5f; };
+        std::vector<float> map(size_t(MW) * MH * 4);
+        for (int p = 0; p < 4; ++p)
+            for (int y = 0; y < MH; ++y)
+                for (int x = 0; x < MW; ++x) map[size_t(p) * MW * MH + size_t(y) * MW + x] = gainAt(float(x) / (MW - 1), float(y) / (MH - 1));
+        auto px = Frame([&](int x, int y, float& r, float& g, float& b) {
+            r = g = b = 0.5f / gainAt((x + 1.0f) / W, (y + 1.0f) / H);
+        });
+        scope::Frame f = Of(px);
+        scope::Settings s;
+        s.what = scope::kOverlay;
+        scope::Result flat, fallen;
+        scope::Sample(f, s, fallen);
+        f.shading = map.data();
+        f.mapW = MW, f.mapH = MH;
+        scope::Sample(f, s, flat);
+        float lo = 99, hi = -99;
+        for (size_t i = 0; i < flat.overlay.size(); i += 4) {
+            lo = std::min(lo, scope::StopsOf(flat.overlay[i]));
+            hi = std::max(hi, scope::StopsOf(flat.overlay[i]));
+        }
+        CHECK(hi - lo < 0.35f);
+        CHECK(std::fabs((hi + lo) / 2 + 1) < 0.3f);
+        CHECK(scope::StopsOf(fallen.overlay[0]) < scope::StopsOf(fallen.overlay[size_t(fallen.width / 2 + fallen.height / 2 * fallen.width) * 4]) - 0.8f);
+    }
     // the black taken off each position's own: a frame at its blacks is all under the stops shown
     {
         std::vector<uint16_t> px(size_t(W) * H);

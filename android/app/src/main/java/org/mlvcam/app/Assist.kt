@@ -159,12 +159,15 @@ class ScopeView(context: Context) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; typeface = Look.SANS }
     private val blit = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val curve = android.graphics.Path()
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
     private val tick = Runnable { poll() }
 
     init {
         text.textSize = dp(8.5f)
         line.strokeWidth = dp(0.75f)
         greyLine.strokeWidth = dp(1f)
+        edge.strokeWidth = dp(1f)
     }
 
     // (its size: the vectorscope square, the others wide)
@@ -192,11 +195,15 @@ class ScopeView(context: Context) : View(context) {
         when (what) {
             Assist.HISTOGRAM -> {
                 // (each channel's counts, as a share of the tallest bin of the three, its root: the
-                // low ones seen)
+                // low ones seen; a light smoothing, three bins)
                 var top = 1
                 for (i in 0 until 3 * Assist.BINS) top = max(top, data[i])
                 for (c in 0 until 3) {
-                    for (b in 0 until Assist.BINS) hist[c][b] = sqrt(data[c * Assist.BINS + b].toFloat() / top)
+                    for (b in 0 until Assist.BINS) {
+                        val at = c * Assist.BINS
+                        val n = 0.25f * data[at + max(0, b - 1)] + 0.5f * data[at + b] + 0.25f * data[at + min(Assist.BINS - 1, b + 1)]
+                        hist[c][b] = sqrt(n / top)
+                    }
                     clipped[c] = if (cells > 0) data[3 * Assist.BINS + c].toFloat() / cells else 0f
                 }
             }
@@ -262,15 +269,19 @@ class ScopeView(context: Context) : View(context) {
             1 -> {
                 for (s in 0..Assist.STOPS step 2) c.drawLine(xOf(-s.toFloat()), area.top, xOf(-s.toFloat()), area.bottom, line)
                 c.drawLine(xOf(grey), area.top, xOf(grey), area.bottom, greyLine)
-                val colours = intArrayOf(0xB0FF4040.toInt(), 0xB040FF40.toInt(), 0xB04070FF.toInt())
+                val colours = intArrayOf(0x80FF4040.toInt(), 0x8040FF40.toInt(), 0x804070FF.toInt())
                 val bw = area.width() / Assist.BINS
                 for (ch in 0 until 3) {
+                    // (a filled curve through the bins' middles, an edge on it)
                     ink.color = colours[ch]
-                    for (b in 0 until Assist.BINS) {
-                        val v = hist[ch][b]
-                        if (v <= 0f) continue
-                        c.drawRect(area.left + b * bw, area.bottom - v * area.height(), area.left + (b + 1) * bw, area.bottom, ink)
-                    }
+                    curve.reset()
+                    curve.moveTo(area.left, area.bottom)
+                    for (b in 0 until Assist.BINS) curve.lineTo(area.left + (b + 0.5f) * bw, area.bottom - hist[ch][b] * area.height())
+                    curve.lineTo(area.right, area.bottom)
+                    curve.close()
+                    c.drawPath(curve, ink)
+                    edge.color = colours[ch] or 0xFF000000.toInt()
+                    c.drawPath(curve, edge)
                     // (clipped: a bar at the right, its share said)
                     if (clipped[ch] > 0.0005f) {
                         ink.color = colours[ch] or 0xFF000000.toInt()

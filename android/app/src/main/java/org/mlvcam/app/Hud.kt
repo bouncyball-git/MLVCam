@@ -1533,7 +1533,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 isSingleLine = true
                 includeFontPadding = false
                 // (the status bar's a little tighter: it fits portrait's width)
-                val pad = dpi(if (row === bottomRow) 7f else 9f)
+                val pad = dpi(if (row === bottomRow) 6f else 9f)
                 setPadding(pad, 0, pad, 0)
                 minHeight = dpi(30f)
                 minimumHeight = dpi(30f)

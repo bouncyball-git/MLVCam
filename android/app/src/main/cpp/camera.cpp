@@ -496,7 +496,8 @@ bool Camera::measureWhite(float size, float x, float y, float out[3], std::strin
 // black; a cell with a value near white left out
 // The frame's mean over black, of white over black: every 16th pixel of every 16th row (an even
 // step: all four colours, as they come)
-void Camera::setScopes(int what, int axis, bool reversed) {
+void Camera::setScopes(int what, int axis, bool reversed, float grey) {
+    scopeGrey_ = grey;
     scopeWhat_ = what;
     scopeAxis_ = axis;
     scopeReversed_ = reversed;
@@ -562,10 +563,27 @@ void Camera::Scopes(const uint16_t* px, size_t stride) {
         }
         std::copy_n(scopeGain_, 3, f.gain);
         std::copy_n(scopeMatrix_, 9, f.toSrgb);
+        // the lens's shading map (Android's planes R, the even rows' G, the odd rows' G, B; the
+        // cells' first G on the first red's row: the odd rows' when the frame starts a row in)
+        f.shading = nullptr;
+        f.mapW = f.mapH = 0;
+        if (!results_.empty() && (results_.back().flags & PhoneFrame::kShading)) {
+            const PhoneFrame& r = results_.back();
+            scopeShading_ = r.shading;
+            const size_t n = size_t(r.mapWidth) * r.mapHeight;
+            if (offY_ && scopeShading_.size() >= 4 * n)
+                std::swap_ranges(scopeShading_.begin() + n, scopeShading_.begin() + 2 * n, scopeShading_.begin() + 2 * n);
+            if (scopeShading_.size() >= 4 * n && n > 0) {
+                f.shading = scopeShading_.data();
+                f.mapW = r.mapWidth;
+                f.mapH = r.mapHeight;
+            }
+        }
     }
     scopeSettings_.what = scopeWhat_;
     scopeSettings_.axis = scopeAxis_;
     scopeSettings_.reversed = scopeReversed_;
+    scopeSettings_.grey = scopeGrey_;
     scopeSettings_.step = 2;   // (the cells side by side)
     {
         std::lock_guard<std::mutex> lk(scopeMutex_);

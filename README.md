@@ -322,17 +322,26 @@ that isn't the file's. The status bar's **Assist** opens their panel:
   under the clip.
 - **Scope**, in the top's left corner (a tap on it: the next): the **histogram** (each raw channel,
   not balanced, so each clips at the white: 12 stops under the clip to it, a tenth of a stop a
-  bin, a bar at the right and "clip n%" for the clipped), the **waveform** (each column as the
-  phone is held, the white-balanced luminance in stops, the clip on top, a line each 2 stops, the
-  green line middle grey), the **RGB parade** (the raw channels so, side by side: which clips
-  first) or the **vectorscope** (white-balanced, through the camera's colour matrix to sRGB,
-  Rec.709's curve, as Cb across and Cr up; the 75% bars' targets and the skin tone line; the
-  darkest, under 8 stops, and the clipped left out).
+  bin, a bar at the right and "clip n%" for the clipped; counted by raw value, each value's count
+  spread over the stops it spans, so the shadows' few values are a smooth curve, not a comb), the
+  **waveform** (each column as the phone is held, the white-balanced luminance in stops, the clip
+  on top, a line each 2 stops, the green line middle grey; each value's stops worked out, not
+  looked up by the range's steps, and dithered over its span: no rows in the shadows; every other
+  cell row, the columns evened: 3 or 4 cells each made stripes), the **RGB parade** (the raw
+  channels so, side by side: which clips first; every fourth cell row) or the **vectorscope**
+  (blocks of 4 x 4 cells averaged first: a cell is one pixel a channel, its colour mostly noise, a
+  face a faint cloud; white-balanced, through the camera's colour matrix to sRGB, brought up so
+  middle grey is 18% as a developed picture has it, else a well-kept RAW's colours sit dim by the
+  centre, past white all three channels down together, the hue kept; Rec.709's curve, as Cb
+  across and Cr up; the 75% bars' targets and the skin tone line; the darkest, under 8 stops, and
+  the clipped left out).
 
-The lens's shading isn't undone: the corners read as dark as the file has them. One pass makes
+The lens's shading (the camera's map with each frame) is undone for all but the clipping, as a
+development undoes it: without, the front lens's 2 stops of fall-off showed an evenly lit door
+in rings. Clipping stays the raw value's (clipped is clipped, whatever the gain). One pass makes
 them all from a 2x2 Bayer cell every 4 pixels (1008 x 568 of the Pixel's 4032 x 2272), ten times a
 second, only what's on: the camera's callback gathers the cells (~3 ms), a thread of its own does
-the rest (~10-20 ms on the Pixel, on a small core). A 6 s recording at 24 fps with false colour
+the rest (~10-30 ms on the Pixel, on a small core). A 6 s recording at 24 fps with false colour
 and the vectorscope on dropped no frame.
 
 ### Focus

@@ -50,6 +50,7 @@ float gSoundGain = 0;               // (dB; under gMutex)
 int gSoundDevice = 0;               // (the microphone's AudioDeviceInfo id, 0 Android's; under gMutex)
 std::atomic<int> gScopeWhat{0}, gScopeAxis{0};   // (the scopes asked: kept for the next camera)
 std::atomic<bool> gScopeReversed{false};
+std::atomic<float> gScopeGrey{-3.5f};
 int gSoundBits = 24;                // (under gMutex)
 bool gSound = false;                // (under gMutex)
 
@@ -128,7 +129,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     cam->setExposure(gExposure, nullptr);   // (kept: applied as the preview starts)
     cam->setStabilization(gOis, nullptr);
     cam->setWhiteBalance(gWb, nullptr);
-    cam->setScopes(gScopeWhat, gScopeAxis, gScopeReversed);
+    cam->setScopes(gScopeWhat, gScopeAxis, gScopeReversed, gScopeGrey);
     {
         std::lock_guard<std::mutex> cl(gCalibMutex);
         gCalib = cam->phoneCamera();
@@ -408,13 +409,15 @@ JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setDeviceRotation(JNIEnv*, jcl
 }
 
 // The exposure aids and scopes asked (scope::What, or'ed; 0: none), the waveform's across (0: the
-// raw frame's x, 1: its y; reversed: the other way); kept for the next camera
-JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setScopes(JNIEnv*, jclass, jint what, jint axis, jboolean reversed) {
+// raw frame's x, 1: its y; reversed: the other way), middle grey (stops under the clip: the
+// vectorscope's exposure); kept for the next camera
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setScopes(JNIEnv*, jclass, jint what, jint axis, jboolean reversed, jfloat grey) {
+    gScopeGrey = grey;
     gScopeWhat = what;
     gScopeAxis = axis;
     gScopeReversed = reversed;
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);   // (else set when the camera opens)
-    if (lk.owns_lock() && gCamera) gCamera->setScopes(what, axis, reversed);
+    if (lk.owns_lock() && gCamera) gCamera->setScopes(what, axis, reversed, grey);
 }
 
 // The latest overlay, if newer than `seen`: into `buffer` (direct, width x height RGBA, if it

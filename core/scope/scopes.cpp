@@ -3,40 +3,61 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace mlvcam::scope {
 
 namespace {
 
-// (stops below the clip of a value of the range, 0..1 and on: a table by 1/kSteps of the range's
-// 1/1024ths, log2 being slow for every cell)
-constexpr int kSteps = 4096;
-struct Tables {
-    uint8_t code[kSteps * 2 + 1];     // the overlay's R: (stops + kStops) / kStops * 255, 0..2 of the range
-    uint8_t level[kSteps * 2 + 1];    // the waveform's / histogram's row: tenths of a stop, 0..kLevels - 1
-    float rec709[1025];               // Rec.709's curve, 0..1 by 1/1024
-    Tables() {
-        for (int i = 0; i <= kSteps * 2; ++i) {
-            const double v = double(i) / kSteps;
-            const double st = v > 0 ? std::log2(v) : -100.0;
-            code[i] = uint8_t(std::clamp(std::lround((st + kStops) / kStops * 255.0), 0L, 255L));
-            level[i] = uint8_t(std::clamp(long(std::floor((st + kStops) * 10.0)), 0L, long(kLevels - 1)));
-        }
+// Rec.709's curve, 0..1 by 1/1024, read between its points
+struct Curve {
+    float v[1026];
+    Curve() {
         for (int i = 0; i <= 1024; ++i) {
-            const double v = i / 1024.0;
-            rec709[i] = float(v < 0.018 ? 4.5 * v : 1.099 * std::pow(v, 0.45) - 0.099);
+            const double x = i / 1024.0;
+            v[i] = float(x < 0.018 ? 4.5 * x : 1.099 * std::pow(x, 0.45) - 0.099);
         }
+        v[1025] = v[1024];
+    }
+    float operator()(float x) const {
+        x = std::clamp(x, 0.0f, 1.0f) * 1024.0f;
+        const int i = int(x);
+        return v[i] + (v[i + 1] - v[i]) * (x - float(i));
     }
 };
-const Tables& T() {
-    static const Tables t;
-    return t;
+const Curve& Rec709() {
+    static const Curve c;
+    return c;
 }
+
+// log2 of x > 0, within a hundredth (the float's exponent, its mantissa's by a parabola): a
+// table by the range's steps was a stop wide a step 12 stops down, the shadows in rows
+inline float FastLog2(float x) {
+    uint32_t i;
+    std::memcpy(&i, &x, 4);
+    const float e = float(int((i >> 23) & 255) - 128);
+    i = (i & 0x007FFFFFu) | 0x3F800000u;
+    float m;
+    std::memcpy(&m, &i, 4);
+    return e + (-0.34484843f * m + 2.02466578f) * m - 0.67487759f;
+}
+// a value of the range (1: the clip) to the waveform's row, tenths of a stop over kStops
+inline int LevelOf(float v) {
+    if (v <= 0) return 0;
+    return std::clamp(int((FastLog2(v) + float(kStops)) * 10.0f), 0, kLevels - 1);
+}
+// ... to the overlay's R: (stops + kStops) / kStops * 255, 255 kept for the clipped
+inline uint8_t CodeOf(float v) {
+    if (v <= 0) return 0;
+    return uint8_t(std::clamp(int((FastLog2(v) + float(kStops)) * (255.0f / kStops) + 0.5f), 0, 254));
+}
+
+constexpr int kBlock = 4;   // the vectorscope's cells averaged, each way
 
 }  // namespace
 
 void Sample(const Frame& f, const Settings& s, Result& out) {
-    const Tables& t = T();
+    const Curve& curve = Rec709();
     out.what = s.what;
     out.cells = 0;
     const int step = std::max(2, s.step / 2 * 2);
@@ -56,38 +77,44 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     bool matrix = false;
     for (float m : f.toSrgb) matrix |= m != 0;
     // the luminance of a cell straight from its raw channels: balanced, through the matrix, Rec.709's
-    // weights; in kSteps of the range (the tables' index)
+    // weights; of the range (1: the clip)
     float m[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     if (matrix) std::copy(f.toSrgb, f.toSrgb + 9, m);
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c) m[r * 3 + c] *= f.gain[c];
-    const float k = float(kSteps) / range;
+    const float k = 1.0f / range;
     const float lr = (0.2126f * m[0] + 0.7152f * m[3] + 0.0722f * m[6]) * k;
     const float lg = (0.2126f * m[1] + 0.7152f * m[4] + 0.0722f * m[7]) * k * 0.5f;   // (the two greens' sum)
     const float lb = (0.2126f * m[2] + 0.7152f * m[5] + 0.0722f * m[8]) * k;
-    // a raw channel's table index, and the brightest's G (255: the white level), by its value
-    std::vector<uint16_t>& at = out.indexCache;
+    // the brightest raw channel's G (255: the white level), by its value
     std::vector<uint8_t>& lin = out.linearCache;
     if (out.cacheRange != irange) {
-        at.resize(size_t(irange) + 1);
         lin.resize(size_t(irange) + 1);
+        out.spanLo.resize(size_t(irange) + 1);
+        out.spanHi.resize(size_t(irange) + 1);
         for (int v = 0; v <= irange; ++v) {
-            at[size_t(v)] = uint16_t(std::min(kSteps * 2, int(int64_t(v) * kSteps / irange)));
             lin[size_t(v)] = uint8_t(std::min(255, (v * 255 + irange / 2) / irange));
+            // (the value's span, v +- 1/2, in bins: tenths of a stop over kStops under the clip)
+            auto bin = [&](double x) { return float(std::clamp((std::log2(x / irange) + kStops) * 10.0, 0.0, double(kBins))); };
+            out.spanLo[size_t(v)] = v == 0 ? 0.0f : bin(v - 0.5);
+            out.spanHi[size_t(v)] = v == 0 ? 0.0f : bin(v + 0.5);
         }
         out.cacheRange = irange;
     }
-    const uint16_t* idx = at.data();
     const uint8_t* linear = lin.data();
-    const uint8_t* code = t.code;
-    const uint8_t* level = t.level;
 
     out.width = overlay ? cw : 0;
     out.height = overlay ? ch : 0;
     if (overlay) out.overlay.assign(size_t(cw) * ch * 4, 255);
     else out.overlay.clear();
-    if (hist) out.histogram.assign(3 * kBins, 0);
-    else out.histogram.clear();
+    if (hist) {
+        out.histogram.assign(3 * kBins, 0);
+        out.rawCounts.assign(3 * (size_t(irange) + 1), 0);
+    } else {
+        out.histogram.clear();
+    }
+    uint32_t* rawN = hist ? out.rawCounts.data() : nullptr;
+    const size_t rawStride = size_t(irange) + 1;
     uint32_t clippedN[3] = {0, 0, 0};
     const int planes = parade ? 3 : wave ? 1 : 0;
     out.waveform.assign(size_t(planes) * kCols * kLevels, 0);
@@ -95,61 +122,129 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     else out.vector.clear();
     const int across = s.axis == 0 ? cw : ch;
     uint8_t* o = overlay ? out.overlay.data() : nullptr;
-    uint32_t* histo = hist ? out.histogram.data() : nullptr;
     uint16_t* wf = planes ? out.waveform.data() : nullptr;
     uint16_t* vs = vec ? out.vector.data() : nullptr;
     const size_t stride = f.stride;
     const int b0 = black[0], b1 = black[1], b2 = black[2], b3 = black[3];
     auto clampv = [irange](int v) { return v < 0 ? 0 : v > irange ? irange : v; };
     auto bump = [](uint16_t& c) { if (c != 0xFFFF) ++c; };
-    // (the vectorscope's: balanced, to sRGB, of the range)
-    const float inv = 1.0f / range;
+    // (the waveform's: each value dithered over its span, ±½ of a raw step, so the shadows' few
+    // values aren't a comb of lines: a cheap random; each column's cells counted, to even them)
+    const float perStep = 1.0f / range;
+    const float lumStep = lr + 2 * lg + lb;
+    std::vector<uint32_t> colN(wf ? size_t(kCols) : 0);
+    // (one draw a cell, three 10-bit parts of it; and every other cell row, or column when the
+    // columns are rows, the parade every fourth: enough to fill the bins, the columns evened after)
+    uint32_t rnd = 0x9E3779B9u;
+    auto part = [](uint32_t r, int k) { return float((r >> (2 + 10 * k)) & 1023) * (1.0f / 1024.0f) - 0.5f; };
+    // (the vectorscope's: balanced, to sRGB, of the range, middle grey brought to 18%; a block of
+    // kBlock x kBlock cells averaged: one cell's a pixel a channel, its colour mostly noise)
+    const float inv = 0.18f / std::exp2(s.grey) / range;
+    const int blocksW = vs ? cw / kBlock : 0;
+    std::vector<float> acc(size_t(blocksW) * 4);   // (R, G, B, any clipped)
+    // the shading map's gains at each cell: its columns' places once, each row's map lerped once
+    const bool shaded = f.shading && f.mapW >= 2 && f.mapH >= 2;
+    std::vector<int> mapX;
+    std::vector<float> mapA, mapRow;
+    if (shaded) {
+        mapX.resize(size_t(cw));
+        mapA.resize(size_t(cw));
+        for (int cx = 0; cx < cw; ++cx) {
+            const float fx = (cx + 0.5f) / cw * float(f.mapW - 1);
+            mapX[size_t(cx)] = std::min(int(fx), f.mapW - 2);
+            mapA[size_t(cx)] = fx - float(mapX[size_t(cx)]);
+        }
+        mapRow.resize(size_t(f.mapW) * 4);
+    }
+    float gR = 1, gG1 = 1, gG2 = 1, gB = 1;
 
+    // (the waveform's cells; when it's all that's asked, the rest not looked at)
+    auto wfTakes = [parade](int i) { return parade ? (i & 3) == 0 : (i & 1) == 0; };
+    const bool wfOnly = wf && !o && !rawN && !vs;
     for (int cy = 0; cy < ch; ++cy) {
+        if (wfOnly && s.axis == 0 && !wfTakes(cy)) continue;
         const uint16_t* r0 = f.pixels + size_t(cy) * step * stride;
         const uint16_t* r1 = r0 + stride;
         const int rowCol = s.axis == 1 ? cy * kCols / across : 0;
+        if (shaded) {
+            const float fy = (cy + 0.5f) / ch * float(f.mapH - 1);
+            const int iy = std::min(int(fy), f.mapH - 2);
+            const float ay = fy - float(iy);
+            const size_t n = size_t(f.mapW) * f.mapH;
+            for (int p = 0; p < 4; ++p)
+                for (int mx = 0; mx < f.mapW; ++mx) {
+                    const float* plane = f.shading + size_t(p) * n;
+                    mapRow[size_t(p) * f.mapW + mx] = plane[size_t(iy) * f.mapW + mx] * (1 - ay) + plane[size_t(iy + 1) * f.mapW + mx] * ay;
+                }
+        }
         for (int cx = 0; cx < cw; ++cx) {
+            if (wfOnly && s.axis == 1 && !wfTakes(cx)) continue;
             const int x = cx * step;
             const int R = clampv(int(r0[x]) - b0), G1 = clampv(int(r0[x + 1]) - b1);
             const int G2 = clampv(int(r1[x]) - b2), B = clampv(int(r1[x + 1]) - b3);
             const int top = std::max(std::max(R, B), std::max(G1, G2));
             const bool clipped = top >= clipAt;
-            const int yi = std::min(kSteps * 2, std::max(0, int(lr * float(R) + lg * float(G1 + G2) + lb * float(B))));
+            if (shaded) {
+                const int ix = mapX[size_t(cx)];
+                const float ax = mapA[size_t(cx)];
+                auto gain = [&](int p) { const float* r = &mapRow[size_t(p) * f.mapW + ix]; return r[0] + (r[1] - r[0]) * ax; };
+                gR = gain(0), gG1 = gain(1), gG2 = gain(2), gB = gain(3);
+            }
+            // (the shading undone: what's measured in stops)
+            const float fR = float(R) * gR, fG1 = float(G1) * gG1, fG2 = float(G2) * gG2, fB = float(B) * gB;
+            const float lum = lr * fR + lg * (fG1 + fG2) + lb * fB;
             if (o) {
-                o[0] = clipped ? 255 : code[yi];
+                o[0] = clipped ? 255 : CodeOf(lum);
                 o[1] = linear[top];
                 o[2] = 0;
                 o += 4;
             }
-            if (histo) {
-                const int G = (G1 + G2) >> 1;
+            if (rawN) {
+                // (by raw value: spread over the stops after)
+                auto at = [irange](float v) { return std::min(irange, int(v + 0.5f)); };
                 if (R >= clipAt) ++clippedN[0];
-                else ++histo[level[idx[R]]];
+                else ++rawN[at(fR)];
                 if (std::max(G1, G2) >= clipAt) ++clippedN[1];
-                else ++histo[kBins + level[idx[G]]];
+                else ++rawN[rawStride + at(fG1)], ++rawN[rawStride + at(fG2)];
                 if (B >= clipAt) ++clippedN[2];
-                else ++histo[2 * kBins + level[idx[B]]];
+                else ++rawN[2 * rawStride + at(fB)];
             }
-            if (wf) {
+            if (wf && wfTakes(s.axis == 0 ? cy : cx)) {
+                rnd = rnd * 1664525u + 1013904223u;
                 int col = s.axis == 0 ? cx * kCols / across : rowCol;
                 if (s.reversed) col = kCols - 1 - col;
+                ++colN[size_t(col)];
                 if (parade) {
-                    const int G = (G1 + G2) >> 1;
-                    bump(wf[(size_t(0) * kCols + col) * kLevels + (R >= clipAt ? kLevels - 1 : level[idx[R]])]);
-                    bump(wf[(size_t(1) * kCols + col) * kLevels + (std::max(G1, G2) >= clipAt ? kLevels - 1 : level[idx[G]])]);
-                    bump(wf[(size_t(2) * kCols + col) * kLevels + (B >= clipAt ? kLevels - 1 : level[idx[B]])]);
+                    const float G = (fG1 + fG2) * 0.5f, gG = (gG1 + gG2) * 0.5f;
+                    bump(wf[(size_t(0) * kCols + col) * kLevels + (R >= clipAt ? kLevels - 1 : LevelOf((fR + part(rnd, 0) * gR) * perStep))]);
+                    bump(wf[(size_t(1) * kCols + col) * kLevels + (std::max(G1, G2) >= clipAt ? kLevels - 1 : LevelOf((G + part(rnd, 1) * gG) * perStep))]);
+                    bump(wf[(size_t(2) * kCols + col) * kLevels + (B >= clipAt ? kLevels - 1 : LevelOf((fB + part(rnd, 2) * gB) * perStep))]);
                 } else {
-                    bump(wf[size_t(col) * kLevels + (clipped ? kLevels - 1 : level[yi])]);
+                    bump(wf[size_t(col) * kLevels + (clipped ? kLevels - 1 : LevelOf(lum + part(rnd, 0) * lumStep))]);
                 }
             }
-            // (every other cell each way: enough; the darkest, under 8 stops, and the clipped out)
-            if (vs && !((cx | cy) & 1) && !clipped && yi > kSteps / 256) {
-                const float cr = float(R) * inv, cg = float(G1 + G2) * 0.5f * inv, cb = float(B) * inv;
-                const float sr = m[0] * cr + m[1] * cg + m[2] * cb;
-                const float sg = m[3] * cr + m[4] * cg + m[5] * cb;
-                const float sb = m[6] * cr + m[7] * cg + m[8] * cb;
-                auto curve = [&](float v) { return t.rec709[std::clamp(int(v * 1024.0f + 0.5f), 0, 1024)]; };
+            if (vs && cx < blocksW * kBlock) {
+                float* a = &acc[size_t(cx / kBlock) * 4];
+                a[0] += fR, a[1] += (fG1 + fG2) * 0.5f, a[2] += fB;
+                if (clipped) a[3] = 1;
+            }
+        }
+        // a row of blocks done: each block's mean (the clipped and the darkest, under 8 stops, out)
+        if (vs && cy % kBlock == kBlock - 1) {
+            constexpr float per = 1.0f / (kBlock * kBlock);
+            for (int bx = 0; bx < blocksW; ++bx) {
+                float* a = &acc[size_t(bx) * 4];
+                const float cr = a[0] * per * inv, cg = a[1] * per * inv, cb = a[2] * per * inv;
+                const bool out = a[3] != 0 || lr * a[0] * per + 2 * lg * a[1] * per + lb * a[2] * per <= 1.0f / 256;
+                a[0] = a[1] = a[2] = a[3] = 0;
+                if (out) continue;
+                float sr = m[0] * cr + m[1] * cg + m[2] * cb;
+                float sg = m[3] * cr + m[4] * cg + m[5] * cb;
+                float sb = m[6] * cr + m[7] * cg + m[8] * cb;
+                // (brought past white: all three down together, its hue and saturation kept, as a
+                // picture's highlights roll off, not each channel clipped: that bends to yellow)
+                const float top = std::max(sr, std::max(sg, sb));
+                if (top > 1) sr /= top, sg /= top, sb /= top;
                 const float pr = curve(sr), pg = curve(sg), pb = curve(sb);
                 const float py = 0.2126f * pr + 0.7152f * pg + 0.0722f * pb;
                 const float u = (pb - py) / 1.8556f, w = (pr - py) / 1.5748f;   // (Cb, Cr: each -0.5 .. 0.5)
@@ -157,6 +252,44 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
                 const int vy = std::clamp(int((0.5f - w) * kVec), 0, kVec - 1);
                 bump(vs[size_t(vy) * kVec + vx]);
             }
+        }
+    }
+    // the waveform's columns evened: each as if it had the most cells (across 860 cells, 256
+    // columns get 3 or 4: stripes)
+    if (wf) {
+        uint32_t most = 0;
+        for (uint32_t n : colN) most = std::max(most, n);
+        for (int p = 0; p < planes; ++p)
+            for (int c = 0; c < kCols; ++c) {
+                const uint32_t n = colN[size_t(c)];
+                if (!n || n == most) continue;
+                const float g = float(most) / float(n);
+                uint16_t* col = wf + (size_t(p) * kCols + c) * kLevels;
+                for (int l = 0; l < kLevels; ++l) col[l] = uint16_t(std::min(65535.0f, float(col[l]) * g + 0.5f));
+            }
+    }
+    // the histogram: each raw value's count over the bins its span covers (a green's two a cell:
+    // as one cell's worth), 16 to a value
+    if (rawN) {
+        for (int c = 0; c < 3; ++c) {
+            uint32_t* h = out.histogram.data() + size_t(c) * kBins;
+            const uint32_t* n = rawN + size_t(c) * rawStride;
+            const float scale = c == 1 ? 8.0f : 16.0f;
+            float acc[kBins] = {};
+            for (int v = 0; v <= irange; ++v) {
+                if (!n[v]) continue;
+                const float lo = out.spanLo[size_t(v)], hi = out.spanHi[size_t(v)];
+                const float amount = float(n[v]) * scale;
+                if (hi - lo < 1e-6f) {
+                    acc[std::min(kBins - 1, int(lo))] += amount;
+                    continue;
+                }
+                for (int b = int(lo); b < kBins && float(b) < hi; ++b) {
+                    const float part = std::min(hi, float(b + 1)) - std::max(lo, float(b));
+                    if (part > 0) acc[b] += amount * part / (hi - lo);
+                }
+            }
+            for (int b = 0; b < kBins; ++b) h[b] = uint32_t(acc[b] + 0.5f);
         }
     }
     out.cells = uint32_t(cw) * uint32_t(ch);

@@ -184,7 +184,8 @@ public:
 
     // The exposure aids and scopes from the raw frames (scope::Sample, about ten times a second;
     // `what` 0: none): what to make, the waveform's across (0: the frame's x, 1: its y; either way)
-    void setScopes(int what, int axis, bool reversed);
+    // (`grey`: middle grey, stops under the clip: the vectorscope's exposure)
+    void setScopes(int what, int axis, bool reversed, float grey);
     // The latest, if newer than `seen` (its number; 0: none yet): copied out under the lock
     // (`copy` given the result), its number returned; else 0
     int takeScopes(int seen, const std::function<void(const scope::Result&)>& copy);
@@ -304,6 +305,7 @@ private:
     // (the scopes': asked; the colours lately, from the results; the latest made, its number)
     std::atomic<int> scopeWhat_{0}, scopeAxis_{0};
     std::atomic<bool> scopeReversed_{false};
+    std::atomic<float> scopeGrey_{-3.5f};
     int64_t scopeLastTs_ = 0;   // (OnImage's)
     float scopeGain_[3] = {1, 1, 1}, scopeMatrix_[9] = {};   // (under mutex_: Scopes)
     double scopeNeutral_[3] = {0, 0, 0};
@@ -317,6 +319,7 @@ private:
     std::condition_variable scopeCv_;
     bool scopeQuit_ = false, scopeBusy_ = false;   // (under scopeMutex_)
     std::vector<uint16_t> scopeCells_;
+    std::vector<float> scopeShading_;   // (the latest result's map, its greens as the cells')
     scope::Frame scopeFrame_;
     scope::Settings scopeSettings_;
     void Scopes(const uint16_t* px, size_t stride);
