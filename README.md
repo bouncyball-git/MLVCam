@@ -389,7 +389,10 @@ recording at 60 fps plays at its rate, ~36 ms a frame a decoder.
 Stills: MLVCam's own DNGs are read back (`core/dng/dng_reader.h`: IFD0's tags, the lossless JPEG
 or uncompressed strip, the GainMaps as the shading map) and made as a paused frame is, at full size
 (a 4032 x 3024 still: ~90 ms read, ~150 ms made on the desktop; Android's DNG decoder took 1.2 s on
-the Pixel). Any other DNG (another CFA, compression, byte order...) goes to Android's decoder.
+the Pixel). Any Bayer pattern is read: one other than RGGB (MLVCam 0.1.0's stills were GBRG) from
+its first red, so RGGB, a row or column fewer each side (4080 x 2288 shown 4080 x 2286), its black
+levels and maps' greens moved with it. Any other DNG (another compression, byte order...) goes to
+Android's decoder.
 
 ### No HTJ2K
 

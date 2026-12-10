@@ -17,8 +17,12 @@
 namespace mlvcam::dng {
 
 struct RawStill {
+    // (another Bayer pattern than RGGB: read from its first red, a row or column fewer each side,
+    // so RGGB; fileWidth x fileHeight and pattern the file's own)
     int width = 0, height = 0, bits = 0;
     std::vector<uint16_t> raw;   // width x height, RGGB
+    int fileWidth = 0, fileHeight = 0;
+    std::string pattern;         // the file's CFA, "RGGB", "GBRG"...
     // as the renderer takes them: the camera's active array and recorded area the whole image
     // (the GainMaps span it corner to corner), the frame's black, white, neutral and map
     PhoneCamera camera;

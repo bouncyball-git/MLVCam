@@ -85,8 +85,8 @@ bool Matrix(const std::map<uint16_t, Entry>& tags, uint16_t tag, Rational* m) {
 }
 
 // OpcodeList2's GainMaps (dng_writer's: one a CFA position, the whole image) into the frame's
-// four planes (R, the even rows' green, the odd rows' green, B)
-bool GainMaps(const uint8_t* p, size_t n, uint32_t cfa, PhoneFrame& f) {
+// four planes (R, the red rows' green, the blue rows' green, B); `redRow`: the file's red's (0, 1)
+bool GainMaps(const uint8_t* p, size_t n, uint32_t cfa, uint32_t redRow, PhoneFrame& f) {
     if (n < 4) return false;
     const uint32_t count = Be32(p);
     size_t at = 4;
@@ -112,7 +112,7 @@ bool GainMaps(const uint8_t* p, size_t n, uint32_t cfa, PhoneFrame& f) {
                 return false;
             }
             const uint8_t colour = uint8_t(cfa >> (8 * (top * 2 + left)));
-            const int plane = colour == 0 ? 0 : colour == 2 ? 3 : top == 0 ? 1 : 2;
+            const int plane = colour == 0 ? 0 : colour == 2 ? 3 : top == redRow ? 1 : 2;
             float* g = f.shading.data() + size_t(plane) * mapV * mapH;
             for (size_t i = 0; i < size_t(mapV) * mapH; ++i) g[i] = BeF32(q + 76 + i * 4);
             ++found;
@@ -175,20 +175,35 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
     if (w < 2 || h < 2 || (w & 1) || (h & 1) || w > 20000 || h > 20000 || bits < 8 || bits > 16) return fail("an image not read here");
     if (!tags.count(273) || !tags.count(279) || tags.at(273).count != 1 || tags.at(279).count != 1)
         return fail("not one strip");
-    // CFA: RGGB only (the renderer's)
+    // CFA: a Bayer pattern (2x2: a red, a blue across from it, two greens); read from its red, so
+    // RGGB as the renderer takes it: (rx, ry) its red's place, a row or column fewer each side
+    uint32_t fileCfa = 0, rx = 0, ry = 0;
     {
         auto it = tags.find(33422);
         if (it == tags.end() || it->second.count != 4) return fail("no CFA pattern");
+        if (auto r = tags.find(33421); r != tags.end() && (Value(r->second, 0) != 2 || Value(r->second, 1) != 2))
+            return fail("not a 2x2 CFA");
         const uint8_t* c = it->second.data;
-        if (c[0] != 0 || c[1] != 1 || c[2] != 1 || c[3] != 2) return fail("not RGGB");
+        int red = -1;
+        for (int k = 0; k < 4; ++k) {
+            if (c[k] > 2) return fail("not a red, green, blue CFA");
+            fileCfa |= uint32_t(c[k]) << (8 * k);
+            if (c[k] == 0) red = k;
+        }
+        if (red < 0 || c[3 - red] != 2 || c[red ^ 1] != 1 || c[red ^ 2] != 1) return fail("not a Bayer pattern");
+        rx = uint32_t(red & 1), ry = uint32_t(red >> 1);
+        static const char names[] = "RGB";
+        for (int k = 0; k < 4; ++k) out.pattern += names[c[k]];
     }
     const uint32_t cfa = MLV_CFA_RGGB;
     const uint32_t offset = uint32_t(num(273)), length = uint32_t(num(279));
     if (offset > size || length > size - offset) return fail("the image past the end");
     const uint8_t* image = data + offset;
 
-    out.width = w;
-    out.height = h;
+    out.fileWidth = w;
+    out.fileHeight = h;
+    out.width = w - (rx ? 2 : 0);
+    out.height = h - (ry ? 2 : 0);
     out.bits = bits;
     out.compression = compression;
     if (compression != 7 && compression != 1) return fail("a compression not read here");
@@ -221,12 +236,18 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
     } else {
         return fail("a compression not read here");
     }
+    if (pixels && (rx || ry)) {   // (from the red on: each row moved up and left in place)
+        const int ow = out.width, oh = out.height;
+        for (int y = 0; y < oh; ++y)
+            std::memmove(out.raw.data() + size_t(y) * ow, out.raw.data() + size_t(y + ry) * w + rx, size_t(ow) * 2);
+        out.raw.resize(size_t(ow) * oh);
+    }
 
-    // the metadata
+    // the metadata (as read from the red: the black levels' places moved with it)
     PhoneCamera& c = out.camera;
     PhoneFrame& f = out.frame;
     c.sensorCfa = c.storedCfa = cfa;
-    c.activeArray[0] = c.activeArray[1] = 0, c.activeArray[2] = w, c.activeArray[3] = h;
+    c.activeArray[0] = c.activeArray[1] = 0, c.activeArray[2] = out.width, c.activeArray[3] = out.height;
     std::memcpy(c.recordedArea, c.activeArray, sizeof c.recordedArea);
     if (!Matrix(tags, 50721, c.colorMatrix1)) return fail("no colour matrix");
     if (Matrix(tags, 50722, c.colorMatrix2) && tags.count(50779)) c.flags |= PhoneCamera::kIlluminant2;
@@ -244,12 +265,15 @@ bool readStill(const uint8_t* data, size_t size, RawStill& out, std::string* err
     c.whiteLevel = uint16_t(f.white);
     if (auto it = tags.find(50714); it != tags.end()) {
         // per CFA position (a 2x2 repeat), or one for all
-        for (uint32_t i = 0; i < 4; ++i) f.black[i] = float(Value(it->second, it->second.count >= 4 ? i : 0));
+        for (uint32_t i = 0; i < 4; ++i) {
+            const uint32_t at = (((i >> 1) + ry) & 1) * 2 + (((i & 1) + rx) & 1);   // (i's place in the file)
+            f.black[i] = float(Value(it->second, it->second.count >= 4 ? at : 0));
+        }
     }
     if (auto it = tags.find(50728); it != tags.end() && it->second.count == 3)
         for (uint32_t i = 0; i < 3; ++i) f.asShotNeutral[i] = RationalAt(it->second, i);
     if (auto it = tags.find(51009); it != tags.end() && it->second.type == kUndefined)
-        GainMaps(it->second.data, it->second.count, cfa, f);   // (a list not read: no shading, still shown)
+        GainMaps(it->second.data, it->second.count, fileCfa, ry, f);   // (a list not read: no shading, still shown)
     out.make = Text(tags, 271);
     out.model = Text(tags, 272);
     out.software = Text(tags, 305);

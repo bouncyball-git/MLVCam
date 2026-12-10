@@ -200,22 +200,35 @@ void Check(const std::string& dir, int bits, uint32_t cfa, bool lossless, size_t
     for (int y = 0; y < h && same; ++y) same = std::memcmp(&got[size_t(y) * w], &buf[size_t(y) * stride], size_t(w) * 2) == 0;
     CHECK(same);
 
-    // read back by dng_reader (the player's): RGGB only; the values, the metadata, the maps
+    // read back by dng_reader (the player's): any Bayer pattern read from its red (RGGB, a row or
+    // column fewer each side); the values, the metadata (black levels' places, maps' greens moved)
     dng::RawStill r;
     const bool read = dng::readStill(f.data(), f.size(), r, &error);
-    CHECK(read == (cfa == MLV_CFA_RGGB));
+    CHECK(read);
     if (!read) return;
-    CHECK(r.width == w && r.height == h && r.bits == bits && r.rotation == orientation);
-    same = true;
-    for (int y = 0; y < h && same; ++y) same = std::memcmp(&r.raw[size_t(y) * w], &buf[size_t(y) * stride], size_t(w) * 2) == 0;
+    int red = 0;
+    while (uint8_t(cfa >> (8 * red)) != 0) ++red;
+    const int rx = red & 1, ry = red >> 1, rw = w - 2 * rx, rh = h - 2 * ry;
+    static const char* const names[] = {"RGGB", "GRBG", "GBRG", "BGGR"};
+    CHECK(r.pattern == names[red] && r.fileWidth == w && r.fileHeight == h);
+    CHECK(r.width == rw && r.height == rh && r.bits == bits && r.rotation == orientation);
+    CHECK(r.camera.activeArray[2] == rw && r.camera.activeArray[3] == rh && r.camera.storedCfa == MLV_CFA_RGGB);
+    same = r.raw.size() == size_t(rw) * rh;
+    for (int y = 0; y < rh && same; ++y)
+        same = std::memcmp(&r.raw[size_t(y) * rw], &buf[size_t(y + ry) * stride + rx], size_t(rw) * 2) == 0;
     CHECK(same);
-    for (int i = 0; i < 4; ++i) CHECK(std::fabs(r.frame.black[i] - fr.black[i]) < 0.01f);
+    for (int i = 0; i < 4; ++i) CHECK(std::fabs(r.frame.black[i] - fr.black[(((i >> 1) + ry) & 1) * 2 + (((i & 1) + rx) & 1)]) < 0.01f);
     CHECK(r.frame.white == fr.white);
     for (int i = 0; i < 3; ++i) CHECK(r.frame.asShotNeutral[i] == fr.asShotNeutral[i]);
     for (int i = 0; i < 9; ++i) CHECK(r.camera.colorMatrix1[i] == cam.colorMatrix1[i] && r.camera.forward1[i] == cam.forward1[i]);
     CHECK(r.camera.flags == cam.flags && r.camera.illuminant1 == cam.illuminant1 && r.camera.illuminant2 == cam.illuminant2);
     CHECK((r.frame.flags & PhoneFrame::kShading) == (fr.flags & PhoneFrame::kShading));
-    CHECK(r.frame.mapWidth == fr.mapWidth && r.frame.mapHeight == fr.mapHeight && r.frame.shading == fr.shading);
+    std::vector<float> maps = fr.shading;   // (the greens' planes: the red rows' first)
+    if (ry && !maps.empty()) {
+        const size_t plane = size_t(fr.mapWidth) * fr.mapHeight;
+        std::swap_ranges(maps.begin() + plane, maps.begin() + 2 * plane, maps.begin() + 2 * plane);
+    }
+    CHECK(r.frame.mapWidth == fr.mapWidth && r.frame.mapHeight == fr.mapHeight && r.frame.shading == maps);
     // the file's information: names, compression, EXIF's exposure
     CHECK(r.compression == (lossless ? 7 : 1));
     CHECK(r.make == (cam.manufacturer.empty() ? "Android" : cam.manufacturer) && r.software == cam.software);
@@ -225,7 +238,7 @@ void Check(const std::string& dir, int bits, uint32_t cfa, bool lossless, size_t
     // the tags only: the same, no pixels
     dng::RawStill t;
     CHECK(dng::readStill(f.data(), f.size(), t, &error, false));
-    CHECK(t.raw.empty() && t.width == w && t.iso == r.iso && t.frame.white == r.frame.white);
+    CHECK(t.raw.empty() && t.width == rw && t.fileWidth == w && t.iso == r.iso && t.frame.white == r.frame.white);
 }
 
 }  // namespace

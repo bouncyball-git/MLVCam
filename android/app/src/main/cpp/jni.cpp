@@ -772,8 +772,9 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_fileInfo(JNIEnv* env, jclas
             return env->NewStringUTF(("#Still\nRead by\tAndroid's decoder (" + err + ")\n").c_str());
         o += "#Still\n";
         line("Format", "DNG");
-        line("Size", Fmt("%d × %d", s.width, s.height));
+        line("Size", Fmt("%d × %d", s.fileWidth, s.fileHeight));
         line("Bits", Fmt("%d", s.bits));
+        line("CFA", s.pattern + (s.pattern != "RGGB" ? Fmt(" (shown from its first red: %d × %d)", s.width, s.height) : ""));
         line("Compression", s.compression == 7 ? "lossless JPEG (LJ92)" : "none");
         line("Turned", Fmt("%d°", s.rotation));
         line("Taken", s.dateTime);
