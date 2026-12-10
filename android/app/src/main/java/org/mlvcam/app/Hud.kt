@@ -1809,7 +1809,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         }
     }
 
-    // The file browser (kept open as the phone turns; a tap outside, ✕ or Back closes it)
+    // The file browser (kept open as the phone turns; a tap outside, ✕ or Back closes it, Back a
+    // selection first)
     val filesOpen get() = filesPanel.visibility == VISIBLE
     var onFilesClosed: (() -> Unit)? = null
 
@@ -1822,8 +1823,14 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     fun closeFiles() {
         if (!filesOpen) return
+        filesPanel.cancelSelection()
         filesPanel.visibility = GONE
         onFilesClosed?.invoke()
+    }
+
+    // Back in the browser: a selection ended first, else the browser closed
+    fun backFiles() {
+        if (!filesPanel.cancelSelection()) closeFiles()
     }
 
     // The sound panel's microphone (kept up to date as one is plugged in or out, open or not)

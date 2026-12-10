@@ -1702,7 +1702,7 @@ class MainActivity : Activity() {
         hud.openFiles()
         standbyCamera()   // (its preview keeps the last frame; back on as the browser closes)
         if (Build.VERSION.SDK_INT >= 33 && filesBack == null) {
-            val cb = android.window.OnBackInvokedCallback { hud.closeFiles() }
+            val cb = android.window.OnBackInvokedCallback { hud.backFiles() }
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
             filesBack = cb
         }
@@ -1710,7 +1710,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Back before API 33")
     override fun onBackPressed() {
-        if (hud.filesOpen) hud.closeFiles() else @Suppress("DEPRECATION") super.onBackPressed()
+        if (hud.filesOpen) hud.backFiles() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     private var micExternal = false   // (asked for: an external microphone, when one is plugged in)

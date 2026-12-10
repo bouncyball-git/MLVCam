@@ -5,8 +5,9 @@
 // The file browser, over the camera (in the HUD's layer: turned with it): the recordings and
 // stills (Library's), newest first, each with its first frame and what it is; All / Videos /
 // Stills; as a list (a row each: its picture, then what it is) or a grid (the pictures alone, the
-// length or DNG on each), the choice kept; a tap plays one (the player), a long press offers to delete it. A tap
-// outside, ✕ or Back closes it.
+// length or DNG on each), the choice kept; a tap plays one (the player). A long press starts a
+// selection: taps then add or take files, Delete deletes them all at once, Cancel (or Back) ends it.
+// A tap outside, ✕ or Back closes it.
 package org.mlvcam.app
 
 import android.content.Context
@@ -53,7 +54,9 @@ class FilesPanel(context: Context) : FrameLayout(context) {
     private var grid = prefs.getBoolean("filesGrid", false)   // (pictures in columns, else rows)
     private var scanning = false
     private var again = false   // (a refresh asked while scanning)
-    private var asking: Library.Item? = null   // (to delete: asked)
+    // (the files selected, by key, in the order chosen: a long press starts it, none ends it)
+    private val selected = LinkedHashSet<String>()
+    private val selecting get() = selected.isNotEmpty()
     private val adapter by lazy { Adapter() }
 
     private val card = LinearLayout(context).apply {
@@ -76,7 +79,10 @@ class FilesPanel(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER
             setPadding(dpx(12f), 0, dpx(12f), 0)
             minHeight = dpx(30f)
-            setOnClickListener { filter = i; show() }
+            setOnClickListener {
+                filter = i
+                show()
+            }
         }
     }
     // (list or grid: shows the other, as its icon)
@@ -111,9 +117,12 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         gravity = Gravity.CENTER
         setPadding(0, dpx(6f), 0, 0)
     }
-    // (a long press: delete it? in the card, not a dialog: turned with the layer)
+    // (the selection's bar: how many and how large, Cancel, Delete; in the card, not a dialog:
+    // turned with the layer)
     private val askText = TextView(context).apply {
         textSize = 12.5f
+        isSingleLine = true
+        ellipsize = TextUtils.TruncateAt.END
         setTextColor(Look.TEXT)
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     }
@@ -123,8 +132,8 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         visibility = GONE
         setPadding(dpx(4f), dpx(8f), 0, dpx(2f))
         addView(askText)
-        addView(button("Cancel", Look.TEXT) { asking = null; showAsk() })
-        addView(button("Delete", Look.REC) { asking?.let { delete(it) } })
+        addView(button("Cancel", Look.TEXT) { cancelSelection() })
+        addView(button("Delete", Look.REC) { delete() })
     }
 
     private fun button(t: String, color: Int, click: () -> Unit) = TextView(context).apply {
@@ -160,10 +169,11 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         card.addView(foot)
         addView(card, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         setGrid(grid)
-        list.setOnItemClickListener { _, _, pos, _ -> shown.getOrNull(pos)?.let { onPlay?.invoke(it, filter) } }
+        list.setOnItemClickListener { _, _, pos, _ ->
+            shown.getOrNull(pos)?.let { if (selecting) toggle(it) else onPlay?.invoke(it, filter) }
+        }
         list.setOnItemLongClickListener { _, _, pos, _ ->
-            asking = shown.getOrNull(pos)
-            showAsk()
+            shown.getOrNull(pos)?.let { toggle(it) }
             true
         }
         show()
@@ -240,30 +250,53 @@ class FilesPanel(context: Context) : FrameLayout(context) {
             2 -> "No stills in DCIM/MLVCam."
             else -> "No recordings or stills in DCIM/MLVCam."
         }
-        foot.text = String.format(Locale.US, "%d videos · %d stills · %s   —   tap: play · hold: delete",
-            videos, all.size - videos, size(all.sumOf { it.bytes }))
-        if (asking != null && asking !in all) asking = null
+        foot.text = String.format(Locale.US, "%d videos · %d stills · %s   —   %s",
+            videos, all.size - videos, size(all.sumOf { it.bytes }), if (selecting) "tap: select · Cancel: done" else "tap: play · hold: select")
+        // (only what's shown stays selected: nothing deleted out of sight)
+        val keys = shown.mapTo(HashSet()) { it.key }
+        selected.retainAll(keys)
         showAsk()
         adapter.notifyDataSetChanged()
     }
 
-    private fun showAsk() {
-        val a = asking
-        ask.visibility = if (a == null) GONE else VISIBLE
-        if (a != null) askText.text = if (a.isMlv && a.files.size + a.docs.size > 1)
-            "Delete ${a.name} (${a.files.size + a.docs.size} files, ${size(a.bytes)})?" else "Delete ${a.name} (${size(a.bytes)})?"
+    private fun toggle(item: Library.Item) {
+        if (!selected.remove(item.key)) selected.add(item.key)
+        show()
     }
 
-    private fun delete(item: Library.Item) {
-        asking = null
+    // The selection ended (Cancel, Back, the browser closed); false: there was none
+    fun cancelSelection(): Boolean {
+        if (!selecting) return false
+        selected.clear()
+        show()
+        return true
+    }
+
+    private fun chosen() = shown.filter { it.key in selected }
+
+    private fun showAsk() {
+        ask.visibility = if (selecting) VISIBLE else GONE
+        if (!selecting) return
+        val items = chosen()
+        val files = items.sumOf { maxOf(1, it.files.size + it.docs.size) }
+        val bytes = size(items.sumOf { it.bytes })
+        askText.text = if (files > items.size) String.format(Locale.US, "Delete %d (%d files, %s)?", items.size, files, bytes)
+            else String.format(Locale.US, "Delete %d (%s)?", items.size, bytes)
+    }
+
+    private fun delete() {
+        val items = chosen()
+        selected.clear()
         showAsk()
-        foot.text = "deleting ${item.name}…"
+        if (items.isEmpty()) return
+        foot.text = String.format(Locale.US, "deleting %d…", items.size)
         Thread {
-            val ok = Library.delete(context, item)
+            val failed = items.filterNot { Library.delete(context, it) }
             post {
-                if (!ok) foot.text = "${item.name}: not all deleted"
-                all = all - item
+                all = all - items.toSet()
                 show()
+                if (failed.isNotEmpty()) foot.text = if (failed.size == 1) "${failed[0].name}: not all deleted"
+                    else String.format(Locale.US, "%d not all deleted", failed.size)
                 refresh()
             }
         }.start()
@@ -287,7 +320,7 @@ class FilesPanel(context: Context) : FrameLayout(context) {
     fun release() = loader.shutdownNow()
 
     private class Row(val root: View, val image: ImageView, val badge: TextView, val name: TextView, val line1: TextView, val line2: TextView,
-                      val line3: TextView)
+                      val line3: TextView, val check: TextView)
 
     private inner class Adapter : BaseAdapter() {
         override fun getCount() = shown.size
@@ -311,6 +344,7 @@ class FilesPanel(context: Context) : FrameLayout(context) {
             row.image.setImageBitmap(b)
             if (b == null) load(it)
             row.badge.text = if (it.isMlv) f?.let { x -> if (x.fps > 0) duration(x.frames / x.fps) else null } ?: "▶" else "DNG"
+            mark(row.root, row.check, it, 8f)
             return row.root
         }
     }
@@ -323,10 +357,30 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         tile.image.setImageBitmap(b)
         if (b == null) load(it)
         tile.badge.text = if (it.isMlv) f?.let { x -> if (x.fps > 0) duration(x.frames / x.fps) else null } ?: "▶" else "DNG"
+        mark(tile.root, tile.check, it, 7f)
         return tile.root
     }
 
-    private class Tile(val root: View, val image: ImageView, val badge: TextView)
+    // (while selecting: a ring on each picture, filled with a tick and the row or tile lit when chosen)
+    private fun mark(root: View, check: TextView, item: Library.Item, radius: Float) {
+        val on = item.key in selected
+        check.visibility = if (selecting) VISIBLE else GONE
+        check.text = if (on) "✓" else ""
+        check.background = panelDrawable(check, 11f, if (on) Look.ON else 0x66000000, Look.TEXT)
+        root.background = if (on) panelDrawable(root, radius, 0x40FFFFFF, 0) else null
+    }
+
+    // (the selection's mark: top left on a picture)
+    private fun makeCheck(frame: FrameLayout) = TextView(context).apply {
+        textSize = 13f
+        typeface = Look.SANS_BOLD
+        setTextColor(Look.ON_TEXT)
+        gravity = Gravity.CENTER
+        visibility = GONE
+        frame.addView(this, LayoutParams(dpx(22f), dpx(22f), Gravity.START or Gravity.TOP).apply { setMargins(dpx(4f), dpx(4f), 0, 0) })
+    }
+
+    private class Tile(val root: View, val image: ImageView, val badge: TextView, val check: TextView)
 
     // (a grid's: its picture, 4:3 as wide as the column, the length or DNG on it)
     private fun makeTile(): View {
@@ -355,7 +409,7 @@ class FilesPanel(context: Context) : FrameLayout(context) {
             setMargins(0, 0, dpx(3f), dpx(3f))
         })
         root.addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        val tile = Tile(root, image, badge)
+        val tile = Tile(root, image, badge, makeCheck(frame))
         root.tag = tile
         return root
     }
@@ -404,7 +458,7 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         texts.addView(line2)
         texts.addView(line3)
         root.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val row = Row(root, image, badge, name, line1, line2, line3)
+        val row = Row(root, image, badge, name, line1, line2, line3, makeCheck(frame))
         root.tag = row
         return root
     }
