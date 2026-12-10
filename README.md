@@ -150,7 +150,8 @@ indicator is Android's own (no app can hide it; after a few seconds it shrinks t
 controls take no notice of it.
 
 - Along the top, centred, a balloon for each setting: the frame rate, shutter, ISO, exposure (AE
-  auto, AE·L locked, M manual), the lens (as its choices: "1× 24mm", "0.5× 12mm", …), the format, the codec, the focus mode. A
+  auto, AE·L locked, M manual), the lens (as its choices: "1× 24mm", "0.5× 12mm", …), the format, the codec, the focus mode,
+  **Assist** (the exposure aids and scope on: "Zebra · Wave", "FC · Histo"; see below), OIS last. A
   tap opens its choices under it as a wheel, no window round it: five of them, the chosen one in a
   balloon at the centre (near the list's ends, at its place), the others fainter toward the ends;
   turned, it takes the choice it stops on; a tap on the chosen one closes it.
@@ -160,9 +161,14 @@ controls take no notice of it.
   while its panel's open, amber when the panel has a warning: under 2 minutes of space left). A tap
   on it (or on the recording's state) opens the info panel above them at the left, kept narrow,
   clear of the record button: the frame rate measured and MB/s, the space free and its minutes,
-  where the lens is focused (⌖, in AF's state's colour), then smaller the RAW frame, the sound and,
-  recording, its counts (frames, dropped, MB, buffer, staging, encode); a tap on it or the **i**
-  closes it. Then
+  where the lens is focused ("Focus 21 cm", in AF's state's colour), then smaller the RAW frame, the sound and,
+  recording, its counts (frames, dropped, MB, buffer, staging, encode), and the phone's load as
+  far as Android lets an app know it (`Load.kt`, each second): the app's CPU (its share of all the
+  cores), each CPU cluster's clock (little · mid · big), the GPU's clock of its top, and the heat
+  (Android's thermal headroom, 100% where it throttles hard, and its state: cool, warm, hot,
+  throttling; hot and over amber, the **i** too). The whole phone's CPU load, the GPU's and the
+  TPU's are closed to apps (on the Pixel, `/proc/stat`, Mali's `utilization`, the TPU's files:
+  denied). A tap on it or the **i** closes it. Then
   the mute button (muted: the microphone off, the meter there but flat) and the sound's meter (a tap: the sound's panel), a bar a channel (a peak meter read each screen frame: up at
   once, down 24 dB a second, the highest held 1.5 s); last, the player's (▶): the file browser.
 - In MF, between them at the right (portrait: the bottom), the focus arch: a band half a ring
@@ -295,6 +301,36 @@ flash's fast part), 2032 x 1534 (the sensor's binning) at 60 fps (~85 MB/s), 2.3
 2288 at 30 fps (~100 MB/s). The ultrawide recorded 4032 x 3024 at 30 fps (118 frames, none
 dropped) and a DNG; it and the telephoto run at their formats' rates (the ultrawide's 4032 x 2272
 at 60 fps).
+
+### Exposure aids and scopes
+
+All from the RAW frames (`core/scope`), what is recorded, not the camera's processed preview: its
+tone curve, its gain, its own highlights and its corrections would give a clip, a band or a level
+that isn't the file's. The toolbar's **Assist** opens their panel:
+
+- **Exposure**: off, **zebras** or **false colour**, over the preview (its shader, from a texture
+  of the raw frame's cells; the stream and the raw frame both the sensor's way, so it falls where
+  the picture is). Zebras: white diagonal stripes from 95%, 98% (the default) or only the clipped
+  of the white level (the brightest raw channel of a cell), red stripes where clipped. False
+  colour, by the white-balanced luminance in stops under the clip (the colour matrix's, Rec.709's
+  weights), the rest a grey picture: red clipped, yellow the last stop under it, pink a stop over
+  middle grey (skin's highlights), green middle grey (±½ stop), blue 8 to 9 stops under the clip,
+  purple deeper (the noise). **Middle grey** where the panel says: 2½, 3½ (the default) or 4½ stops
+  under the clip.
+- **Scope**, in the top's left corner (a tap on it: the next): the **histogram** (each raw channel,
+  not balanced, so each clips at the white: 12 stops under the clip to it, a tenth of a stop a
+  bin, a bar at the right and "clip n%" for the clipped), the **waveform** (each column as the
+  phone is held, the white-balanced luminance in stops, the clip on top, a line each 2 stops, the
+  green line middle grey), the **RGB parade** (the raw channels so, side by side: which clips
+  first) or the **vectorscope** (white-balanced, through the camera's colour matrix to sRGB,
+  Rec.709's curve, as Cb across and Cr up; the 75% bars' targets and the skin tone line; the
+  darkest, under 8 stops, and the clipped left out).
+
+The lens's shading isn't undone: the corners read as dark as the file has them. One pass makes
+them all from a 2x2 Bayer cell every 4 pixels (1008 x 568 of the Pixel's 4032 x 2272), ten times a
+second, only what's on: the camera's callback gathers the cells (~3 ms), a thread of its own does
+the rest (~10-20 ms on the Pixel, on a small core). A 6 s recording at 24 fps with false colour
+and the vectorscope on dropped no frame.
 
 ### Focus
 

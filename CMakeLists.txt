@@ -27,6 +27,7 @@ add_library(mlvcam_core STATIC
   core/dng/dng_writer.cpp
   core/dng/dng_reader.cpp
   core/color/white_balance.cpp
+  core/scope/scopes.cpp
 )
 find_package(Threads REQUIRED)
 target_link_libraries(mlvcam_core PUBLIC Threads::Threads)
@@ -71,6 +72,10 @@ if(MLVCAM_TOOLS)
   add_executable(test_play tests/test_play.cpp)
   target_link_libraries(test_play PRIVATE mlvcam_core)
   add_test(NAME play COMMAND test_play)
+
+  add_executable(test_scopes tests/test_scopes.cpp)
+  target_link_libraries(test_scopes PRIVATE mlvcam_core)
+  add_test(NAME scopes COMMAND test_scopes)
 
   add_executable(lj92bench tools/lj92bench.cpp)
   target_include_directories(lj92bench PRIVATE tools)

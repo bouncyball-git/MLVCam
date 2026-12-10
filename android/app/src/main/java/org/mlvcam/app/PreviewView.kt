@@ -3,8 +3,10 @@
 // never changes size. The picture's shape is ours to set, so a new lens, size or rate changes it
 // without a layout or a surface's callbacks: the last frame stays on screen (frozen) from the
 // switch's start until the new session's first frame, and the new shape comes with that frame (the
-// frames' sensor timestamps tell the old session's from the new one's). Later: effects (peaking,
-// zebra, false colour) as shaders here.
+// frames' sensor timestamps tell the old session's from the new one's). Zebras and false colour
+// drawn over it here, from the raw frames' overlay (core/scope: what is recorded, not this
+// processed stream): a texture of the raw frame's cells, sampled where the stream's picture is
+// (both the sensor's way; the stream a centred part of the raw frame, as CropOverlay's cover()).
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
@@ -69,6 +71,20 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
     private val viewport = RectF(0f, 0f, 1f, 1f)   // the part of the picture fitted (CropOverlay's)
     private val placed = RectF()
     private val vertices: FloatBuffer = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    // the aid (0 none, 1 zebras, 2 false colour), zebras' start (of the white level), middle grey
+    // (stops under the clip); the raw frame's size; the overlay's texture, its latest
+    private var aid = 0
+    private var zebraAt = 0.98f
+    private var greyAt = -3.5f
+    private var rawW = 0
+    private var rawH = 0
+    private var scopeTex = 0
+    private var scopeSeen = 0
+    private var scopeW = 0
+    private var scopeH = 0
+    private var scopeShown = false
+    private var scopeBuf: ByteBuffer? = null
+    private val scopeInfo = IntArray(2)
 
     init {
         holder.addCallback(this)
@@ -96,6 +112,22 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         nextW = w
         nextH = h
         boundaryNs = boundary
+    }
+
+    // The aid over the picture: 0 none, 1 zebras (from `zebra` of the white level), 2 false colour
+    // (middle grey `grey` stops under the clip)
+    fun setAid(mode: Int, zebra: Float, grey: Float) = gl.post {
+        aid = mode
+        zebraAt = zebra
+        greyAt = grey
+        if (mode == 0) scopeShown = false
+        draw()
+    }
+
+    // The raw frame's size (the overlay's cells are of it)
+    fun setRawSize(w: Int, h: Int) = gl.post {
+        rawW = w
+        rawH = h
     }
 
     // The part of the picture fitted to the view (fractions; full screen: the recorded area)
@@ -179,6 +211,13 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
         program = makeProgram()
+        GLES20.glGenTextures(1, t, 0)
+        scopeTex = t[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, scopeTex)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
 
         val st = SurfaceTexture(tex)
         st.setOnFrameAvailableListener({ frame() }, gl)
@@ -210,7 +249,35 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         }
         st.getTransformMatrix(matrix)
         ++frames
+        if (aid != 0) takeOverlay()
         draw()
+    }
+
+    // the raw frames' latest overlay, if a new one: into the texture
+    private fun takeOverlay() {
+        val need = maxOf(rawW / 4, 1) * maxOf(rawH / 4, 1) * 4
+        if (rawW <= 0) return
+        var buf = scopeBuf
+        if (buf == null || buf.capacity() < need) {
+            buf = ByteBuffer.allocateDirect(need).order(ByteOrder.nativeOrder())
+            scopeBuf = buf
+        }
+        val n = Native.takeScopeOverlay(scopeSeen, buf!!, scopeInfo)
+        if (n == 0 || scopeInfo[0] <= 0) return
+        scopeSeen = n
+        val (w, h) = scopeInfo[0] to scopeInfo[1]
+        buf.position(0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, scopeTex)
+        if (w != scopeW || h != scopeH) {
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+            scopeW = w
+            scopeH = h
+        } else {
+            GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+        }
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        scopeShown = true
     }
 
     // the frame in the picture's place: the stream turned upright (the texture's transform), as large
@@ -239,6 +306,23 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uTex"), 1, false, matrix, 0)
+        // the aid: the overlay's texture, the stream's part of the raw frame
+        val on = if (aid != 0 && scopeShown) aid else 0
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uAid"), on.toFloat())
+        if (on != 0) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, scopeTex)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uScope"), 1)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            val ap = shownW.toFloat() / shownH
+            val ar = if (rawH > 0) rawW.toFloat() / rawH else ap
+            val (kx, ky) = if (ap < ar) ap / ar to 1f else 1f to ar / ap
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uCover"), kx, ky)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uZebra"), zebraAt)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uGrey"), greyAt)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uDensity"), resources.displayMetrics.density)
+        }
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uImage"), 0)
         val aPos = GLES20.glGetAttribLocation(program, "aPos")
         val aUv = GLES20.glGetAttribLocation(program, "aUv")
         vertices.position(0)
@@ -275,10 +359,39 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
             }"""))
         GLES20.glAttachShader(p, shader(GLES20.GL_FRAGMENT_SHADER, """
             #extension GL_OES_EGL_image_external : require
-            precision mediump float;
+            precision highp float;
             uniform samplerExternalOES uImage;
+            uniform sampler2D uScope;   // (the raw frame's cells: R luminance, stops; G the brightest channel, linear)
+            uniform float uAid;         // (0 none, 1 zebras, 2 false colour)
+            uniform vec2 uCover;
+            uniform float uZebra;
+            uniform float uGrey;
+            uniform float uDensity;
             varying vec2 vUv;
-            void main() { gl_FragColor = texture2D(uImage, vUv); }"""))
+            void main() {
+                vec4 c = texture2D(uImage, vUv);
+                if (uAid < 0.5) { gl_FragColor = c; return; }
+                vec4 o = texture2D(uScope, (vUv - 0.5) * uCover + 0.5);
+                bool clipped = o.r > 0.996;
+                if (uAid < 1.5) {
+                    // zebras: diagonal stripes, white from the level asked, red where clipped
+                    float k = mod((gl_FragCoord.x + gl_FragCoord.y) / uDensity, 12.0);
+                    if ((clipped || o.g >= uZebra) && k < 5.0) c.rgb = clipped ? vec3(1.0, 0.15, 0.1) : vec3(1.0);
+                    gl_FragColor = c;
+                    return;
+                }
+                // false colour: stops under the clip; grey's the middle; the rest a grey picture
+                float st = o.r * 12.0 - 12.0;
+                float rel = st - uGrey;
+                vec3 v = vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)) * 0.85);
+                if (clipped) v = vec3(1.0, 0.0, 0.0);
+                else if (st > -1.0) v = vec3(1.0, 0.92, 0.0);
+                else if (rel > 0.5 && rel < 1.5) v = vec3(1.0, 0.55, 0.75);
+                else if (rel > -0.5 && rel < 0.5) v = vec3(0.25, 0.85, 0.25);
+                else if (st < -9.0) v = vec3(0.55, 0.1, 0.8);
+                else if (st < -8.0) v = vec3(0.15, 0.35, 1.0);
+                gl_FragColor = vec4(v, 1.0);
+            }"""))
         GLES20.glLinkProgram(p)
         return p
     }

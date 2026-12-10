@@ -1424,6 +1424,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     val wbPanel = WbPanel(context).apply { visibility = GONE }
     private val pull = PullPanel(context).apply { visibility = GONE; done = { closePicker() } }
     private val soundPanel = SoundPanel(context).apply { visibility = GONE; done = { closePicker() } }
+    // the exposure aids and scopes: their panel (the toolbar's Assist), the scope at the top's left
+    private val assistPanel = AssistPanel(context).apply { visibility = GONE; done = { closePicker() } }
+    var onAssist: (() -> Unit)? = null
+    val scope = ScopeView(context).apply { visibility = GONE }
     val filesPanel = FilesPanel(context).apply { visibility = GONE; onClose = { closeFiles() } }
     val cropBar = CropBar(context).apply { visibility = GONE }
     // (a tap on the sound's meter: its panel)
@@ -1444,6 +1448,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     var landscape = false
         private set
     private var turn = 0   // the layer's rotation: 0, 90 or -90
+    val turned get() = turn
     private var insetPortrait = IntArray(4)   // left, top, right, bottom: the screen's (cutout)
     var focusShown = true
         set(v) { if (v != field) { field = v; requestLayout() } }
@@ -1473,11 +1478,13 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             if (!sound.isEnabled) message("sound: not now") else sound.isChecked = !sound.isChecked
             mute.isActivated = !sound.isChecked
         }
+        addView(scope)
         addView(scrim)
         addView(picker)
         addView(extras)
         addView(pull)
         addView(soundPanel)
+        addView(assistPanel)
         addView(cropBar)
         addView(wbPanel)
         addView(filesPanel)
@@ -1558,6 +1565,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         when {
             key == null || key == "rec" -> toggleInfo()
             key == "files" -> files.performClick()
+            key == "assist" -> onAssist?.invoke()
             p != null -> {
                 if (!p.isEnabled) { message("${p.label.lowercase()}: not now"); return }
                 if (p.items.isEmpty()) return
@@ -1734,6 +1742,27 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         extras.visibility = GONE
         pull.visibility = GONE
         soundPanel.visibility = GONE
+        assistPanel.visibility = GONE
+    }
+
+    fun openAssist(aid: Int, zebra: Int, grey: Int, scopeKind: Int, changed: (Int, Int, Int, Int) -> Unit) {
+        closePicker()
+        assistPanel.set(aid, zebra, grey, scopeKind)
+        assistPanel.changed = changed
+        scrim.visibility = VISIBLE
+        assistPanel.visibility = VISIBLE
+        requestLayout()
+    }
+
+    // The scope shown (Assist.SCOPES' index; 0: none) and the grey line's stops
+    fun showScope(kind: Int, grey: Float) {
+        scope.grey = grey
+        scope.kind = kind
+        val v = if (kind == 0) GONE else VISIBLE
+        if (scope.visibility != v) {
+            scope.visibility = v
+            requestLayout()
+        }
     }
 
     // The file browser (kept open as the phone turns; a tap outside, ✕ or Back closes it)
@@ -1857,6 +1886,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         picker.measure(MeasureSpec.makeMeasureSpec(dpi(240f), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.62f).toInt(), MeasureSpec.AT_MOST))
         pull.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
         soundPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(300f), inner), MeasureSpec.EXACTLY), any)
+        assistPanel.measure(MeasureSpec.makeMeasureSpec(min(dpi(320f), inner), MeasureSpec.EXACTLY), any)
+        scope.measure(any, any)
         // (the file browser: over all of it, its card within the margins)
         val ins = insets()
         filesPanel.setPadding(side, ins[1] + dpi(10f), side, ins[3] + dpi(10f))
@@ -1964,6 +1995,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         place(note, (w - note.measuredWidth) / 2, (h - note.measuredHeight) / 2)
         place(pull, (w - pull.measuredWidth) / 2, (h - pull.measuredHeight) / 2)
         place(soundPanel, (w - soundPanel.measuredWidth) / 2, (h - soundPanel.measuredHeight) / 2)
+        place(assistPanel, (w - assistPanel.measuredWidth) / 2, (h - assistPanel.measuredHeight) / 2)
+        if (scope.visibility == VISIBLE) place(scope, left, alertsBottom + gap)
         place(filesPanel, 0, 0)
     }
 

@@ -48,6 +48,8 @@ bool gCalibKnown = false;
 bool gSoundProcessed = false;       // (under gMutex)
 float gSoundGain = 0;               // (dB; under gMutex)
 int gSoundDevice = 0;               // (the microphone's AudioDeviceInfo id, 0 Android's; under gMutex)
+std::atomic<int> gScopeWhat{0}, gScopeAxis{0};   // (the scopes asked: kept for the next camera)
+std::atomic<bool> gScopeReversed{false};
 int gSoundBits = 24;                // (under gMutex)
 bool gSound = false;                // (under gMutex)
 
@@ -126,6 +128,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     cam->setExposure(gExposure, nullptr);   // (kept: applied as the preview starts)
     cam->setStabilization(gOis, nullptr);
     cam->setWhiteBalance(gWb, nullptr);
+    cam->setScopes(gScopeWhat, gScopeAxis, gScopeReversed);
     {
         std::lock_guard<std::mutex> cl(gCalibMutex);
         gCalib = cam->phoneCamera();
@@ -402,6 +405,61 @@ JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setDeviceRotation(JNIEnv*, jcl
     gRotation = degrees;
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);   // (else set when the camera opens)
     if (lk.owns_lock() && gCamera) gCamera->setDeviceRotation(degrees);
+}
+
+// The exposure aids and scopes asked (scope::What, or'ed; 0: none), the waveform's across (0: the
+// raw frame's x, 1: its y; reversed: the other way); kept for the next camera
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_setScopes(JNIEnv*, jclass, jint what, jint axis, jboolean reversed) {
+    gScopeWhat = what;
+    gScopeAxis = axis;
+    gScopeReversed = reversed;
+    std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);   // (else set when the camera opens)
+    if (lk.owns_lock() && gCamera) gCamera->setScopes(what, axis, reversed);
+}
+
+// The latest overlay, if newer than `seen`: into `buffer` (direct, width x height RGBA, if it
+// fits); info: {width, height}. Its number, or 0 (nothing new; never waits for the camera)
+JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeScopeOverlay(JNIEnv* env, jclass, jint seen, jobject buffer, jintArray info) {
+    std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
+    if (!lk.owns_lock() || !gCamera) return 0;
+    auto* dst = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
+    const jlong cap = env->GetDirectBufferCapacity(buffer);
+    jint wh[2] = {0, 0};
+    const int n = gCamera->takeScopes(seen, [&](const mlvcam::scope::Result& r) {
+        if (r.overlay.empty() || !dst || jlong(r.overlay.size()) > cap) return;
+        std::memcpy(dst, r.overlay.data(), r.overlay.size());
+        wh[0] = r.width, wh[1] = r.height;
+    });
+    if (n) env->SetIntArrayRegion(info, 0, 2, wh);
+    return n;
+}
+
+// The latest scope, if newer than `seen`: the histogram (3 x kBins, then the clipped R, G, B), the
+// waveform (kCols x kLevels: a column's levels, the bottom first; the parade, three of them) or
+// the vectorscope (kVec x kVec, Cr's top row first) into `data`; info: {what, cells}. Its number,
+// or 0
+JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeScopeData(JNIEnv* env, jclass, jint seen, jintArray data, jintArray info) {
+    std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
+    if (!lk.owns_lock() || !gCamera) return 0;
+    const jsize cap = env->GetArrayLength(data);
+    jint head[2] = {0, 0};
+    static std::vector<jint> out;
+    out.clear();
+    const int n = gCamera->takeScopes(seen, [&](const mlvcam::scope::Result& r) {
+        head[0] = r.what, head[1] = jint(r.cells);
+        if (!r.histogram.empty()) {
+            out.assign(r.histogram.begin(), r.histogram.end());
+            for (uint32_t c : r.clipped) out.push_back(jint(c));
+        } else if (!r.waveform.empty()) {
+            out.assign(r.waveform.begin(), r.waveform.end());
+        } else if (!r.vector.empty()) {
+            out.assign(r.vector.begin(), r.vector.end());
+        }
+    });
+    if (!n) return 0;
+    env->SetIntArrayRegion(info, 0, 2, head);
+    if (!out.empty()) env->SetIntArrayRegion(data, 0, std::min(cap, jsize(out.size())), out.data());
+    return n;
 }
 
 // The status as numbers (Native.kt names them). Never waits for a call in progress (opening the

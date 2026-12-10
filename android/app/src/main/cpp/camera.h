@@ -13,6 +13,7 @@
 
 #include "mlv/mlv_phone.h"
 #include "rec/recorder.h"
+#include "scope/scopes.h"
 #include "sound_input.h"
 
 #include <atomic>
@@ -181,6 +182,13 @@ public:
     };
     Area recordArea(int cropWidth, int cropHeight, int bin, int shiftX = 0, int shiftY = 0) const;
 
+    // The exposure aids and scopes from the raw frames (scope::Sample, about ten times a second;
+    // `what` 0: none): what to make, the waveform's across (0: the frame's x, 1: its y; either way)
+    void setScopes(int what, int axis, bool reversed);
+    // The latest, if newer than `seen` (its number; 0: none yet): copied out under the lock
+    // (`copy` given the result), its number returned; else 0
+    int takeScopes(int seen, const std::function<void(const scope::Result&)>& copy);
+
     Status status();
     std::string takeError();   // the camera's last error, once (empty: none)
     int rawWidth() const { return rawW_; }
@@ -293,6 +301,26 @@ private:
     void Level(const uint16_t* px, size_t stride);
     double measured_[3] = {0, 0, 0};
     void Measure(const uint16_t* px, size_t stride);
+    // (the scopes': asked; the colours lately, from the results; the latest made, its number)
+    std::atomic<int> scopeWhat_{0}, scopeAxis_{0};
+    std::atomic<bool> scopeReversed_{false};
+    int64_t scopeLastTs_ = 0;   // (OnImage's)
+    float scopeGain_[3] = {1, 1, 1}, scopeMatrix_[9] = {};   // (under mutex_: Scopes)
+    double scopeNeutral_[3] = {0, 0, 0};
+    std::mutex scopeMutex_;
+    scope::Result scopeWork_, scopeReady_;
+    int scopeSeq_ = 0;
+    double scopeMs_ = 0;
+    // (the frame's cells gathered in the callback, a cell every 4 pixels, side by side: made into
+    // the scopes on a thread of their own, the callback free meanwhile; a frame skipped while busy)
+    std::thread scopeThread_;
+    std::condition_variable scopeCv_;
+    bool scopeQuit_ = false, scopeBusy_ = false;   // (under scopeMutex_)
+    std::vector<uint16_t> scopeCells_;
+    scope::Frame scopeFrame_;
+    scope::Settings scopeSettings_;
+    void Scopes(const uint16_t* px, size_t stride);
+    void ScopeLoop();
     std::atomic<bool> oisLogged_{false};
     std::atomic<int> oisResults_{0};
     void LogOis(const ACameraMetadata* r);

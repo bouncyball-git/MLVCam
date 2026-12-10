@@ -96,7 +96,15 @@ class MainActivity : Activity() {
     private var wbBoxSize = MEASURE_SIZE   // (its side, of the frame's height: a pinch sets it)
     private var lastAutoKelvin = 5600      // (auto's, lately: Manual's sliders start there)
     private var wbR = 0f                   // Manual's neutral measured (R/G, B/G; 0: none yet)
-    private val beeps by lazy { Beeps(this) }   // (the camera's sounds)
+    private val beeps by lazy { Beeps(this) }
+    private val load by lazy { Load(this) }
+    // the exposure aids and scopes (Assist): the aid (0 off, 1 zebras, 2 false colour), zebras'
+    // start, middle grey, the scope (0 none, 1 histogram, 2 waveform, 3 parade, 4 vectorscope)
+    private var aid = 0
+    private var zebraIndex = 1
+    private var greyIndex = 1
+    private var scopeKind = 0
+    private var scopesSent = ""   // (the camera's sounds)
     // (a focus asked for, by a tap or AF-S: its sound as it's found, or not; never while recording)
     private var focusAskedAt = 0L
     private var focusScanning = false
@@ -270,6 +278,22 @@ class MainActivity : Activity() {
             override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = applyMic()
             override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = applyMic()
         }, ui)
+        aid = prefs.getInt("aid", 0).coerceIn(0, Assist.AIDS.size - 1)
+        zebraIndex = prefs.getInt("zebra", 1).coerceIn(0, Assist.ZEBRAS.size - 1)
+        greyIndex = prefs.getInt("grey", 1).coerceIn(0, Assist.GREYS.size - 1)
+        scopeKind = prefs.getInt("scope", 0).coerceIn(0, Assist.SCOPES.size - 1)
+        hud.onAssist = {
+            hud.openAssist(aid, zebraIndex, greyIndex, scopeKind) { a, z, g, k ->
+                aid = a; zebraIndex = z; greyIndex = g; scopeKind = k
+                applyAssist()
+            }
+        }
+        // (a tap on the scope: the next one)
+        hud.scope.setOnClickListener {
+            scopeKind = scopeKind % (Assist.SCOPES.size - 1) + 1
+            applyAssist()
+        }
+        applyAssist()
         hud.onMeter = {
             hud.openSound(soundProcessed, soundGain, unprocessedOk, !recording, soundBits, { p, g ->
                 val modeChanged = p != soundProcessed
@@ -1285,8 +1309,32 @@ class MainActivity : Activity() {
         if (on && format?.cropped != true) hud.message("full screen: in a crop")
     }
 
+    // The aids and scopes as chosen: the preview's, the scope's, the camera's; kept
+    private fun applyAssist() {
+        preview.setAid(aid, Assist.ZEBRA_AT[zebraIndex], Assist.GREY_AT[greyIndex])
+        hud.showScope(scopeKind, Assist.GREY_AT[greyIndex])
+        prefs.edit().putInt("aid", aid).putInt("zebra", zebraIndex).putInt("grey", greyIndex).putInt("scope", scopeKind).apply()
+        sendScopes()
+    }
+
+    // What the camera makes of its frames for them, and the waveform's across: left to right as
+    // the controls are turned, the raw frame's way (again as the phone turns: each status tick)
+    private fun sendScopes() {
+        val what = (if (aid != 0) Assist.OVERLAY else 0) or Assist.SCOPE_WHAT[scopeKind]
+        val (dx, dy) = when (hud.turned) { -90 -> 0f to -1f; 90 -> 0f to 1f; else -> 1f to 0f }
+        val (u0, v0) = overlay.toSensor(0.5f, 0.5f, modes.sensorOrientation, modes.front)
+        val (u1, v1) = overlay.toSensor(0.5f + 0.25f * dx, 0.5f + 0.25f * dy, modes.sensorOrientation, modes.front)
+        val axis = if (kotlin.math.abs(u1 - u0) >= kotlin.math.abs(v1 - v0)) 0 else 1
+        val reversed = if (axis == 0) u1 < u0 else v1 < v0
+        val key = "$what $axis $reversed"
+        if (key == scopesSent) return
+        scopesSent = key
+        Native.setScopes(what, axis, reversed)
+    }
+
     private fun updateOverlay() {
         val a = recordArea() ?: return
+        preview.setRawSize(size.width, size.height)
         overlay.show(a[2], a[3], a[0], a[1], size.width, size.height, modes.sensorOrientation, modes.front)
     }
 
@@ -1641,6 +1689,7 @@ class MainActivity : Activity() {
         // (auto's: a preset's, or Manual's before a white is set: auto runs then)
         if (s.wbKelvin > 0 && (wbIndex != WB_MANUAL || wbR <= 0 || wbB <= 0)) lastAutoKelvin = s.wbKelvin
         if (ticks % 4 == 0) updateFree()
+        sendScopes()
         if (!s.recording && ticks % 8 == 0) checkDrive()
         if (!s.recording) ++ticks   // (recording: counted below)
         if (recording && s.recording && s.failed) {   // (the storage gone, full...)
@@ -1716,7 +1765,7 @@ class MainActivity : Activity() {
                 val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes
                 if (free >= 0) {
                     val minutes = (free / 1e6 / mbs / 60).toLong()
-                    val where = if (to.drive != null) "${to.label} free" else "free"
+                    val where = if (to.drive != null) "${to.label} free" else "Free"
                     // (as wide as "888 GB ≈888 min": a terabyte and more in TB, a thousand minutes and more in hours)
                     val space = if (free >= 1e12) String.format(Locale.US, "%.1f TB", free / 1e12) else String.format(Locale.US, "%.0f GB", free / 1e9)
                     val time = if (minutes >= 1000) "≈${minutes / 60} h" else "≈$minutes min"
@@ -1727,8 +1776,9 @@ class MainActivity : Activity() {
             if (focusInfo[0] > 0) {
                 line.add(Seg(focusChips.items.getOrElse(focusMode) { "AF" }, "focus", samples = focusChips.items))
                 // (where the lens is: MF's, or AF's in its state's colour)
-                line("⌖ " + focusScale.valueText, if (focusMode == 2) null else focusScale.valueColor)
+                line("Focus " + focusScale.valueText, if (focusMode == 2) null else focusScale.valueColor)
             }
+            line.add(Seg(Assist.label(aid, scopeKind), "assist", if (aid == 0 && scopeKind == 0) Look.DIM else null, samples = Assist.LABEL_SAMPLES))
             // (the toolbar's last; always there: a lens without it says so)
             line.add(Seg(if (!modes.ois) "no OIS" else if (hud.ois.isChecked) "OIS" else "OIS off", "ois",
                 if (modes.ois && hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off", "no OIS")))
@@ -1750,6 +1800,17 @@ class MainActivity : Activity() {
                 add(more, String.format(Locale.US, "\n%d frames, %d dropped\n%.0f MB, %.0f MB/s\nbuffer %.0f/%.0f MB\nstaging %d/%d, no meta %d\nencode %.1f ms (≤%.0f fps)",
                     s.written, s.dropped, s.bytes / 1e6, mbps, s.ringUsed / 1048576.0, s.ringSize / 1048576.0, s.stagingUsed,
                     s.stagingSize, s.withoutMeta, s.encodeMs, capacity))
+            }
+            // (the phone's load, what Android lets an app know: Load; hot and over, amber)
+            load.sample()
+            if (load.appCpu >= 0) add(more, String.format(Locale.US, "\napp CPU %.0f%%", load.appCpu))
+            if (load.clocksGHz.isNotEmpty()) add(more, "\nCPU " + load.clocksGHz.joinToString(" · ") { String.format(Locale.US, "%.2f", it) } + " GHz")
+            if (load.gpuMHz > 0) add(more, if (load.gpuMaxMHz > 0) "\nGPU ${load.gpuMHz} of ${load.gpuMaxMHz} MHz" else "\nGPU ${load.gpuMHz} MHz")
+            if (load.thermal >= 0) {
+                val hot = load.thermal >= android.os.PowerManager.THERMAL_STATUS_MODERATE
+                if (hot) hud.infoWarn = true
+                val room = if (load.headroom.isNaN()) "" else String.format(Locale.US, " %.0f%%", load.headroom)
+                add(more, "\nheat$room, ${Load.thermalName(load.thermal)}", if (hot) Look.WARN else null)
             }
         }
         // (the camera opening again for a new choice: the balloons kept as they were until its

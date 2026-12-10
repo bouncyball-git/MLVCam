@@ -1,0 +1,321 @@
+// The exposure aids and scopes, all from the raw frames (core/scope: what is recorded, not the
+// camera's processed preview): zebras or false colour over the preview (PreviewView's shader, from
+// the frames' overlay), and one scope in a corner (a tap on it: the next): the histogram, the
+// waveform, the RGB parade or the vectorscope. The Assist panel chooses them.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+package org.mlvcam.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+object Assist {
+    // core/scope's What
+    const val OVERLAY = 1
+    const val HISTOGRAM = 2
+    const val WAVEFORM = 4
+    const val PARADE = 8
+    const val VECTOR = 16
+    // core/scope's sizes
+    const val STOPS = 12
+    const val BINS = 120
+    const val COLS = 256
+    const val LEVELS = 120
+    const val VEC = 128
+
+    // the aids: none, zebras, false colour
+    val AIDS = listOf("Off", "Zebras", "False colour")
+    val AID_SHORT = listOf("", "Zebra", "FC")
+    // zebras from: of the white level, linear (the last: only the clipped)
+    val ZEBRAS = listOf("95%", "98%", "Clipped")
+    val ZEBRA_AT = floatArrayOf(0.95f, 0.98f, 0.985f)
+    // middle grey, stops under the clip (false colour's green, the scopes' grey line)
+    val GREYS = listOf("2½", "3½", "4½")
+    val GREY_AT = floatArrayOf(-2.5f, -3.5f, -4.5f)
+    // the scope: none, histogram, waveform, parade, vectorscope
+    val SCOPES = listOf("Off", "Histo", "Wave", "Parade", "Vector")
+    val SCOPE_SHORT = listOf("", "Histo", "Wave", "Parade", "Vector")
+    val SCOPE_WHAT = intArrayOf(0, HISTOGRAM, WAVEFORM, PARADE, VECTOR)
+
+    // The toolbar's balloon: what's on ("Zebra · Wave"), or "Assist"
+    fun label(aid: Int, scope: Int): String {
+        val parts = listOfNotNull(AID_SHORT.getOrNull(aid)?.ifEmpty { null }, SCOPE_SHORT.getOrNull(scope)?.ifEmpty { null })
+        return if (parts.isEmpty()) "Assist" else parts.joinToString(" · ")
+    }
+    val LABEL_SAMPLES = listOf("Zebra · Parade", "Zebra · Vector")
+}
+
+// The Assist panel: the aid (off, zebras, false colour), where zebras start, middle grey, the scope
+class AssistPanel(context: Context) : LinearLayout(context) {
+    var done: (() -> Unit)? = null
+    var changed: ((aid: Int, zebra: Int, grey: Int, scope: Int) -> Unit)? = null
+    private var aid = 0
+    private var zebra = 1
+    private var grey = 1
+    private var scope = 0
+    private val rows = mutableListOf<Pair<List<TextView>, () -> Int>>()
+    private val note = TextView(context).apply {
+        textSize = 10f
+        typeface = Look.SANS
+        setTextColor(Look.DIM)
+        gravity = Gravity.CENTER
+        setPadding(0, dpi(6f), 0, 0)
+    }
+
+    init {
+        orientation = VERTICAL
+        background = panelDrawable(this, 16f, 0xB3000000.toInt())
+        setPadding(dpi(16f), dpi(12f), dpi(16f), dpi(8f))
+        isClickable = true
+        addView(panelTitle(context, "Assist"))
+        row("Exposure", Assist.AIDS, { aid }) { aid = it }
+        row("Zebras from", Assist.ZEBRAS, { zebra }) { zebra = it }
+        row("Middle grey, stops under clip", Assist.GREYS, { grey }) { grey = it }
+        row("Scope (a tap on it: the next)", Assist.SCOPES, { scope }) { scope = it }
+        addView(note)
+        addView(panelDone(context) { done?.invoke() })
+    }
+
+    private fun row(name: String, labels: List<String>, now: () -> Int, pick: (Int) -> Unit) {
+        addView(TextView(context).apply {
+            text = name
+            textSize = 10f
+            typeface = Look.SANS
+            setTextColor(Look.DIM)
+            setPadding(dpi(3f), dpi(6f), 0, dpi(3f))
+        })
+        val line = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
+        val chips = labels.mapIndexed { i, t ->
+            TextView(context).apply {
+                text = t
+                textSize = 11f
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                setPadding(dpi(4f), dpi(7f), dpi(4f), dpi(7f))
+                setOnClickListener {
+                    if (now() == i) return@setOnClickListener
+                    pick(i)
+                    show()
+                    changed?.invoke(aid, zebra, grey, scope)
+                }
+            }
+        }
+        for (c in chips) line.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(2f), 0, dpi(2f), 0) })
+        addView(line)
+        rows += chips to now
+    }
+
+    fun set(aid: Int, zebra: Int, grey: Int, scope: Int) {
+        this.aid = aid
+        this.zebra = zebra
+        this.grey = grey
+        this.scope = scope
+        show()
+    }
+
+    private fun show() {
+        for ((chips, now) in rows) chips.forEachIndexed { i, c ->
+            val on = i == now()
+            c.typeface = if (on) Look.SANS_BOLD else Look.SANS
+            c.setTextColor(if (on) Look.ON_TEXT else Look.TEXT)
+            c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
+        }
+        note.text = when (aid) {
+            1 -> "from the RAW: white stripes from ${Assist.ZEBRAS[zebra].lowercase()} of the white level, red where clipped"
+            2 -> "from the RAW: red clipped, yellow the last stop, pink a stop over grey, green grey, blue and purple the darkest"
+            else -> "all from the RAW: what is recorded, not the preview"
+        }
+    }
+}
+
+// The scope: drawn from the raw frames' latest (Native.takeScopeData, polled ten times a second
+// while shown), as a picture on glass with its graticule
+class ScopeView(context: Context) : View(context) {
+    var kind = 0               // (Assist.SCOPES' index; 0: none)
+        set(v) { if (field == v) return; field = v; seen = 0; picture = null; requestLayout(); invalidate(); poll() }
+    var grey = -3.5f           // (stops under the clip: the grey line)
+    private var seen = 0
+    private val data = IntArray(3 * Assist.COLS * Assist.LEVELS)
+    private val info = IntArray(2)
+    private var picture: Bitmap? = null
+    private var pixels = IntArray(0)
+    private val clipped = FloatArray(3)   // (the histogram's: the share of cells clipped)
+    private var hist = Array(3) { FloatArray(Assist.BINS) }
+    private val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x8C000000.toInt() }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40FFFFFF; strokeWidth = 1f; style = Paint.Style.STROKE }
+    private val greyLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x8C4CDB4C.toInt(); strokeWidth = 1.5f; style = Paint.Style.STROKE }
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; typeface = Look.SANS }
+    private val blit = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val tick = Runnable { poll() }
+
+    init {
+        text.textSize = dp(8.5f)
+        line.strokeWidth = dp(0.75f)
+        greyLine.strokeWidth = dp(1f)
+    }
+
+    // (its size: the vectorscope square, the others wide)
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val h = dpi(104f)
+        setMeasuredDimension(if (kind == 4) h else dpi(176f), h)
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); poll() }
+    override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+
+    private fun poll() {
+        removeCallbacks(tick)
+        if (kind == 0 || !isAttachedToWindow) return
+        val n = Native.takeScopeData(seen, data, info)
+        if (n != 0) {
+            seen = n
+            val want = Assist.SCOPE_WHAT[kind]
+            if (info[0] and want != 0) build(want, info[1])
+        }
+        postDelayed(tick, 100)
+    }
+
+    private fun build(what: Int, cells: Int) {
+        when (what) {
+            Assist.HISTOGRAM -> {
+                // (each channel's counts, as a share of the tallest bin of the three, its root: the
+                // low ones seen)
+                var top = 1
+                for (i in 0 until 3 * Assist.BINS) top = max(top, data[i])
+                for (c in 0 until 3) {
+                    for (b in 0 until Assist.BINS) hist[c][b] = sqrt(data[c * Assist.BINS + b].toFloat() / top)
+                    clipped[c] = if (cells > 0) data[3 * Assist.BINS + c].toFloat() / cells else 0f
+                }
+            }
+            Assist.WAVEFORM, Assist.PARADE -> {
+                val planes = if (what == Assist.PARADE) 3 else 1
+                val bw = if (planes == 3) Assist.COLS / 2 * 3 else Assist.COLS
+                makePicture(bw, Assist.LEVELS)
+                pixels.fill(0)
+                var top = 1
+                for (i in 0 until planes * Assist.COLS * Assist.LEVELS) top = max(top, data[i])
+                val norm = 1f / ln(1f + top)
+                val colours = if (planes == 3) intArrayOf(0xFF5050, 0x50FF50, 0x6080FF) else intArrayOf(0xE8F0E8)
+                for (p in 0 until planes) for (col in 0 until Assist.COLS) {
+                    // (the parade: each channel in a third, two columns a pixel)
+                    val x = if (planes == 3) p * (Assist.COLS / 2) + col / 2 else col
+                    for (lv in 0 until Assist.LEVELS) {
+                        val n = data[(p * Assist.COLS + col) * Assist.LEVELS + lv]
+                        if (n == 0) continue
+                        val a = (min(1f, 0.25f + 0.75f * ln(1f + n) * norm) * 255).toInt()
+                        val at = (Assist.LEVELS - 1 - lv) * bw + x
+                        pixels[at] = max(pixels[at] ushr 24, a) shl 24 or colours[p]
+                    }
+                }
+                picture!!.setPixels(pixels, 0, bw, 0, 0, bw, Assist.LEVELS)
+            }
+            Assist.VECTOR -> {
+                makePicture(Assist.VEC, Assist.VEC)
+                pixels.fill(0)
+                var top = 1
+                for (i in 0 until Assist.VEC * Assist.VEC) top = max(top, data[i])
+                val norm = 1f / ln(1f + top)
+                for (i in 0 until Assist.VEC * Assist.VEC) {
+                    val n = data[i]
+                    if (n == 0) continue
+                    val a = (min(1f, 0.3f + 0.7f * ln(1f + n) * norm) * 255).toInt()
+                    pixels[i] = a shl 24 or 0xE8F0E8
+                }
+                picture!!.setPixels(pixels, 0, Assist.VEC, 0, 0, Assist.VEC, Assist.VEC)
+            }
+        }
+        invalidate()
+    }
+
+    private fun makePicture(w: Int, h: Int) {
+        val p = picture
+        if (p == null || p.width != w || p.height != h) {
+            picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            pixels = IntArray(w * h)
+        }
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (kind == 0) return
+        val r = dp(10f)
+        val box = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        c.drawRoundRect(box, r, r, glass)
+        val pad = dp(6f)
+        val area = RectF(pad, pad, width - pad, height - pad)
+        // (a level's height in the area: stops under the clip, the clip on top)
+        fun yOf(stops: Float) = area.top + (-stops / Assist.STOPS) * area.height()
+        fun xOf(stops: Float) = area.left + (stops + Assist.STOPS) / Assist.STOPS * area.width()
+        when (kind) {
+            1 -> {
+                for (s in 0..Assist.STOPS step 2) c.drawLine(xOf(-s.toFloat()), area.top, xOf(-s.toFloat()), area.bottom, line)
+                c.drawLine(xOf(grey), area.top, xOf(grey), area.bottom, greyLine)
+                val colours = intArrayOf(0xB0FF4040.toInt(), 0xB040FF40.toInt(), 0xB04070FF.toInt())
+                val bw = area.width() / Assist.BINS
+                for (ch in 0 until 3) {
+                    ink.color = colours[ch]
+                    for (b in 0 until Assist.BINS) {
+                        val v = hist[ch][b]
+                        if (v <= 0f) continue
+                        c.drawRect(area.left + b * bw, area.bottom - v * area.height(), area.left + (b + 1) * bw, area.bottom, ink)
+                    }
+                    // (clipped: a bar at the right, its share said)
+                    if (clipped[ch] > 0.0005f) {
+                        ink.color = colours[ch] or 0xFF000000.toInt()
+                        c.drawRect(area.right - dp(3f), area.top + ch * area.height() / 3, area.right, area.top + (ch + 1) * area.height() / 3, ink)
+                    }
+                }
+                val worst = clipped.max()
+                if (worst > 0.0005f) {
+                    text.color = Look.REC
+                    c.drawText(String.format(java.util.Locale.US, "clip %.1f%%", worst * 100), area.left + dp(2f), area.top + text.textSize, text)
+                    text.color = Look.DIM
+                }
+            }
+            2, 3 -> {
+                for (s in 0..Assist.STOPS step 2) c.drawLine(area.left, yOf(-s.toFloat()), area.right, yOf(-s.toFloat()), line)
+                c.drawLine(area.left, yOf(grey), area.right, yOf(grey), greyLine)
+                if (kind == 3) for (k in 1..2) c.drawLine(area.left + area.width() * k / 3, area.top, area.left + area.width() * k / 3, area.bottom, line)
+                picture?.let { c.drawBitmap(it, Rect(0, 0, it.width, it.height), area, blit) }
+                c.drawText("0", area.right - text.measureText("0") - dp(1f), area.top + text.textSize, text)
+            }
+            4 -> {
+                val cx = area.centerX()
+                val cy = area.centerY()
+                val rad = min(area.width(), area.height()) / 2
+                picture?.let { c.drawBitmap(it, Rect(0, 0, it.width, it.height), RectF(cx - rad, cy - rad, cx + rad, cy + rad), blit) }
+                c.drawCircle(cx, cy, rad, line)
+                c.drawLine(cx - rad, cy, cx + rad, cy, line)
+                c.drawLine(cx, cy - rad, cx, cy + rad, line)
+                // the skin tone line (123°, counterclockwise from Cb's +)
+                val a = Math.toRadians(123.0)
+                c.drawLine(cx, cy, cx + (rad * Math.cos(a)).toFloat(), cy - (rad * Math.sin(a)).toFloat(), greyLine)
+                // 75% bars' targets: R, Yl, G, Cy, B, Mg
+                val bars = arrayOf(floatArrayOf(.75f, 0f, 0f), floatArrayOf(.75f, .75f, 0f), floatArrayOf(0f, .75f, 0f),
+                    floatArrayOf(0f, .75f, .75f), floatArrayOf(0f, 0f, .75f), floatArrayOf(.75f, 0f, .75f))
+                val names = listOf("R", "Yl", "G", "Cy", "B", "Mg")
+                bars.forEachIndexed { i, (r, g, b) ->
+                    val y = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                    val cb = (b - y) / 1.8556f
+                    val cr = (r - y) / 1.5748f
+                    val tx = cx + cb * 2 * rad
+                    val ty = cy - cr * 2 * rad
+                    c.drawRect(tx - dp(3f), ty - dp(3f), tx + dp(3f), ty + dp(3f), line)
+                    c.drawText(names[i], tx + dp(4f), ty + dp(3f), text)
+                }
+            }
+        }
+    }
+}

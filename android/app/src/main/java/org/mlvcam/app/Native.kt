@@ -50,6 +50,12 @@ object Native {
     @JvmStatic external fun setMicrophone(deviceId: Int): Boolean
     @JvmStatic external fun setSoundBits(bits: Int)   // (16 or 24: the next recording's)   // (the current session's start, the sensor timestamps' clock)
     @JvmStatic external fun setDeviceRotation(degrees: Int)
+    // the exposure aids and scopes from the raw frames (Assist's what, or'ed; 0: none), the
+    // waveform's across (0: the raw frame's x, 1: its y; reversed: the other way)
+    @JvmStatic external fun setScopes(what: Int, axis: Int, reversed: Boolean)
+    // the latest overlay / scope if newer than `seen` (their number; 0: nothing new)
+    @JvmStatic external fun takeScopeOverlay(seen: Int, buffer: java.nio.ByteBuffer, info: IntArray): Int
+    @JvmStatic external fun takeScopeData(seen: Int, data: IntArray, info: IntArray): Int
 
     // playback (one recording at a time): open false: lastError()
     // `opener`: a drive's (each file by name, to read), else null: by path

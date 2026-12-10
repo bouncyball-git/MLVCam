@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <android/log.h>
+#include <chrono>
 #include <android/native_window.h>
 #include <cerrno>
 #include <cmath>
@@ -63,6 +64,7 @@ int BitsOf(int white) {
 Camera::Camera() {
     manager_ = ACameraManager_create();
     stillThread_ = std::thread(&Camera::StillLoop, this);
+    scopeThread_ = std::thread(&Camera::ScopeLoop, this);
 }
 
 Camera::~Camera() {
@@ -73,6 +75,12 @@ Camera::~Camera() {
     }
     stillCv_.notify_all();
     stillThread_.join();
+    {
+        std::lock_guard<std::mutex> lk(scopeMutex_);
+        scopeQuit_ = true;
+    }
+    scopeCv_.notify_all();
+    scopeThread_.join();
     if (manager_) ACameraManager_delete(manager_);
 }
 
@@ -488,6 +496,101 @@ bool Camera::measureWhite(float size, float x, float y, float out[3], std::strin
 // black; a cell with a value near white left out
 // The frame's mean over black, of white over black: every 16th pixel of every 16th row (an even
 // step: all four colours, as they come)
+void Camera::setScopes(int what, int axis, bool reversed) {
+    scopeWhat_ = what;
+    scopeAxis_ = axis;
+    scopeReversed_ = reversed;
+}
+
+int Camera::takeScopes(int seen, const std::function<void(const scope::Result&)>& copy) {
+    std::lock_guard<std::mutex> lk(scopeMutex_);
+    if (scopeSeq_ == 0 || scopeSeq_ == seen) return 0;
+    copy(scopeReady_);
+    return scopeSeq_;
+}
+
+// One frame's scopes (OnImage's, about ten a second): its cells gathered (a 2x2 cell every 4
+// pixels, from the first red), each CFA position's black, the white balance and the colour matrix
+// as the latest result has them; the rest on the scopes' thread (none while it's busy)
+void Camera::Scopes(const uint16_t* px, size_t stride) {
+    {
+        std::lock_guard<std::mutex> lk(scopeMutex_);
+        if (scopeBusy_) return;
+    }
+    constexpr int kStep = 4;
+    const int cw = rawW_ / kStep, ch = rawH_ / kStep;
+    if (cw <= 0 || ch <= 0) return;
+    scopeCells_.resize(size_t(cw) * ch * 4);
+    const uint16_t* base = px + size_t(offY_) * stride + offX_;
+    for (int cy = 0; cy < ch; ++cy) {
+        const uint16_t* r0 = base + size_t(cy) * kStep * stride;
+        const uint16_t* r1 = r0 + stride;
+        uint16_t* d0 = &scopeCells_[size_t(2 * cy) * 2 * cw];
+        uint16_t* d1 = d0 + 2 * cw;
+        for (int cx = 0; cx < cw; ++cx) {
+            const int x = cx * kStep;
+            d0[2 * cx] = r0[x], d0[2 * cx + 1] = r0[x + 1];
+            d1[2 * cx] = r1[x], d1[2 * cx + 1] = r1[x + 1];
+        }
+    }
+    scope::Frame& f = scopeFrame_;
+    f.pixels = scopeCells_.data();
+    f.stride = size_t(2 * cw);
+    f.width = 2 * cw;
+    f.height = 2 * ch;
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x) f.black[y * 2 + x] = blackPattern_[((y + offY_) & 1) * 2 + ((x + offX_) & 1)];
+    f.white = float(camera_.whiteLevel);
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (!results_.empty()) {
+            const PhoneFrame& r = results_.back();
+            if (r.white > 0) f.white = r.white;
+            double n[3];
+            for (int i = 0; i < 3; ++i) n[i] = r.asShotNeutral[i].den ? double(r.asShotNeutral[i].num) / r.asShotNeutral[i].den : 0;
+            // (a new neutral: its gains and its temperature's matrix again)
+            if (n[0] > 0 && n[1] > 0 && n[2] > 0 &&
+                (std::fabs(n[0] - scopeNeutral_[0]) > 1e-3 || std::fabs(n[2] - scopeNeutral_[2]) > 1e-3)) {
+                std::copy_n(n, 3, scopeNeutral_);
+                for (int i = 0; i < 3; ++i) scopeGain_[i] = float(n[1] / n[i]);
+                const float nf[3] = {float(n[0]), float(n[1]), float(n[2])};
+                double m[9];
+                const double k = kelvinOf(nf);
+                if (k > 0 && color::cameraToSrgb(camera_, k, m)) std::transform(m, m + 9, scopeMatrix_, [](double v) { return float(v); });
+                else std::fill_n(scopeMatrix_, 9, 0.0f);
+            }
+        }
+        std::copy_n(scopeGain_, 3, f.gain);
+        std::copy_n(scopeMatrix_, 9, f.toSrgb);
+    }
+    scopeSettings_.what = scopeWhat_;
+    scopeSettings_.axis = scopeAxis_;
+    scopeSettings_.reversed = scopeReversed_;
+    scopeSettings_.step = 2;   // (the cells side by side)
+    {
+        std::lock_guard<std::mutex> lk(scopeMutex_);
+        scopeBusy_ = true;
+    }
+    scopeCv_.notify_all();
+}
+
+void Camera::ScopeLoop() {
+    std::unique_lock<std::mutex> lk(scopeMutex_);
+    for (;;) {
+        scopeCv_.wait(lk, [this] { return scopeQuit_ || scopeBusy_; });
+        if (scopeQuit_) return;
+        lk.unlock();
+        const auto t0 = std::chrono::steady_clock::now();
+        scope::Sample(scopeFrame_, scopeSettings_, scopeWork_);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        lk.lock();
+        std::swap(scopeWork_, scopeReady_);
+        scopeBusy_ = false;
+        scopeMs_ = scopeSeq_ == 0 ? ms : scopeMs_ * 0.9 + ms * 0.1;
+        if (++scopeSeq_ % 100 == 1) LOGI("scopes: %dx%d cells, %.1f ms (what %d)", scopeReady_.width, scopeReady_.height, scopeMs_, scopeSettings_.what);
+    }
+}
+
 void Camera::Level(const uint16_t* px, size_t stride) {
     double black = 0;
     for (float b : blackPattern_) black += b;
@@ -790,6 +893,11 @@ void Camera::OnImage(void* self, AImageReader* reader) {
             if (c->recording_) {
                 std::lock_guard<std::mutex> lk(c->recMutex_);
                 if (c->recorder_) c->recorder_->pushFrame(px + size_t(c->area_.y) * stride + c->area_.x, stride, ts);
+            }
+            // (the scopes: about ten a second, when asked)
+            if (c->scopeWhat_ != 0 && ts - c->scopeLastTs_ >= 90'000'000) {
+                c->scopeLastTs_ = ts;
+                c->Scopes(px, stride);
             }
             {
                 std::lock_guard<std::mutex> lk(c->mutex_);
