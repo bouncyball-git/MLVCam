@@ -62,16 +62,16 @@ object Native {
     @JvmStatic external fun takeScopeOverlay(seen: Int, buffer: java.nio.ByteBuffer, info: IntArray): Int
     @JvmStatic external fun takeScopeData(seen: Int, data: IntArray, info: IntArray): Int
 
-    // playback (one recording at a time): open gives its player's id (0: failed, lastError()),
-    // close takes it (another opened since, by another screen: left open)
-    // `opener`: a drive's (each file by name, to read), else null: by path
+    // playback: open gives a player's id (0: failed, lastError()), the calls after it take it
+    // (each player screen its own player); close ends it. `opener`: a drive's (each file by name,
+    // to read), else null: by path
     @JvmStatic external fun playerOpen(path: String, opener: FileOpener?): Int
     @JvmStatic external fun playerClose(id: Int)
     // a recording's first frame, small, and what it is (the file browser's; any thread):
     // {width, height, frames, fps × 1000, sound, raw width, raw height, codec, MLV version × 10} then ARGB pixels
     @JvmStatic external fun mlvThumb(path: String, opener: FileOpener?, maxSide: Int): IntArray?
     // {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}
-    @JvmStatic external fun playerInfo(): DoubleArray
+    @JvmStatic external fun playerInfo(id: Int): DoubleArray
     // MLVCam's own DNG still, developed as the player's frames (null: not one of ours, or
     // unreadable): {width, height} of its picture at full size, upright, its id; then stillRender
     // (the id) into a bitmap of that size (ARGB_8888), or stillClose. `opener`: a drive's.
@@ -80,13 +80,13 @@ object Native {
     @JvmStatic external fun stillClose(id: Int)
     // A recording's or a still's information: lines "#Section" and "label\tvalue"
     @JvmStatic external fun fileInfo(path: String, opener: FileOpener?): String
-    @JvmStatic external fun playerText(): String   // codec, camera and MLVI's version ("v2.0"), a line each
-    @JvmStatic external fun playerSurface(surface: Surface?)
-    @JvmStatic external fun playerPlay(on: Boolean)
-    @JvmStatic external fun playerSeek(frame: Int)
-    @JvmStatic external fun playerStep(delta: Int)
-    // {frame shown, playing, frames shown a second, ms a frame's decoding}
-    @JvmStatic external fun playerStatus(): DoubleArray
+    @JvmStatic external fun playerText(id: Int): String   // codec, camera and MLVI's version ("v2.0"), a line each
+    @JvmStatic external fun playerSurface(id: Int, surface: Surface?)
+    @JvmStatic external fun playerPlay(id: Int, on: Boolean)
+    @JvmStatic external fun playerSeek(id: Int, frame: Int)
+    @JvmStatic external fun playerStep(id: Int, delta: Int)
+    // {frame shown, playing, frames shown a second, ms a frame's decoding, shown at full size}
+    @JvmStatic external fun playerStatus(id: Int): DoubleArray
     @JvmStatic external fun soundMeter(): DoubleArray   // {channels, dB left, dB right}: peaks since the last call
     @JvmStatic external fun status(): DoubleArray
     @JvmStatic external fun lastStill(): String

@@ -41,9 +41,9 @@ class FilesPanel(context: Context) : FrameLayout(context) {
     private val facts = HashMap<String, Library.Facts>()
     private val failed = HashSet<String>()
     private val pending = HashSet<String>()
-    // (two at a time; once released, what still comes dropped)
-    private val loader = java.util.concurrent.ThreadPoolExecutor(2, 2, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
-        java.util.concurrent.LinkedBlockingQueue(), java.util.concurrent.ThreadPoolExecutor.DiscardPolicy())
+    // (two at a time, gone after 5 s with nothing to do; once released, what still comes dropped)
+    private val loader = java.util.concurrent.ThreadPoolExecutor(2, 2, 5L, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue(), java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()).apply { allowCoreThreadTimeOut(true) }
     private var all = listOf<Library.Item>()
     private var shown = listOf<Library.Item>()
     private var filter = 0   // 0 all, 1 videos, 2 stills

@@ -525,21 +525,28 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_lastError(JNIEnv* env, jcla
     return env->NewStringUTF(e.c_str());
 }
 
-// --- playback (one recording at a time) ---
+// --- playback: players by their ids (each player screen its own) ---
+
+}  // extern "C"
 
 namespace {
-std::mutex gPlayerMutex;
-std::unique_ptr<mlvcam::app::Player> gPlayer;
-int gPlayerId = 0;   // (the one open's; each open a new one)
+std::mutex gPlayerMutex;   // (the map's only: never held while a player opens, works or closes)
+std::map<int, std::shared_ptr<mlvcam::app::Player>> gPlayers;
+int gPlayerIds = 0;
+
+std::shared_ptr<mlvcam::app::Player> PlayerOf(int id) {
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    auto it = gPlayers.find(id);
+    return it == gPlayers.end() ? nullptr : it->second;
+}
 }  // namespace
+
+extern "C" {
 
 // Opens a recording: its player's id (playerClose's), 0: failed (lastError())
 // `opener` (org.mlvcam.app.FileOpener, a drive's: each file by name, to read) or null: by path
 JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jclass, jstring path, jobject opener) {
-    std::lock_guard<std::mutex> lk(gPlayerMutex);
-    gPlayer.reset();
-    gPlayerId = 0;
-    auto p = std::make_unique<mlvcam::app::Player>();
+    auto p = std::make_shared<mlvcam::app::Player>();
     std::string err;
     std::function<int(const std::string&)> openFile;
     if (opener) {
@@ -549,11 +556,11 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jclass
             return o(slash == std::string::npos ? name : name.substr(slash + 1), nullptr);   // (by its name in the folder)
         };
     }
-    if (!p->open(Str(env, path), &err, openFile)) return Fail(err);
-    gPlayer = std::move(p);
-    static int ids = 0;
-    gPlayerId = ++ids > 0 ? ids : (ids = 1);
-    return gPlayerId;
+    if (!p->open(Str(env, path), &err, openFile)) return Fail(err);   // (the file scanned: no lock held)
+    std::lock_guard<std::mutex> lk(gPlayerMutex);
+    gPlayerIds = gPlayerIds % 1'000'000'000 + 1;
+    gPlayers[gPlayerIds] = std::move(p);
+    return gPlayerIds;
 }
 
 // A recording's first frame, small (its longer side at most `maxSide`), and what it is, for the
@@ -903,19 +910,22 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_fileInfo(JNIEnv* env, jclas
     return env->NewStringUTF(o.c_str());
 }
 
-// Closes player `id` (another opened since: kept)
+// Closes player `id` (its threads ended here, the map's lock let go)
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerClose(JNIEnv*, jclass, jint id) {
-    std::lock_guard<std::mutex> lk(gPlayerMutex);
-    if (id != gPlayerId) return;
-    gPlayer.reset();
-    gPlayerId = 0;
+    std::shared_ptr<mlvcam::app::Player> p;
+    {
+        std::lock_guard<std::mutex> lk(gPlayerMutex);
+        auto it = gPlayers.find(id);
+        if (it == gPlayers.end()) return;
+        p = std::move(it->second);
+        gPlayers.erase(it);
+    }
 }
 
 // {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}; codec and camera: playerText()
-JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerInfo(JNIEnv* env, jclass) {
-    std::lock_guard<std::mutex> lk(gPlayerMutex);
+JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerInfo(JNIEnv* env, jclass, jint id) {
     mlvcam::app::Player::Info i;
-    if (gPlayer) i = gPlayer->info();
+    if (auto p = PlayerOf(id)) i = p->info();
     const jdouble v[8] = {double(i.width), double(i.height), double(i.bits), double(i.frames), double(i.pictureWidth),
                           double(i.pictureHeight), i.fps, double(i.sound)};
     jdoubleArray a = env->NewDoubleArray(8);
@@ -923,30 +933,26 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerInfo(JNIEnv* env
     return a;
 }
 
-JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_playerText(JNIEnv* env, jclass) {
-    std::lock_guard<std::mutex> lk(gPlayerMutex);
-    const std::string t = gPlayer ? gPlayer->info().codec + "\n" + gPlayer->info().camera + "\n" + gPlayer->info().version : "";
+JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_playerText(JNIEnv* env, jclass, jint id) {
+    const auto p = PlayerOf(id);
+    const std::string t = p ? p->info().codec + "\n" + p->info().camera + "\n" + p->info().version : "";
     return env->NewStringUTF(t.c_str());
 }
 
-JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerSurface(JNIEnv* env, jclass, jobject surface) {
-    std::lock_guard<std::mutex> lk(gPlayerMutex);
-    if (gPlayer) gPlayer->setWindow(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerSurface(JNIEnv* env, jclass, jint id, jobject surface) {
+    if (auto p = PlayerOf(id)) p->setWindow(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
 }
 
-JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerPlay(JNIEnv*, jclass, jboolean on) {
-    std::lock_guard<std::mutex> lk(gPlayerMutex);
-    if (gPlayer) gPlayer->play(on);
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerPlay(JNIEnv*, jclass, jint id, jboolean on) {
+    if (auto p = PlayerOf(id)) p->play(on);
 }
 
-JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerSeek(JNIEnv*, jclass, jint frame) {
-    std::lock_guard<std::mutex> lk(gPlayerMutex);
-    if (gPlayer) gPlayer->seek(frame);
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerSeek(JNIEnv*, jclass, jint id, jint frame) {
+    if (auto p = PlayerOf(id)) p->seek(frame);
 }
 
-JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerStep(JNIEnv*, jclass, jint delta) {
-    std::lock_guard<std::mutex> lk(gPlayerMutex);
-    if (gPlayer) gPlayer->step(delta);
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerStep(JNIEnv*, jclass, jint id, jint delta) {
+    if (auto p = PlayerOf(id)) p->step(delta);
 }
 
 // {channels (0: no sound), dB left, dB right}: the sound's peaks since the last call (the meter's)
@@ -965,10 +971,9 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_soundMeter(JNIEnv* env
 }
 
 // {frame shown, playing, frames shown a second, ms a frame's decoding, shown at full size}
-JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerStatus(JNIEnv* env, jclass) {
-    std::lock_guard<std::mutex> lk(gPlayerMutex);
+JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerStatus(JNIEnv* env, jclass, jint id) {
     mlvcam::app::Player::Status s;
-    if (gPlayer) s = gPlayer->status();
+    if (auto p = PlayerOf(id)) s = p->status();
     const jdouble v[5] = {double(s.frame), double(s.playing), s.shownFps, s.decodeMs, double(s.full)};
     jdoubleArray a = env->NewDoubleArray(5);
     env->SetDoubleArrayRegion(a, 0, 5, v);

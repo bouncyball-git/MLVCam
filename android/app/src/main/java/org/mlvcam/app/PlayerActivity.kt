@@ -158,8 +158,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                 }
                 opened = true
                 playerId = id
-                val i = Native.playerInfo()
-                val t = Native.playerText().split("\n")
+                val i = Native.playerInfo(playerId)
+                val t = Native.playerText(playerId).split("\n")
                 val codec = t.getOrElse(0) { "" }
                 val version = t.getOrElse(2) { "" }.removePrefix("v")
                 frames = i[3].toInt()
@@ -172,8 +172,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                     (if (i[7] > 0) "sound" else "no sound") to (if (i[7] > 0) null else Look.DIM)))
                 frame.setAspect(i[4].toInt(), i[5].toInt())
                 fullWidth = 2 * i[4].toInt()
-                surface?.let { Native.playerSurface(it) }
-                Native.playerSeek(0)
+                surface?.let { Native.playerSurface(playerId, it) }
+                Native.playerSeek(playerId, 0)
                 ui.post(tick)
             }
         }.start()
@@ -247,17 +247,17 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             timecode = { f -> this@PlayerActivity.timecode(f) }   // (the activity's: its own would be itself)
             onDrag = { d ->
                 // (playing, it goes on from where the drag let go)
-                if (d) { wasPlaying = Status(Native.playerStatus()).playing; Native.playerPlay(false) }
-                else if (wasPlaying) Native.playerPlay(true)
+                if (d) { wasPlaying = Status(Native.playerStatus(playerId)).playing; Native.playerPlay(playerId, false) }
+                else if (wasPlaying) Native.playerPlay(playerId, true)
                 poke()
             }
-            onScrub = { f -> Native.playerSeek(f); showTimes(f) }
+            onScrub = { f -> Native.playerSeek(playerId, f); showTimes(f) }
         }
         playButton = PlayButton(this, 52f).apply { setOnClickListener { playPause() } }
-        val start = IconButton(this, Glyph.START, 30f).apply { setOnClickListener { Native.playerPlay(false); Native.playerSeek(0); poke() } }
-        val back = IconButton(this, Glyph.BACK, 30f).apply { setOnClickListener { Native.playerStep(-1); poke() } }
-        val fwd = IconButton(this, Glyph.FORWARD, 30f).apply { setOnClickListener { Native.playerStep(1); poke() } }
-        val end = IconButton(this, Glyph.END, 30f).apply { setOnClickListener { Native.playerPlay(false); Native.playerSeek(frames - 1); poke() } }
+        val start = IconButton(this, Glyph.START, 30f).apply { setOnClickListener { Native.playerPlay(playerId, false); Native.playerSeek(playerId, 0); poke() } }
+        val back = IconButton(this, Glyph.BACK, 30f).apply { setOnClickListener { Native.playerStep(playerId, -1); poke() } }
+        val fwd = IconButton(this, Glyph.FORWARD, 30f).apply { setOnClickListener { Native.playerStep(playerId, 1); poke() } }
+        val end = IconButton(this, Glyph.END, 30f).apply { setOnClickListener { Native.playerPlay(playerId, false); Native.playerSeek(playerId, frames - 1); poke() } }
         prev.setOnClickListener { before?.let { go(it) } }
         next.setOnClickListener { after?.let { go(it) } }
         prev.isEnabled = false
@@ -292,9 +292,9 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun playPause() {
-        val s = Status(Native.playerStatus())
-        if (!s.playing && s.frame >= frames - 1) Native.playerSeek(0)   // (at the end: from the start)
-        Native.playerPlay(!s.playing)
+        val s = Status(Native.playerStatus(playerId))
+        if (!s.playing && s.frame >= frames - 1) Native.playerSeek(playerId, 0)   // (at the end: from the start)
+        Native.playerPlay(playerId, !s.playing)
         poke()
     }
 
@@ -320,8 +320,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun go(item: Library.Item) {
-        // (one native player: this one's closed first, else this screen's end would close the
-        // next one's, opened meanwhile, and leave it nothing to play)
+        // (this one's player closed first: its threads and memory freed before the next opens)
         ui.removeCallbacks(tick)
         ui.removeCallbacks(fade)
         if (opened) {
@@ -449,7 +448,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     // --- showing and hiding the controls (playing: they fade after 3 s untouched) ---
 
     private var shown = true
-    private val fade = Runnable { if (Status(Native.playerStatus()).playing && !timeline.dragging) showControls(false) }
+    private val fade = Runnable { if (Status(Native.playerStatus(playerId)).playing && !timeline.dragging) showControls(false) }
 
     private fun poke() {
         if (!shown) showControls(true)
@@ -594,11 +593,11 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private val tick = object : Runnable {
         override fun run() {
-            val s = Status(Native.playerStatus())
+            val s = Status(Native.playerStatus(playerId))
             // (loop: at the end, from the start again)
             if (loop.on && frames > 1 && s.frame >= frames - 1 && (s.playing || playedLast)) {
-                Native.playerSeek(0)
-                Native.playerPlay(true)
+                Native.playerSeek(playerId, 0)
+                Native.playerPlay(playerId, true)
             }
             playedLast = s.playing
             if (!timeline.dragging) {
@@ -636,11 +635,11 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
         val s = Surface(st)
         surface = s
-        if (opened) Native.playerSurface(s)
+        if (opened) Native.playerSurface(playerId, s)
     }
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) { applyZoom() }
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-        if (opened) Native.playerSurface(null)
+        if (opened) Native.playerSurface(playerId, null)
         surface?.release()
         surface = null
         return true
@@ -648,7 +647,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
 
     override fun onPause() {
-        if (opened) Native.playerPlay(false)
+        if (opened) Native.playerPlay(playerId, false)
         super.onPause()
     }
 
