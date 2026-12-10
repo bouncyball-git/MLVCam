@@ -141,9 +141,21 @@ public:
     bool setFocus(const Focus& f, bool trigger, std::string* error);
     const FocusInfo& focusInfo() const { return focusInfo_; }
     // The preview magnified `factor` times about a point (fractions of the frame as the sensor sees
-    // it), at the sensor's resolution: the crop region, which RAW outputs don't take. 1: whole.
-    // Returns the factor applied (the camera's digital zoom at most).
+    // it), from the raw frames (rawWindow): the magnifier's window of each. 1: whole. The camera's
+    // own crop isn't used (its picture processed, its pixels not the file's). Returns the factor
+    // applied (8 at most).
     float setMagnify(float factor, float x, float y, std::string* error);
+    // The magnifier's window of the raw frame (each frame while magnified): black off, white-balanced,
+    // of the range / 4 in 16 bits (4: the clipped); R at its (0, 0); x, y its place in the raw frame;
+    // the colour matrix (white-balanced camera RGB to linear sRGB)
+    struct RawWindow {
+        std::vector<uint16_t> px;
+        int w = 0, h = 0, x = 0, y = 0;
+        float matrix[9] = {};
+        int seq = 0;
+    };
+    // The latest, if newer than `seen`: given to `copy`; its number, or 0
+    int takeRawWindow(int seen, const std::function<void(const RawWindow&)>& copy);
     // The frame rate frames come at: manual exposure's exact one, else the AE range's
     int frameRate() const { return exposure_.mode == Exposure::kManual ? wantFps_ : fps_; }
 
@@ -251,7 +263,13 @@ private:
     FocusInfo focusInfo_;
     int32_t regionArray_[2] = {0, 0};          // the active array regions are given in (the logical camera's)
     float maxZoom_ = 1;                         // SCALER_AVAILABLE_MAX_DIGITAL_ZOOM (the logical camera's)
-    float magnify_ = 1, magnifyX_ = 0.5f, magnifyY_ = 0.5f;
+    std::atomic<float> magnify_{1}, magnifyX_{0.5f}, magnifyY_{0.5f};   // (the frames' thread reads them)
+    std::mutex windowMutex_;
+    RawWindow window_, windowWork_;   // (the latest, under windowMutex_; the one being made)
+    std::vector<uint16_t> windowLut_;   // (each CFA position's raw value to the window's: 4 tables)
+    float windowLutKey_[5] = {};        // (its gains and white)
+    void Window(const uint16_t* px, size_t stride);
+    void UpdateColour();   // (scopeGain_, scopeMatrix_ from the latest result's neutral; mutex_ held)
     // the frame shown (the RAW frame's aspect, the middle of the active array) in regionArray_: x, y, w, h
     void Shown(double* x, double* y, double* w, double* h) const;
     void SetCropEntries();                      // to request_

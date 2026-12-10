@@ -368,10 +368,15 @@ actions, in full (a tap does one): *Set mark*
 and *Speed* (a panel: the pull's time, 0.3 to 10 s, and its ease in and out, the share of the time
 it speeds up and slows down). A tap on a mark pulls the focus to it in that time (along the bar;
 the mark ringed meanwhile, timed by the display's frames, not the system's animation scale); a
-long press clears it; touching the bar stops a pull. A long press magnifies the preview 4x about that point at the sensor's
-resolution (the camera's crop region, which RAW outputs don't take: a DNG taken magnified is the
-whole frame), holding auto exposure and white balance meanwhile (they'd measure the part shown
-alone); another long press: the whole. All of it works while recording; each frame's PFRM says
+long press clears it; touching the bar stops a pull. A long press magnifies the preview 4x about that point from the
+**RAW** itself, not the camera's processed picture (its sharpening and noise reduction would show
+a focus the file doesn't have): each frame the camera's callback copies the window shown (the
+raw frame over the factor and a margin, ~1-2 ms) through a table per CFA position (black off,
+white-balanced); the preview's shader demosaics it (Malvar, He and Cutler's 5x5: sharp, no
+softening of its own), the colour matrix, middle grey to 18%, a display curve. At 4x a raw pixel
+is about two of the screen's. The camera's own crop isn't used, so auto exposure and white
+balance go on measuring the whole frame; the recording and DNGs are the whole frame as ever.
+Another long press: the whole. All of it works while recording; each frame's PFRM says
 the lens's distance and whether it was moving (`mlvcheck` counts those frames).
 
 Every lens of the Pixel focuses: the ultrawide from 2 cm, the main from 10.5 cm, the telephoto

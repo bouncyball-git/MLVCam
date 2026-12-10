@@ -409,25 +409,19 @@ void Camera::SetCropEntries() {
     if (regionArray_[0] <= 0) return;
     double vx, vy, vw, vh;
     Shown(&vx, &vy, &vw, &vh);
-    int32_t crop[4] = {0, 0, regionArray_[0], regionArray_[1]};   // left, top, width, height
-    if (magnify_ > 1) {
-        const double w = vw / magnify_, h = vh / magnify_;
-        const double l = std::clamp(vx + magnifyX_ * vw - w / 2, vx, vx + vw - w);
-        const double t = std::clamp(vy + magnifyY_ * vh - h / 2, vy, vy + vh - h);
-        crop[0] = int32_t(l), crop[1] = int32_t(t), crop[2] = int32_t(w), crop[3] = int32_t(h);
-    }
+    int32_t crop[4] = {0, 0, regionArray_[0], regionArray_[1]};   // left, top, width, height (whole: the magnifier's ours)
     ACaptureRequest_setEntry_i32(request_, ACAMERA_SCALER_CROP_REGION, 4, crop);
 }
 
 float Camera::setMagnify(float factor, float x, float y, std::string* error) {
-    magnify_ = std::clamp(factor, 1.0f, maxZoom_);
+    magnify_ = std::clamp(factor, 1.0f, 8.0f);
     magnifyX_ = std::clamp(x, 0.0f, 1.0f);
     magnifyY_ = std::clamp(y, 0.0f, 1.0f);
     if (!session_) return magnify_;
     SetCropEntries();
     SetFocusEntries(false);
-    if (!ApplyExposure(error)) return 0;   // (holding AE, AWB while magnified)
-    LOGI("magnify %.1fx at %.2f,%.2f", magnify_, magnifyX_, magnifyY_);
+    if (!ApplyExposure(error)) return 0;   // (the focus region's size, as shown)
+    LOGI("magnify %.1fx at %.2f,%.2f", magnify_.load(), magnifyX_.load(), magnifyY_.load());
     return magnify_;
 }
 
@@ -512,6 +506,84 @@ int Camera::takeScopes(int seen, const std::function<void(const scope::Result&)>
 
 // One frame's scopes (OnImage's, about ten a second): its cells gathered (a 2x2 cell every 4
 // pixels, from the first red), each CFA position's black, the white balance and the colour matrix
+// The white balance's gains and its temperature's matrix (white-balanced camera RGB to linear
+// sRGB), from the latest result's neutral, when it's a new one (mutex_ held)
+void Camera::UpdateColour() {
+    if (results_.empty()) return;
+    const PhoneFrame& r = results_.back();
+    double n[3];
+    for (int i = 0; i < 3; ++i) n[i] = r.asShotNeutral[i].den ? double(r.asShotNeutral[i].num) / r.asShotNeutral[i].den : 0;
+    if (!(n[0] > 0 && n[1] > 0 && n[2] > 0) ||
+        (std::fabs(n[0] - scopeNeutral_[0]) <= 1e-3 && std::fabs(n[2] - scopeNeutral_[2]) <= 1e-3))
+        return;
+    std::copy_n(n, 3, scopeNeutral_);
+    for (int i = 0; i < 3; ++i) scopeGain_[i] = float(n[1] / n[i]);
+    const float nf[3] = {float(n[0]), float(n[1]), float(n[2])};
+    double m[9];
+    const double k = kelvinOf(nf);
+    if (k > 0 && color::cameraToSrgb(camera_, k, m)) std::transform(m, m + 9, scopeMatrix_, [](double v) { return float(v); });
+    else std::fill_n(scopeMatrix_, 9, 0.0f);
+}
+
+// The magnifier's window of this frame: the part shown (the raw frame over the factor, about the
+// point) and a margin for the demosaic, R at its corner; each value through its CFA position's
+// table (black off, the white balance's gain, of the range / 4; at the clip: 4)
+void Camera::Window(const uint16_t* px, size_t stride) {
+    const float f = magnify_;
+    if (f <= 1 || rawW_ < 16 || rawH_ < 16) return;
+    RawWindow& wd = windowWork_;
+    wd.w = std::min(rawW_ - 2 * offX_, (int(rawW_ / f) + 16) / 2 * 2);
+    wd.h = std::min(rawH_ - 2 * offY_, (int(rawH_ / f) + 16) / 2 * 2);
+    wd.x = offX_ + std::clamp((int(magnifyX_ * rawW_) - wd.w / 2 - offX_) / 2 * 2, 0, (rawW_ - offX_ - wd.w) / 2 * 2);
+    wd.y = offY_ + std::clamp((int(magnifyY_ * rawH_) - wd.h / 2 - offY_) / 2 * 2, 0, (rawH_ - offY_ - wd.h) / 2 * 2);
+    float gain[3], white = float(camera_.whiteLevel);
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        UpdateColour();
+        std::copy_n(scopeGain_, 3, gain);
+        std::copy_n(scopeMatrix_, 9, wd.matrix);
+        if (!results_.empty() && results_.back().white > 0) white = results_.back().white;
+    }
+    // (the tables again when the gains or the white change)
+    const int top = std::max(1, int(white));
+    const float key[5] = {gain[0], gain[1], gain[2], white, float(blackPattern_[0])};
+    if (windowLut_.size() != size_t(4) * (top + 1) || !std::equal(key, key + 5, windowLutKey_)) {
+        std::copy_n(key, 5, windowLutKey_);
+        windowLut_.assign(size_t(4) * (top + 1), 0);
+        for (int p = 0; p < 4; ++p) {
+            const float black = blackPattern_[(((p >> 1) + offY_) & 1) * 2 + (((p & 1) + offX_) & 1)];
+            const float range = std::max(1.0f, white - black);
+            const float g = gain[p == 0 ? 0 : p == 3 ? 2 : 1] * 65535.0f / 4 / range;
+            for (int v = 0; v <= top; ++v) {
+                const float d = float(v) - black;
+                windowLut_[size_t(p) * (top + 1) + v] = d >= range * 0.985f ? 65535 : uint16_t(std::clamp(d * g + 0.5f, 0.0f, 65535.0f));
+            }
+        }
+    }
+    wd.px.resize(size_t(wd.w) * wd.h);
+    for (int y = 0; y < wd.h; ++y) {
+        const uint16_t* row = px + size_t(wd.y + y) * stride + wd.x;
+        const uint16_t* even = &windowLut_[size_t((y & 1) * 2) * (top + 1)];
+        const uint16_t* odd = even + (top + 1);
+        uint16_t* out = &wd.px[size_t(y) * wd.w];
+        for (int x = 0; x < wd.w; x += 2) {
+            out[x] = even[std::min<int>(row[x], top)];
+            out[x + 1] = odd[std::min<int>(row[x + 1], top)];
+        }
+    }
+    std::lock_guard<std::mutex> lk(windowMutex_);
+    const int seq = window_.seq + 1;
+    std::swap(window_, windowWork_);
+    window_.seq = seq;
+}
+
+int Camera::takeRawWindow(int seen, const std::function<void(const RawWindow&)>& copy) {
+    std::lock_guard<std::mutex> lk(windowMutex_);
+    if (window_.seq == 0 || window_.seq == seen || magnify_ <= 1) return 0;
+    copy(window_);
+    return window_.seq;
+}
+
 // as the latest result has them; the rest on the scopes' thread (none while it's busy)
 void Camera::Scopes(const uint16_t* px, size_t stride) {
     {
@@ -547,20 +619,8 @@ void Camera::Scopes(const uint16_t* px, size_t stride) {
         if (!results_.empty()) {
             const PhoneFrame& r = results_.back();
             if (r.white > 0) f.white = r.white;
-            double n[3];
-            for (int i = 0; i < 3; ++i) n[i] = r.asShotNeutral[i].den ? double(r.asShotNeutral[i].num) / r.asShotNeutral[i].den : 0;
-            // (a new neutral: its gains and its temperature's matrix again)
-            if (n[0] > 0 && n[1] > 0 && n[2] > 0 &&
-                (std::fabs(n[0] - scopeNeutral_[0]) > 1e-3 || std::fabs(n[2] - scopeNeutral_[2]) > 1e-3)) {
-                std::copy_n(n, 3, scopeNeutral_);
-                for (int i = 0; i < 3; ++i) scopeGain_[i] = float(n[1] / n[i]);
-                const float nf[3] = {float(n[0]), float(n[1]), float(n[2])};
-                double m[9];
-                const double k = kelvinOf(nf);
-                if (k > 0 && color::cameraToSrgb(camera_, k, m)) std::transform(m, m + 9, scopeMatrix_, [](double v) { return float(v); });
-                else std::fill_n(scopeMatrix_, 9, 0.0f);
-            }
         }
+        UpdateColour();
         std::copy_n(scopeGain_, 3, f.gain);
         std::copy_n(scopeMatrix_, 9, f.toSrgb);
         // the lens's shading map (Android's planes R, the even rows' G, the odd rows' G, B; the
@@ -700,7 +760,7 @@ bool Camera::ApplyExposure(std::string* error) {
     const Exposure& e = exposure_;
     const uint8_t aeOn = ACAMERA_CONTROL_AE_MODE_ON, aeOff = ACAMERA_CONTROL_AE_MODE_OFF;
     // (magnified: AE and AWB would measure the part shown alone, so they hold)
-    const bool hold = e.mode == Exposure::kLocked || magnify_ > 1;
+    const bool hold = e.mode == Exposure::kLocked;
     const uint8_t lock = hold ? ACAMERA_CONTROL_AE_LOCK_ON : ACAMERA_CONTROL_AE_LOCK_OFF;
     // White balance: the camera's (auto held with AE, or magnified), or a temperature: AWB off, the
     // calibration's gains at it, the camera's colour transform lately (the preview's colours alone:
@@ -912,6 +972,8 @@ void Camera::OnImage(void* self, AImageReader* reader) {
                 std::lock_guard<std::mutex> lk(c->recMutex_);
                 if (c->recorder_) c->recorder_->pushFrame(px + size_t(c->area_.y) * stride + c->area_.x, stride, ts);
             }
+            // (the magnifier's window: each frame while magnified)
+            if (c->magnify_ > 1) c->Window(px, stride);
             // (the scopes: about ten a second, when asked)
             if (c->scopeWhat_ != 0 && ts - c->scopeLastTs_ >= 90'000'000) {
                 c->scopeLastTs_ = ts;

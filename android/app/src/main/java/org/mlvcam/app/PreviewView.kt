@@ -85,6 +85,22 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
     private var scopeShown = false
     private var scopeBuf: ByteBuffer? = null
     private val scopeInfo = IntArray(2)
+    // the magnifier: its factor (1: whole), the point of the picture (fractions) at the middle, the
+    // exposure (middle grey to 18%); the raw window's texture, its latest, its place, the colour
+    // matrix (column by column, as GL takes it)
+    private var mag = 1f
+    private var magX = 0.5f
+    private var magY = 0.5f
+    private var magExposure = 2f
+    private var rawTex = 0
+    private var rawSeen = 0
+    private var rawTexW = 0
+    private var rawTexH = 0
+    private var rawShown = false
+    private var rawBuf: ByteBuffer? = null
+    private val rawInfo = IntArray(4)
+    private val rawMatrix = FloatArray(9)
+    private val rawMatrixGl = FloatArray(9)
 
     init {
         holder.addCallback(this)
@@ -121,6 +137,18 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         zebraAt = zebra
         greyAt = grey
         if (mode == 0) scopeShown = false
+        draw()
+    }
+
+    // The magnifier: `factor` times (1: whole) about a point of the picture (fractions), drawn from the
+    // raw frames' window (Native.takeRawWindow; the stream's, enlarged, until the first comes), its
+    // exposure middle grey `grey` stops under the clip brought to 18%
+    fun setMagnify(factor: Float, x: Float, y: Float, grey: Float) = gl.post {
+        mag = factor
+        magX = x
+        magY = y
+        magExposure = 0.18f / Math.pow(2.0, grey.toDouble()).toFloat()
+        if (factor <= 1) rawShown = false
         draw()
     }
 
@@ -216,6 +244,17 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         GLES20.glUseProgram(program)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uImage"), 0)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uScope"), 1)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uRaw"), 2)
+        // (the raw window's: its 16-bit values as two bytes, read exactly: nearest)
+        GLES20.glGenTextures(1, t, 0)
+        rawTex = t[0]
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, rawTex)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glGenTextures(1, t, 0)
         scopeTex = t[0]
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, scopeTex)
@@ -255,7 +294,39 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         st.getTransformMatrix(matrix)
         ++frames
         if (aid != 0) takeOverlay()
+        if (mag > 1) takeWindow()
         draw()
+    }
+
+    // the magnifier's latest raw window, if a new one: into its texture (two bytes a value: the
+    // low as luminance, the high as alpha)
+    private fun takeWindow() {
+        if (rawW <= 0) return
+        val need = (rawW / 2 + 16) * (rawH / 2 + 16) * 2   // (2x's window, the largest the camera makes at 2x and over)
+        var buf = rawBuf
+        if (buf == null || buf.capacity() < need) {
+            buf = ByteBuffer.allocateDirect(need).order(ByteOrder.nativeOrder())
+            rawBuf = buf
+        }
+        val n = Native.takeRawWindow(rawSeen, buf!!, rawInfo, rawMatrix)
+        if (n == 0 || rawInfo[0] <= 0) return
+        rawSeen = n
+        val (w, h) = rawInfo[0] to rawInfo[1]
+        buf.position(0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, rawTex)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 2)
+        if (w != rawTexW || h != rawTexH) {
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE_ALPHA, w, h, 0, GLES20.GL_LUMINANCE_ALPHA, GLES20.GL_UNSIGNED_BYTE, buf)
+            rawTexW = w
+            rawTexH = h
+        } else {
+            GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, w, h, GLES20.GL_LUMINANCE_ALPHA, GLES20.GL_UNSIGNED_BYTE, buf)
+        }
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        for (r in 0 until 3) for (c in 0 until 3) rawMatrixGl[c * 3 + r] = rawMatrix[r * 3 + c]
+        if (rawMatrix.all { it == 0f }) for (i in 0 until 3) rawMatrixGl[i * 4] = 1f   // (none known: as it is)
+        rawShown = true
     }
 
     // the raw frames' latest overlay, if a new one: into the texture
@@ -296,6 +367,14 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         // (the sensor's landscape shown portrait; the whole picture placed, past the window when a
         // part of it is fitted: the window cuts it)
         if (!CropOverlay.placePicture(windowW, windowH, shownW, shownH, viewport, placed)) return
+        // (magnified: the picture `mag` times as large, the point at the middle where its middle was)
+        if (mag > 1) {
+            val w = placed.width() * mag
+            val h = placed.height() * mag
+            val l = placed.centerX() - magX * w
+            val t = placed.top + placed.height() / 2 - magY * h
+            placed.set(l, t, l + w, t + h)
+        }
         val x0 = placed.left / windowW * 2 - 1
         val x1 = placed.right / windowW * 2 - 1
         val y0 = 1 - placed.bottom / windowH * 2
@@ -318,11 +397,25 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, scopeTex)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uScope"), 1)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        // (the stream's part of the raw frame: the aid's and the magnifier's)
+        val ap = shownW.toFloat() / shownH
+        val ar = if (rawH > 0) rawW.toFloat() / rawH else ap
+        val (kx, ky) = if (ap < ar) ap / ar to 1f else 1f to ar / ap
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uCover"), kx, ky)
+        // the magnifier's raw window
+        val raw = mag > 1 && rawShown && rawTexW > 0
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uRawOn"), if (raw) 1f else 0f)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, rawTex)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uRaw"), 2)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        if (raw) {
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uRawSize"), rawW.toFloat(), rawH.toFloat())
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(program, "uWin"), rawInfo[2].toFloat(), rawInfo[3].toFloat(), rawTexW.toFloat(), rawTexH.toFloat())
+            GLES20.glUniformMatrix3fv(GLES20.glGetUniformLocation(program, "uMat"), 1, false, rawMatrixGl, 0)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uExposure"), magExposure)
+        }
         if (on != 0) {
-            val ap = shownW.toFloat() / shownH
-            val ar = if (rawH > 0) rawW.toFloat() / rawH else ap
-            val (kx, ky) = if (ap < ar) ap / ar to 1f else 1f to ar / ap
-            GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uCover"), kx, ky)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uZebra"), zebraAt)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uGrey"), greyAt)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uDensity"), resources.displayMetrics.density)
@@ -372,9 +465,49 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
             uniform float uZebra;
             uniform float uGrey;
             uniform float uDensity;
+            uniform sampler2D uRaw;     // (the magnifier's raw window: 16 bits as luminance (low) and alpha (high))
+            uniform float uRawOn;
+            uniform vec2 uRawSize;      // (the raw frame's)
+            uniform vec4 uWin;          // (the window's place in it, its size; R at its corner)
+            uniform mat3 uMat;          // (white-balanced camera RGB to linear sRGB)
+            uniform float uExposure;
             varying vec2 vUv;
+            // a value of the window (its range: 1 the clip, 4 the clipped)
+            float F(vec2 q) {
+                vec4 t = texture2D(uRaw, (q + 0.5) / uWin.zw);
+                return (t.r * 255.0 + t.a * 65280.0) * (4.0 / 65535.0);
+            }
+            // the raw window's pixel under this one, demosaiced (Malvar, He and Cutler's 5x5:
+            // sharp, as a focus check wants), to the display's
+            bool rawAt(vec2 uv, out vec3 rgb) {
+                vec2 p = floor(((uv - 0.5) * uCover + 0.5) * uRawSize);
+                vec2 q = p - uWin.xy;
+                if (q.x < 2.0 || q.y < 2.0 || q.x > uWin.z - 3.0 || q.y > uWin.w - 3.0) return false;
+                float C = F(q);
+                float N = F(q + vec2(0.0, -1.0)), S = F(q + vec2(0.0, 1.0)), W = F(q + vec2(-1.0, 0.0)), E = F(q + vec2(1.0, 0.0));
+                float NN = F(q + vec2(0.0, -2.0)), SS = F(q + vec2(0.0, 2.0)), WW = F(q + vec2(-2.0, 0.0)), EE = F(q + vec2(2.0, 0.0));
+                float D = F(q + vec2(-1.0, -1.0)) + F(q + vec2(1.0, -1.0)) + F(q + vec2(-1.0, 1.0)) + F(q + vec2(1.0, 1.0));
+                float cross = N + S + W + E, far = NN + SS + WW + EE;
+                float atRB = (4.0 * C + 2.0 * cross - far) / 8.0;               // (G at R or B)
+                float opposite = (6.0 * C + 2.0 * D - 1.5 * far) / 8.0;         // (B at R, R at B)
+                float alongRow = (5.0 * C + 4.0 * (W + E) - D - (WW + EE) + 0.5 * (NN + SS)) / 8.0;
+                float alongCol = (5.0 * C + 4.0 * (N + S) - D - (NN + SS) + 0.5 * (WW + EE)) / 8.0;
+                vec2 k = mod(q, 2.0);
+                vec3 c;
+                if (k.x < 0.5 && k.y < 0.5) c = vec3(C, atRB, opposite);        // R
+                else if (k.x > 0.5 && k.y > 0.5) c = vec3(opposite, atRB, C);   // B
+                else if (k.y < 0.5) c = vec3(alongRow, C, alongCol);            // G on R's row
+                else c = vec3(alongCol, C, alongRow);                           // G on B's row
+                vec3 s = clamp(uMat * (max(c, 0.0) * uExposure), 0.0, 1.0);
+                rgb = pow(s, vec3(1.0 / 2.2));
+                return true;
+            }
             void main() {
                 vec4 c = texture2D(uImage, vUv);
+                if (uRawOn > 0.5) {
+                    vec3 r;
+                    if (rawAt(vUv, r)) c = vec4(r, 1.0);
+                }
                 if (uAid < 0.5) { gl_FragColor = c; return; }
                 vec4 o = texture2D(uScope, (vUv - 0.5) * uCover + 0.5);
                 bool clipped = o.r > 0.996;

@@ -33,6 +33,10 @@ object Native {
     // the preview magnified (1: whole) about a point (fractions of the frame as the sensor sees it),
     // at the sensor's resolution (the recording stays whole); the factor applied (0: failed)
     @JvmStatic external fun setMagnify(factor: Float, x: Float, y: Float): Float
+    // the magnifier's latest raw window, if newer than `seen`: its values (16 bits: black off,
+    // white-balanced, of the range / 4; R at its corner) into `buffer`, info {w, h, x, y} (its place
+    // in the raw frame), the colour matrix (row by row) into `matrix`; its number, or 0
+    @JvmStatic external fun takeRawWindow(seen: Int, buffer: java.nio.ByteBuffer, info: IntArray, matrix: FloatArray): Int
     // the microphone on or off (kept for the next open); false: lastError()
     @JvmStatic external fun setSound(on: Boolean): Boolean
     @JvmStatic external fun setStabilization(on: Boolean): Boolean   // (the lens's OIS)

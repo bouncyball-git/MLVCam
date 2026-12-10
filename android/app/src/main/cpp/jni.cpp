@@ -437,6 +437,28 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeScopeOverlay(JNIEnv* env, 
     return n;
 }
 
+// The magnifier's latest raw window, if newer than `seen`: its values (16 bits, w x h) into `buffer`,
+// info {w, h, x, y}, the colour matrix (row by row) into `matrix`. Its number, or 0
+JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeRawWindow(JNIEnv* env, jclass, jint seen, jobject buffer, jintArray info, jfloatArray matrix) {
+    std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
+    if (!lk.owns_lock() || !gCamera) return 0;
+    auto* dst = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
+    const jlong cap = env->GetDirectBufferCapacity(buffer);
+    jint head[4] = {0, 0, 0, 0};
+    float m[9] = {};
+    const int n = gCamera->takeRawWindow(seen, [&](const Camera::RawWindow& w) {
+        head[0] = w.w, head[1] = w.h, head[2] = w.x, head[3] = w.y;
+        std::copy_n(w.matrix, 9, m);
+        if (!dst || jlong(w.px.size() * 2) > cap) { head[0] = head[1] = 0; return; }
+        std::memcpy(dst, w.px.data(), w.px.size() * 2);
+    });
+    if (n) {
+        env->SetIntArrayRegion(info, 0, 4, head);
+        env->SetFloatArrayRegion(matrix, 0, 9, m);
+    }
+    return n;
+}
+
 // The latest scope, if newer than `seen`: the histogram (3 x kBins, then the clipped R, G, B), the
 // waveform (kCols x kLevels: a column's levels, the bottom first; the parade, three of them) or
 // the vectorscope (kVec x kVec, Cr's top row first) into `data`; info: {what, cells}. Its number,

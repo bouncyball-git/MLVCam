@@ -1066,6 +1066,7 @@ class MainActivity : Activity() {
         val half = 0.5f / f   // (the middle kept so the magnified part stays in the frame, as the camera does)
         magnifyX = x.coerceIn(half, 1 - half)
         magnifyY = y.coerceIn(half, 1 - half)
+        preview.setMagnify(f, magnifyX, magnifyY, Assist.GREY_AT[greyIndex])
         overlay.cropHidden = f > 1
         showFocusBox()
     }
