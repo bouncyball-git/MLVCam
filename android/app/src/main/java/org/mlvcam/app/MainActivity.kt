@@ -54,6 +54,7 @@ import java.util.Locale
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
@@ -928,6 +929,7 @@ class MainActivity : Activity() {
         focusInfo = info
         stopPull()
         magnify = 1f
+        magnifyTurn++
         overlay.cropHidden = false
         hud.focusShown = info[0] > 0
         focusScale.ticks = focusTicks()
@@ -1054,19 +1056,49 @@ class MainActivity : Activity() {
         prefs.edit().putFloat("focusD", mfDiopters).apply()
     }
 
+    // Focus and the magnifier go to the camera on the worker (never waiting here for a camera call
+    // in progress: a lens opening, a recording starting), the latest asked only: one still waiting
+    // is taken over (an MF drag's many steps, one call)
+    private class FocusAsk(val mode: Int, val diopters: Float, val x: Float, val y: Float, val trigger: Boolean)
+    private val focusAsk = AtomicReference<FocusAsk?>(null)
+    private class MagnifyAsk(val factor: Float, val x: Float, val y: Float, val sx: Float, val sy: Float, val raw: Boolean, val turn: Int)
+    private val magnifyAsk = AtomicReference<MagnifyAsk?>(null)
+    @Volatile private var magnifyTurn = 0   // (a camera closed: a magnifier asked before it not applied)
+
     private fun applyFocus(trigger: Boolean) {
         val (x, y) = focusPoint ?: (-1f to -1f)
-        if (!Native.setFocus(focusMode, mfDiopters, x, y, trigger)) Log.w(TAG, "focus: ${Native.lastError()}")
+        val mode = focusMode
+        val d = mfDiopters
+        // (a trigger waiting kept: AF-S's focusing not lost to a later step)
+        if (focusAsk.getAndUpdate { w -> FocusAsk(mode, d, x, y, trigger || w?.trigger == true) } == null) worker.execute {
+            val a = focusAsk.getAndSet(null) ?: return@execute
+            if (!Native.setFocus(a.mode, a.diopters, a.x, a.y, a.trigger)) Log.w(TAG, "focus: ${Native.lastError()}")
+        }
         showFocusBox()
     }
 
-    // The magnifier: `factor` times (1: whole) about a point of the whole frame (view fractions)
+    // The magnifier: `factor` times (1: whole) about a point of the whole frame (view fractions);
+    // shown once the camera has taken it (magnified)
     private fun setMagnify(factor: Float, x: Float, y: Float) {
         if (!cameraOpen) return
         val (sx, sy) = overlay.toSensor(x, y, modes.sensorOrientation, modes.front)
-        val raw = magnifier == 0
-        val f = Native.setMagnify(factor, sx, sy, raw)
-        if (f <= 0) return toast("Magnify: ${Native.lastError()}")
+        val ask = MagnifyAsk(factor, x, y, sx, sy, magnifier == 0, magnifyTurn)
+        if (magnifyAsk.getAndSet(ask) == null) worker.execute {
+            val a = magnifyAsk.getAndSet(null) ?: return@execute
+            if (a.turn != magnifyTurn) return@execute
+            val f = Native.setMagnify(a.factor, a.sx, a.sy, a.raw)
+            val e = if (f <= 0) Native.lastError() else ""
+            ui.post { magnified(a, f, e) }
+        }
+    }
+
+    // (the camera's answer: the factor it took, 0 failed)
+    private fun magnified(a: MagnifyAsk, f: Float, e: String) {
+        if (a.turn != magnifyTurn || !cameraOpen) return
+        if (f <= 0) return toast("Magnify: $e")
+        val x = a.x
+        val y = a.y
+        val raw = a.raw
         magnify = f
         val half = 0.5f / f   // (the middle kept so the magnified part stays in the frame, as the camera does)
         magnifyX = x.coerceIn(half, 1 - half)
