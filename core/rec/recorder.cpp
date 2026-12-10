@@ -318,6 +318,10 @@ void Recorder::EncoderLoop() {
                 pf.flags &= ~uint32_t(PhoneFrame::kShading | PhoneFrame::kShadingSameAsPrevious);
                 pf.shading.clear();
                 writer_->frameMeta(pf, s.timeUs, meta);
+                if (meta.size() > config_.maxMetaBytes) {   // (still: none, rather than past the slot)
+                    meta.clear();
+                    ++withoutMeta_;
+                }
             }
         } else {
             ++withoutMeta_;

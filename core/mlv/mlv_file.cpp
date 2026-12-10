@@ -55,6 +55,10 @@ bool PwriteAll(int fd, const void* data, size_t bytes, off_t at) {
             if (errno == EINTR) continue;
             return false;
         }
+        if (r == 0) {
+            errno = ENOSPC;
+            return false;
+        }
         p += r;
         at += r;
         bytes -= size_t(r);
@@ -80,19 +84,19 @@ std::string FileSink::chunkPath(const std::string& mlvPath, uint16_t fileNum) {
 }
 
 bool FileSink::open(const std::string& path, const Writer& writer, const Options& options, std::string* error) {
-    if (fd_ >= 0) {
+    if (open_ || fd_ >= 0) {
         if (error) *error = "already open";
         return false;
     }
     writer_ = &writer;
     options_ = options;
     path_ = path;
-    total_ = 0;
     paths_.clear();
     files_.clear();
     for (int fd : kept_) ::close(fd);
     kept_.clear();
     if (!StartFile(0, error)) return false;
+    open_ = true;
     if (options_.preallocate) {
         // Reserves the space so the file system doesn't look for it while recording (best effort)
 #ifdef __linux__
@@ -142,7 +146,6 @@ bool FileSink::StartFile(uint16_t fileNum, std::string* error) {
     }
     fileBytes_ = headers_.size();
     sentTo_ = waitedTo_ = 0;
-    total_ += headers_.size();
     return true;
 }
 
@@ -173,7 +176,6 @@ bool FileSink::write(const iovec* parts, int count, uint32_t videoFrames, uint32
         return false;
     }
     fileBytes_ += bytes;
-    total_ += bytes;
     files_.back().videoFrames += videoFrames;
     files_.back().audioFrames += audioFrames;
     WriteBehind();
@@ -220,11 +222,13 @@ bool FileSink::FinishFile(std::string* error) {
 }
 
 bool FileSink::close(uint32_t fileFlags, std::string* error) {
-    if (fd_ < 0) {
+    if (!open_) {
         if (error) *error = "not open";
         return false;
     }
-    bool ok = FinishFile(error);
+    open_ = false;
+    // (none open: a part's start or finish failed; the others finished all the same)
+    bool ok = fd_ < 0 || FinishFile(error);
     // Every file's MLVI: its counts, the number of files (opened again: O_DIRECT would want an
     // aligned write of the header block)
     for (size_t i = 0; i < paths_.size(); ++i) {

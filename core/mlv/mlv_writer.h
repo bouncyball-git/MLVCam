@@ -81,7 +81,6 @@ public:
     Writer(const RecordingInfo& info, const PhoneCamera* camera);
 
     const RecordingInfo& info() const { return info_; }
-    uint64_t guid() const { return guid_; }
     uint16_t videoClass() const;
     // An uncompressed frame's bytes
     size_t packedFrameBytes() const;

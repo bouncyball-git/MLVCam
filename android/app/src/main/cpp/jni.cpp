@@ -701,6 +701,8 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, j
 
 // --- a file's information, for the player's info panel: lines "#Section" and "label\tvalue" ---
 
+}  // extern "C" (the helpers C++'s: they return strings)
+
 namespace {
 
 std::string Fmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
@@ -761,6 +763,8 @@ void PhoneLines(std::string& o, const mlvcam::PhoneCamera& c, const mlvcam::Phon
 }
 
 }  // namespace
+
+extern "C" {
 
 JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_fileInfo(JNIEnv* env, jclass, jstring path, jobject opener) {
     const std::string p = Str(env, path);

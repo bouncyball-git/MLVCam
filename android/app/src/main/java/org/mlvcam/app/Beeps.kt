@@ -31,12 +31,16 @@ class Beeps(context: Context) {
     // (the pips quieter than Android's record start and stop sounds, -30 and -24 dBFS while they
     // sound: -39.5, at 2.9 kHz the ear's keenest; the tock's low pitch the phone's speaker gives
     // softer, so more)
-    private val pips by lazy { track(listOf(Note(2900.0, 0.0, 0.055, true), Note(2900.0, 0.1, 0.055, true)), 0.02f) }
-    private val tock by lazy { track(listOf(Note(330.0, 0.0, 0.07), Note(330.0, 0.12, 0.07)), 0.35f) }
+    private val pipsMade = lazy { track(listOf(Note(2900.0, 0.0, 0.055, true), Note(2900.0, 0.1, 0.055, true)), 0.02f) }
+    private val tockMade = lazy { track(listOf(Note(330.0, 0.0, 0.07), Note(330.0, 0.12, 0.07)), 0.35f) }
+
+    private val pips by pipsMade
+    private val tock by tockMade
+    private var released = false
 
     private class Note(val hz: Double, val at: Double, val length: Double, val piezo: Boolean = false)
 
-    private val allowed get() = on && audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
+    private val allowed get() = !released && on && audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
 
     fun focused() { if (allowed) play(pips) }
     fun focusFailed() { if (allowed) play(tock) }
@@ -45,14 +49,16 @@ class Beeps(context: Context) {
 
     // `recording`: then only where the law asks for it (into the recording's sound, there)
     fun shutter(recording: Boolean) {
-        if (mustShutter() || (allowed && !recording)) sounds.play(MediaActionSound.SHUTTER_CLICK)
+        if (!released && (mustShutter() || (allowed && !recording))) sounds.play(MediaActionSound.SHUTTER_CLICK)
     }
 
     private fun mustShutter() = Build.VERSION.SDK_INT >= 33 && MediaActionSound.mustPlayShutterSound()
 
+    // (a sound asked after it, as a stop's delayed one: none)
     fun release() {
+        released = true
         sounds.release()
-        for (t in listOf(pips, tock)) runCatching { t.release() }
+        for (t in listOf(pipsMade, tockMade)) if (t.isInitialized()) runCatching { t.value.release() }
     }
 
     private fun play(t: AudioTrack) {

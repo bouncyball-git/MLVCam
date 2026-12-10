@@ -91,11 +91,13 @@ object Library {
         val png = File(dir, item.key + ".png")
         val txt = File(dir, item.key + ".txt")
         if (png.exists() && txt.exists()) {
-            val b = android.graphics.BitmapFactory.decodeFile(png.path)
-            val f = txt.readText().trim().split(' ')
-            // (an older cache's, without the version: made again)
-            if (b != null && f.size >= 7)
-                return Thumb(b, Facts(f[0].toInt(), f[1].toInt(), f[2].toInt(), f[3].toDouble(), f[4] == "1", f[5].toInt(), f[6].toInt()))
+            // (an older cache's, without the version, or a damaged one: made again)
+            runCatching {
+                val b = android.graphics.BitmapFactory.decodeFile(png.path)
+                val f = txt.readText().trim().split(' ')
+                if (b != null && f.size >= 7)
+                    return Thumb(b, Facts(f[0].toInt(), f[1].toInt(), f[2].toInt(), f[3].toDouble(), f[4] == "1", f[5].toInt(), f[6].toInt()))
+            }
         }
         val made = try {
             if (item.isMlv) mlvThumb(context, item, side) else dngThumb(context, item, side)

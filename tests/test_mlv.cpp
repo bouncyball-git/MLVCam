@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mlv/frame_encoder.h"
+#include "mlv/mlv_file.h"
 #include "mlv/mlv_reader.h"
 #include "mlv/mlv_writer.h"
 #include "synth.h"
@@ -15,6 +16,7 @@
 #include <random>
 #include <string>
 #include <sys/stat.h>
+#include <unistd.h>
 
 using namespace mlvcam;
 
@@ -232,10 +234,10 @@ static void TestRecording(const std::string& dir, MetaForm form, uint64_t split,
             CHECK(r.frameMetaNearest(uint32_t(i) + 1) == m);
         if (m) {
             // a frame without its map has the last one's
-            PhoneFrame want = synthFrameMeta(int(i), true);
+            PhoneFrame meta = synthFrameMeta(int(i), true);
             PhoneFrame map = synthFrameMeta(int(i) / 10 * 10, true);
-            want.shading = map.shading;
-            CHECK(SameFrame(*m, want));
+            meta.shading = map.shading;
+            CHECK(SameFrame(*m, meta));
         }
     }
     if (audio) {
@@ -302,6 +304,45 @@ static void TestWhiteBalance() {
     CHECK(found);
 }
 
+// A part that can't be started (the drive full, gone): the parts before it still finished, their
+// counts and the number of files in their headers
+static void TestSplitFailure(const std::string& dir) {
+    SynthOptions o;
+    o.width = 64;
+    o.height = 32;
+    o.bitsPerPixel = 12;
+    const RecordingInfo info = synthInfo(o);
+    Writer writer(info, nullptr);
+    FileSink sink;
+    FileSink::Options opts;
+    opts.splitBytes = 64 * 1024;
+    opts.writeBehind = 0;
+    const std::string path = dir + "/SPLITFAIL.MLV";
+    for (int i = 0; i < 3; ++i) std::remove(FileSink::chunkPath(path, uint16_t(i)).c_str());
+    int made = 0;
+    opts.open = [&](const std::string& name, std::string* e) {
+        if (made++ == 1) {   // (the first part, .M00)
+            *e = "full";
+            return -1;
+        }
+        return ::open((dir + "/" + name).c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    };
+    std::string error;
+    CHECK(sink.open(path, writer, opts, &error));
+    const std::vector<uint8_t> block(40 * 1024, 0);   // (data only: the headers' counts are what's checked)
+    CHECK(sink.write(block.data(), block.size(), 1, 0, &error));
+    CHECK(!sink.write(block.data(), block.size(), 1, 0, &error));   // (past the split: .M00 refused)
+    CHECK(error.find("full") != std::string::npos);
+    CHECK(sink.close(0, &error));
+    CHECK(!sink.close(0, &error));   // (once)
+    mlv_file_hdr_t h{};
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    CHECK(fd >= 0 && ::read(fd, &h, sizeof h) == ssize_t(sizeof h));
+    if (fd >= 0) ::close(fd);
+    CHECK(h.videoFrameCount == 1 && h.fileCount == 1);
+    std::remove(path.c_str());
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "test-out";
     std::filesystem::create_directories(dir);
@@ -318,6 +359,7 @@ int main(int argc, char** argv) {
     TestRecording(dir, MetaForm::Debg, 0, true, 10, 1, 0.5);           // lossy LJ92 ("fine")
     TestRecording(dir, MetaForm::Debg, 0, false, 12, 2, 1.0);          // lossy LJ92 ("small"), MLV-App's
     TestLj92Limit();
+    TestSplitFailure(dir);
     // A split recording opened through a callback (as a drive's documents are): each file asked for
     // by name, the same frames as by path
     {

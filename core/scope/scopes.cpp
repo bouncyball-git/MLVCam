@@ -137,7 +137,7 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     // (one draw a cell, three 10-bit parts of it; and every other cell row, or column when the
     // columns are rows, the parade every fourth: enough to fill the bins, the columns evened after)
     uint32_t rnd = 0x9E3779B9u;
-    auto part = [](uint32_t r, int k) { return float((r >> (2 + 10 * k)) & 1023) * (1.0f / 1024.0f) - 0.5f; };
+    auto part = [](uint32_t r, int at) { return float((r >> (2 + 10 * at)) & 1023) * (1.0f / 1024.0f) - 0.5f; };
     // (the vectorscope's: balanced, to sRGB, of the range, middle grey brought to 18%; a block of
     // kBlock x kBlock cells averaged: one cell's a pixel a channel, its colour mostly noise)
     const float inv = 0.18f / std::exp2(s.grey) / range;

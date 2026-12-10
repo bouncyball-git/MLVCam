@@ -52,11 +52,10 @@ public:
     // The same for several buffers in one call (writev)
     bool write(const iovec* parts, int count, uint32_t videoFrames, uint32_t audioFrames, std::string* error);
 
-    // Sets the counts and `fileFlags` (MLV_FILE_FLAG_*) in every file and closes them.
+    // Sets the counts and `fileFlags` (MLV_FILE_FLAG_*) in every file and closes them (those
+    // written, also after a failed write).
     bool close(uint32_t fileFlags, std::string* error);
 
-    bool isOpen() const { return fd_ >= 0; }
-    uint64_t bytesWritten() const { return total_; }
     const std::vector<std::string>& paths() const { return paths_; }
 
     static std::string chunkPath(const std::string& mlvPath, uint16_t fileNum);
@@ -73,7 +72,8 @@ private:
     Options options_;
     std::string path_;
     int fd_ = -1;
-    uint64_t fileBytes_ = 0, total_ = 0;
+    bool open_ = false;   // (from open() to close(): the file being written may have failed)
+    uint64_t fileBytes_ = 0;
     uint64_t sentTo_ = 0, waitedTo_ = 0;  // write-behind: the current file sent to the storage, and done, up to
     std::vector<std::string> paths_;
     std::vector<int> kept_;   // (Options::open) the finished files' descriptors

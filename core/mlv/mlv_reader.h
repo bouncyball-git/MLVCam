@@ -44,7 +44,6 @@ public:
     const mlv_rawc_hdr_t& rawc() const { return rawc_; }
     const mlv_idnt_hdr_t& idnt() const { return idnt_; }
     const mlv_wavi_hdr_t& wavi() const { return wavi_; }
-    bool hasRawi() const { return hasRawi_; }
     bool hasWavi() const { return hasWavi_; }
     std::string vers() const { return vers_; }
 

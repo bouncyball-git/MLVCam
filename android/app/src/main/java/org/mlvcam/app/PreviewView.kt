@@ -201,8 +201,8 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
     override fun surfaceDestroyed(h: SurfaceHolder) {
         // (waits: the surface isn't drawn into once this returns)
         val done = java.util.concurrent.CountDownLatch(1)
-        gl.post { dropWindow(); done.countDown() }
-        done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (gl.post { dropWindow(); done.countDown() })   // (false: released, its thread gone)
+            done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
     }
 
     // --- the GL thread ---
