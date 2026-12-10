@@ -559,8 +559,8 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
                 bool clipped = o.r > 0.996;
                 if (uAid < 1.5) {
                     // zebras: diagonal stripes, white from the level asked, red where clipped
-                    float k = mod((gl_FragCoord.x + gl_FragCoord.y) / uDensity, 12.0);
-                    if ((clipped || o.g >= uZebra) && k < 5.0) c.rgb = clipped ? vec3(1.0, 0.15, 0.1) : vec3(1.0);
+                    float k = mod((gl_FragCoord.x + gl_FragCoord.y) / uDensity, 6.0);
+                    if ((clipped || o.g >= uZebra) && k < 2.0) c.rgb = clipped ? vec3(1.0, 0.15, 0.1) : vec3(1.0);
                     gl_FragColor = peaked(c);
                     return;
                 }
