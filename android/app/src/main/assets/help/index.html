@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<!-- MLVCam's help: shown in the app (assets/help), offline. SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>MLVCam help</title>
+<style>
+  :root {
+    --bg: #000;
+    --text: rgba(255, 255, 255, 0.95);
+    --dim: rgba(255, 255, 255, 0.6);
+    --faint: rgba(255, 255, 255, 0.4);
+    --edge: rgba(255, 255, 255, 0.22);
+    --glass: rgba(255, 255, 255, 0.06);
+    --rec: #ff3b30;
+    --warn: #ffb300;
+    --good: #4cdb4c;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 "sans-serif-condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 48px max(18px, env(safe-area-inset-left));
+  }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 28px; margin: 8px 0 2px; letter-spacing: 0.01em; }
+  h1 + p { color: var(--dim); margin-top: 0; }
+  h2 {
+    font-size: 21px;
+    margin: 40px 0 10px;
+    padding-top: 14px;
+    border-top: 1px solid var(--edge);
+  }
+  h3 { font-size: 17px; margin: 22px 0 6px; }
+  p, li { color: var(--text); }
+  ul, ol { padding-left: 22px; margin: 8px 0; }
+  li { margin: 5px 0; }
+  li::marker { color: var(--faint); }
+  a { color: var(--text); text-decoration-color: var(--faint); text-underline-offset: 3px; }
+  strong { font-weight: bold; }
+  .dim { color: var(--dim); }
+  /* a control as the app draws it: a balloon of thin glass */
+  .b {
+    display: inline-block;
+    padding: 0 9px;
+    border: 1px solid var(--edge);
+    border-radius: 999px;
+    background: var(--glass);
+    font-size: 0.92em;
+    line-height: 1.55;
+    white-space: nowrap;
+  }
+  .rec { color: var(--rec); }
+  .warn { color: var(--warn); }
+  .good { color: var(--good); }
+  nav {
+    margin: 18px 0 8px;
+    padding: 12px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    background: var(--glass);
+  }
+  nav ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 24px; }
+  nav li { margin: 3px 0; break-inside: avoid; }
+  nav a { text-decoration: none; }
+  .note {
+    border-left: 3px solid var(--warn);
+    padding: 6px 12px;
+    margin: 12px 0;
+    background: rgba(255, 179, 0, 0.07);
+    border-radius: 0 8px 8px 0;
+  }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--edge); }
+  th { color: var(--dim); font-weight: normal; }
+  .sw { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; vertical-align: -0.05em; margin-right: 4px; }
+  footer { margin-top: 40px; color: var(--faint); font-size: 14px; }
+  @media (max-width: 420px) { nav ol { columns: 1; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>MLVCam</h1>
+<p>Raw video and stills from your phone's camera: video as MLV, stills as DNG.</p>
+
+<nav>
+<ol>
+  <li><a href="#start">Getting started</a></li>
+  <li><a href="#screen">The screen</a></li>
+  <li><a href="#record">Recording</a></li>
+  <li><a href="#stills">Stills</a></li>
+  <li><a href="#exposure">Exposure</a></li>
+  <li><a href="#wb">White balance</a></li>
+  <li><a href="#lens">Lens, format, codec</a></li>
+  <li><a href="#focus">Focus</a></li>
+  <li><a href="#assist">Assist: aids and scopes</a></li>
+  <li><a href="#sound">Sound</a></li>
+  <li><a href="#files">Files and playback</a></li>
+  <li><a href="#usb">USB drives and cards</a></li>
+  <li><a href="#computer">On your computer</a></li>
+  <li><a href="#tips">Tips and troubleshooting</a></li>
+  <li><a href="#about">About</a></li>
+</ol>
+</nav>
+
+<h2 id="start">Getting started</h2>
+<p>MLVCam records exactly what the sensor sees, before the phone's own processing. That means no
+sharpening, no noise reduction and no baked-in colour, so you have the most latitude later in an
+editor. The files are large and need developing, just like a cinema or stills camera's raw files.</p>
+<ol>
+  <li><strong>Allow the camera</strong> when asked. The microphone is asked for the first time you
+    turn sound on.</li>
+  <li><strong>Allow "All files access"</strong> when asked. MLV isn't a file type Android knows, so
+    writing it to your DCIM folder needs this permission.</li>
+  <li>Press <span class="b">REC</span> to start and stop a recording, or <span class="b">Still</span>
+    for a DNG still.</li>
+</ol>
+<p>Everything goes to <strong>DCIM/MLVCam</strong> on the phone, or on a USB drive or card when one
+is plugged in (see <a href="#usb">USB drives</a>). Every setting is kept for the next time.</p>
+
+<h2 id="screen">The screen</h2>
+<p>The picture fills the screen; the controls sit small at its edges and turn upright however you
+hold the phone. A recording carries on through a turn.</p>
+
+<h3>Along the top: the settings</h3>
+<p>One balloon per setting, from left to right: frame rate, shutter, ISO, exposure mode, white
+balance, lens, format, codec, focus mode and OIS. <strong>Tap a balloon</strong> to open its choices
+as a wheel under it, and turn the wheel to pick one. Tap the chosen one, or anywhere outside, to
+close it. Some wheels have extra actions in full words under them (for example
+<span class="b">Edit crop</span> under the format).</p>
+
+<h3>Along the bottom: the status</h3>
+<ul>
+  <li><span class="b good">● STBY</span> when ready; <span class="b rec">● REC 00:01:23</span> with
+    the time while recording.</li>
+  <li><span class="b">MLV 2.0</span> is the file version; tap it to switch to 2.1 (see
+    <a href="#computer">On your computer</a>).</li>
+  <li><span class="b">Assist</span> opens the exposure aids and scopes. It shows the name of the one
+    that's on.</li>
+  <li><span class="b">Info</span> opens the info panel. It turns <span class="warn">amber</span> when
+    the panel has a warning, such as little space left or the phone getting hot.</li>
+  <li>The speaker mutes the microphone. The bars beside it are the sound meter: tap them for the
+    sound settings.</li>
+  <li><span class="b">▶</span> opens your files.</li>
+</ul>
+
+<h3>Touching the picture</h3>
+<table>
+  <tr><th>Gesture</th><th>What it does</th></tr>
+  <tr><td>Tap</td><td>Focus there (in AF). With manual white balance open: measure the white there.</td></tr>
+  <tr><td>Double tap</td><td>Continuous autofocus on the whole frame again.</td></tr>
+  <tr><td>Long press</td><td>Magnify 4× around that point to check focus. Long press again to go back.</td></tr>
+  <tr><td>Pinch out / in</td><td>Full screen for a cropped format, and back.</td></tr>
+</table>
+<p>The corner marks and the cross show the part of the picture being recorded.</p>
+
+<h3>The info panel</h3>
+<p>Tap <span class="b">Info</span> (or the recording state) for the details: the frame rate
+measured and the data rate in MB/s, the free space and how many minutes it holds, where the lens is
+focused, the raw frame and the sound. While recording it also shows the frames written and
+dropped, and how full the recorder's buffer is. At the end are the phone's load: the app's CPU share,
+the processor clocks and the heat. Tap it again to close it.</p>
+
+<h2 id="record">Recording</h2>
+<p>Press <span class="b">REC</span>. The button glows red and the time counts up. Press it again to
+stop. A long recording may take a moment to save; the warning line under the settings says
+<em>saving</em> meanwhile, and you can go on using the camera.</p>
+<p>Each frame is written as the camera made it, so the data rate is high: hundreds of MB/s at full
+sensor size. Frames wait in a memory buffer when the storage is briefly slower. If the storage
+can't keep up for long, frames are <strong>dropped</strong>, never corrupted: the warning line tells you,
+and the file is marked as having dropped frames. See <a href="#tips">Tips</a> for keeping up.</p>
+<p>Before you start, the bottom line of the settings shows the expected MB/s and how many minutes
+fit in the free space.</p>
+
+<h2 id="stills">Stills</h2>
+<p><span class="b">Still</span> saves the whole sensor frame as a DNG with the camera's colour
+calibration, noise profile and lens shading map, compressed losslessly (or uncompressed if the
+codec is <em>uncompressed</em>). It works while recording too, and opens in any raw developer.</p>
+
+<h2 id="exposure">Exposure</h2>
+<h3>Frame rate and shutter</h3>
+<p>The <strong>fps</strong> balloon lists the rates the format offers (24, 25, 30, 48, 50, 60 when the
+exposure is manual). The <strong>shutter</strong> balloon has <span class="b">180°</span> (half the
+frame's time, the classic film look) and fixed speeds from 1/24 to 1/8000.</p>
+
+<h3>ISO</h3>
+<p>Choices go in third stops within the lens's range, with two special ones marked:</p>
+<ul>
+  <li><strong>base</strong>: the lowest ISO, with the most room for highlights.</li>
+  <li><strong>analog max</strong>: the highest real (analog) gain. Above it the sensor only adds
+    digital gain: brighter numbers, but no less noise, and highlights clip sooner. The balloon turns
+    <span class="warn">amber</span> there. It's usually better to stay at analog max and brighten
+    later.</li>
+</ul>
+<p>Some phones have more marks from our own measurements: <strong>clean</strong> (a cleaner gain
+stage) and <strong>invariant</strong> (above it, raising ISO stops reducing noise).</p>
+
+<h3>Exposure mode</h3>
+<ul>
+  <li><span class="b">AE</span>: automatic. Under the ISO wheel's <em>auto</em>,
+    <span class="b">Cap: on</span> keeps auto exposure from going above analog max. When the cap
+    takes over, the balloon says <span class="b">AE cap</span>.</li>
+  <li><span class="b">AE·L</span>: auto exposure and auto white balance held where they are. Tap the
+    exposure balloon to lock or unlock them.</li>
+  <li><span class="b">M</span>: manual. Setting the ISO or the shutter makes the exposure manual; the
+    other one carries on from where auto had it, so nothing jumps. Set either back to auto to
+    return to automatic.</li>
+</ul>
+
+<h2 id="wb">White balance</h2>
+<p>Raw files keep all the colour information, so the white balance can always be changed later.
+What you set here is what the preview shows and what's stored as the file's starting point.</p>
+<ul>
+  <li><strong>Auto</strong>: the balloon shows the temperature it found, such as
+    <span class="b">AWB 5400K</span>.</li>
+  <li><strong>Presets</strong>: Daylight, Cloudy, Shade, Twilight, Tungsten, Fluorescent and Warm
+    fluorescent.</li>
+  <li><strong>Manual</strong>: opens a panel. Set the temperature (2000–10000 K) and tint, or the red
+    and blue gains. Easiest is to <strong>tap something white or grey</strong> in the picture: the
+    box measures it and sets everything. Pinch to resize the box. Tap a value to reset it (5600 K,
+    tint 0). Until a white is set, the balloon says <span class="b">WB?</span>.</li>
+</ul>
+
+<h2 id="lens">Lens, format, codec</h2>
+<h3>Lens</h3>
+<p>Every lens that gives raw output, named by zoom and 35 mm equivalent, such as
+<span class="b">0.5× 12mm</span>, <span class="b">1× 24mm</span> or <span class="b">front 18mm</span>. Some
+phones also offer a lens's sensor centre at full resolution as its own lens (for example
+<span class="b">2× 49mm</span>).</p>
+
+<h3>Format</h3>
+<p>The frame size recorded:</p>
+<ul>
+  <li><strong>Full sensor</strong> and its 16:9 and 2.39:1 crops.</li>
+  <li><strong>Binned</strong> sizes (about a quarter of the pixels, combined on the sensor): smaller
+    files, higher frame rates and less rolling shutter.</li>
+  <li><strong>Crop</strong> windows such as 3840×2160 or 1920×1080: pixel for pixel from the
+    centre, so a narrower view.</li>
+  <li><strong>Free</strong>: any size and position you choose. Pick it, then
+    <span class="b">Edit crop</span> under the format wheel. Drag an edge or corner to resize and
+    inside to move. The bar below keeps a shape (Free, 16:9, 1.85, 2.39, 4:3, 1:1), shows the size
+    and MB/s, and centres the frame; <span class="b">Done</span> closes it.</li>
+</ul>
+<p>For a cropped format, <span class="b">Full screen</span> under the wheel (or a pinch out) shows
+the recorded part as large as the screen allows.</p>
+
+<h3>Codec</h3>
+<table>
+  <tr><th>Codec</th><th></th></tr>
+  <tr><td><strong>LJ92 lossless</strong></td><td>The default. Exactly the sensor's values, roughly
+    half the size of uncompressed. Opens everywhere.</td></tr>
+  <tr><td><strong>LJ92 fine / small</strong></td><td>Lossy. The values are rounded to steps
+    below the sensor's own noise (fine: half the noise, small: the full noise). Smaller files,
+    especially in bright scenes. Needs a recent MLV App or MLVRaw Lab.</td></tr>
+  <tr><td><strong>uncompressed</strong></td><td>No compression and almost no work for the phone,
+    but the largest files.</td></tr>
+</table>
+
+<h3>OIS</h3>
+<p>The lens's optical stabilisation, on or off, where the lens has it. Electronic stabilisation is
+never used because it would warp the picture.</p>
+
+<h2 id="focus">Focus</h2>
+<ul>
+  <li><strong>AF-C</strong>: continuous autofocus. Tap the picture to choose where.</li>
+  <li><strong>AF-S</strong>: focuses once when you tap, then holds.</li>
+  <li><strong>MF</strong>: manual. Drag along the focus arch at the edge of the screen: close focus at
+    one end, infinity at the other. The distance shows by the red marker.</li>
+</ul>
+<p>The distance in the info panel is <span class="good">green</span> when in focus and
+<span class="rec">red</span> when focus wasn't found.</p>
+
+<h3>Focus marks and pulls (MF)</h3>
+<p>With MF chosen, the focus wheel offers <span class="b">Set mark</span>,
+<span class="b">Clear</span> and <span class="b">Speed</span>.</p>
+<ul>
+  <li><strong>Set mark</strong> puts a small red circle on the arch at the current distance. Marks are
+    kept for each lens.</li>
+  <li><strong>Tap a mark</strong> to pull focus to it smoothly. Long press a mark to remove it. Touching
+    the arch stops a pull.</li>
+  <li><strong>Speed</strong> sets the pull's time (0.3–10 s) and how gently it eases in and out.</li>
+</ul>
+
+<h3>Magnifier</h3>
+<p>Long press the picture to magnify 4× from the <strong>raw frame itself</strong>, so you judge the
+focus that's really in the file, without the phone's sharpening. It works while recording, and the
+recording is still the whole frame. In Assist you can switch the magnifier to
+<span class="b">Android</span> (the phone's own processed zoom) instead.</p>
+
+<h2 id="assist">Assist: aids and scopes</h2>
+<p>All of these are measured from the raw frames, so they tell you what the file holds, not what the
+phone's processed preview looks like. Tap <span class="b">Assist</span> to choose.</p>
+
+<h3>Exposure</h3>
+<ul>
+  <li><strong>Zebras</strong>: white stripes from 95%, 98% or only at clipping; red stripes where
+    clipped.</li>
+  <li><strong>False colour</strong>: the picture in grey with exposure bands in colour. The legend is
+    in the info panel while it's on.</li>
+</ul>
+<table>
+  <tr><th>Colour</th><th>Means</th></tr>
+  <tr><td><span class="sw" style="background:#ff0000"></span>Red</td><td>Clipped: no detail</td></tr>
+  <tr><td><span class="sw" style="background:#ffeb00"></span>Yellow</td><td>The last stop before clipping</td></tr>
+  <tr><td><span class="sw" style="background:#ff8cbf"></span>Pink</td><td>A stop over middle grey (skin highlights)</td></tr>
+  <tr><td><span class="sw" style="background:#40d940"></span>Green</td><td>Middle grey (±½ stop)</td></tr>
+  <tr><td><span class="sw" style="background:#2659ff"></span>Blue</td><td>8–9 stops under clipping</td></tr>
+  <tr><td><span class="sw" style="background:#8c1acc"></span>Purple</td><td>Deeper: mostly noise</td></tr>
+</table>
+<p><strong>Middle grey</strong> sets where grey sits: 2½, 3½ (the default) or 4½ stops under
+clipping.</p>
+
+<h3>Scopes</h3>
+<p>Shown in the top left corner; tap the scope to go to the next one.</p>
+<ul>
+  <li><strong>Histogram</strong>: each raw channel from 12 stops under clipping up to clipping, with the
+    share clipped.</li>
+  <li><strong>Waveform</strong>: brightness across the frame, in stops. The green line is middle grey.</li>
+  <li><strong>Parade</strong>: the red, green and blue channels side by side, which shows which clips
+    first.</li>
+  <li><strong>Vectorscope</strong>: hue and saturation, with the colour bar targets and the skin tone
+    line.</li>
+</ul>
+<p>The dashed line on the histogram and waveform is the <strong>noise floor</strong>: below it
+there's only the sensor's noise, no detail. It moves with ISO.</p>
+
+<h3>Grid</h3>
+<p>Thirds, golden, diagonal, safe areas (90% and 80%) or the golden spiral. Tap Spiral again to turn
+it to the next corner.</p>
+
+<h2 id="sound">Sound</h2>
+<p>Tap the speaker to mute or unmute; muted, no microphone is used. Tap the meter for the sound
+panel:</p>
+<ul>
+  <li><strong>Phone mic / External mic</strong>: choose External to record from a microphone plugged into the phone.</li>
+  <li><strong>Unprocessed</strong> (the default) records the microphone as it is.
+    <strong>Google processed</strong> adds the phone's automatic gain and noise suppression.</li>
+  <li><strong>16-bit / 24-bit</strong>: 24-bit (the default) keeps a quiet source's detail; 16-bit
+    is what every MLV program reads.</li>
+  <li><strong>Gain</strong>, −12 to +24 dB. Loud peaks are rounded off softly instead of clipping.
+    Tap the value for 0 dB.</li>
+  <li><strong>Camera sounds / Silent</strong>: the shutter, record start and stop, and focus
+    beeps. They're never recorded into your sound, and they stay quiet when the phone is on silent
+    or vibrate.</li>
+</ul>
+<p>The mode and bit depth can't change during a recording. The sound is kept in sync with the
+frames by their capture times.</p>
+
+<h2 id="files">Files and playback</h2>
+<h3>The file browser</h3>
+<p>Tap <span class="b">▶</span> (not while recording). Your recordings and stills are listed newest
+first, with their length, size, format, rate and codec.</p>
+<ul>
+  <li><span class="b">All</span> <span class="b">Videos</span> <span class="b">Stills</span> filter the
+    list; the grid button switches between a list and a grid.</li>
+  <li><strong>Tap</strong> to play or view. <strong>Hold</strong> to delete. A recording is deleted
+    with all its parts.</li>
+  <li>Tap outside, <span class="b">✕</span> or Back to close.</li>
+</ul>
+
+<h3>The player</h3>
+<p>Recordings play with their sound, in the colours the camera saw. Paused, the frame is shown at
+full resolution.</p>
+<ul>
+  <li><strong>Buttons</strong>, from the left: loop, previous file, to the start, a frame back,
+    play/pause, a frame on, to the end, next file, and <span class="b">ⓘ</span> for the file's
+    details.</li>
+  <li><strong>Timeline</strong>: drag anywhere along it to scrub.</li>
+  <li><strong>Pinch</strong> to zoom and drag to look around. <strong>Double tap</strong> switches
+    between fit and 1:1.</li>
+  <li><strong>Swipe</strong> left or right for the next or previous file.</li>
+  <li><strong>Tap</strong> shows or hides the controls; while playing they hide by themselves.</li>
+</ul>
+
+<h2 id="usb">USB drives and cards</h2>
+<p>Plug in a USB drive or card and recordings go there, into <strong>DCIM/MLVCam</strong> on it, just
+like a camera's card. The status shows its name and free space.</p>
+<ul>
+  <li>Some drives need permission once. When asked, choose the drive itself, its top folder, in the
+    picker. If you chose the wrong place, unplug the drive and plug it in again to be asked
+    again.</li>
+  <li>Recordings on a drive are split into parts under 4 GB (<code>.MLV</code>, <code>.M00</code>,
+    <code>.M01</code>…), because FAT32 drives can't hold larger files. Keep the parts together.</li>
+  <li>Ejecting a drive while recording stops the recording first, so its files are whole.</li>
+  <li>A phone's USB port may not power a drive reliably. If it drops out, use a hub with power
+    passthrough.</li>
+</ul>
+
+<h2 id="computer">On your computer</h2>
+<p>Copy the whole <strong>DCIM/MLVCam</strong> folder, or a recording with all its
+<code>.M00</code>, <code>.M01</code>… parts.</p>
+<ul>
+  <li><strong>MLV files</strong> open in <strong>MLV App</strong> and <strong>MLVRaw Lab</strong>, and
+    in Magic Lantern's <code>mlv_dump</code>. They can export DNG sequences for DaVinci Resolve and
+    other editors, and ProRes and more.</li>
+  <li><strong>DNG stills</strong> open in Lightroom, Camera Raw, darktable, RawTherapee and other raw
+    developers.</li>
+  <li><strong>MLV 2.0</strong> (the default) opens everywhere. The phone's extra details (colour per
+    frame, lens shading, noise) are stored in blocks that every program skips. <strong>MLV 2.1</strong>
+    stores them in blocks of their own; MLVRaw Lab reads it, MLV App doesn't yet.</li>
+  <li><strong>Lossy LJ92</strong> (fine, small) needs a recent MLV App or MLVRaw Lab. Older versions
+    show wrong tones.</li>
+</ul>
+
+<h2 id="tips">Tips and troubleshooting</h2>
+<h3>Frames dropped</h3>
+<p>The storage can't keep up with the data rate. Phone storage is usually fastest for its first few
+gigabytes and slower after, more so when it's nearly full. To fix it:</p>
+<ul>
+  <li>choose a smaller format, a binned one, or a crop;</li>
+  <li>lower the frame rate;</li>
+  <li>use LJ92 (or fine or small) rather than uncompressed;</li>
+  <li>free up space.</li>
+</ul>
+<p>Compare the expected MB/s with what the info panel measures while recording.</p>
+
+<h3>The phone gets warm</h3>
+<p>Recording raw at high rates works the processor and storage hard. The info panel shows the heat;
+<span class="warn">amber</span> means hot. Keep the phone out of the sun and take breaks on long
+takes.</p>
+
+<h3>Other things</h3>
+<ul>
+  <li><strong>"Can't write"</strong>: allow <em>All files access</em> for MLVCam in Android's
+    settings.</li>
+  <li><strong>The green dot</strong> in the corner is Android's sign that the camera or microphone is
+    in use. Apps can't hide it.</li>
+  <li><strong>The picture looks flat or grainy</strong> compared with the phone's camera app. That's
+    the raw image before development, so it's expected. Look at the files in an editor.</li>
+  <li><strong>Sound is quiet</strong>: unprocessed sound has no automatic gain. Raise the gain in the
+    sound panel, or record 24-bit and raise it later.</li>
+</ul>
+
+<h2 id="about">About</h2>
+<p>MLVCam 1.0.0. Free software under the GNU General Public License, version 2 or later. Its MLV
+writer comes from Magic Lantern's; its LJ92 decoder library, liblj92, is MIT licensed.</p>
+<p class="dim">MLV is the Magic Lantern Video format. MLVCam is not affiliated with Magic Lantern,
+MLV App or MLVRaw Lab.</p>
+
+<footer>MLVCam help · works offline</footer>
+</main>
+</body>
+</html>

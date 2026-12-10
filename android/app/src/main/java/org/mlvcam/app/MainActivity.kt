@@ -1427,7 +1427,7 @@ class MainActivity : Activity() {
         val tree = data?.data
         if (requestCode != REQUEST_DRIVE || resultCode != RESULT_OK || tree == null) return
         if (DocumentsContract.getTreeDocumentId(tree).startsWith("primary:")) {   // (the phone's own storage)
-            toast("That's on the phone: choose the USB drive (☰ menu)")
+            toast("That's on the phone: plug the drive in again and choose it")
             return
         }
         contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
