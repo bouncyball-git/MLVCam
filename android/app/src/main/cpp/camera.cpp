@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MLVCam", __VA_ARGS__)
@@ -598,17 +599,18 @@ int Camera::takeRawWindow(int seen, const std::function<void(const RawWindow&)>&
     return window_.seq;
 }
 
-// One frame's scopes (OnImage's, about ten a second): its cells gathered (a 2x2 cell every 4
-// pixels, from the first red), each CFA position's black, the white balance and the colour matrix
-// as the latest result has them; the rest on the scopes' thread (none while it's busy)
-void Camera::Scopes(const uint16_t* px, size_t stride) {
+// One frame's overlay, and its scopes when `all` (OnImage's: the overlay each frame, the scopes
+// about ten a second): its cells gathered (a 2x2 cell every 4 pixels, from the first red), each CFA
+// position's black, the white balance and the colour matrix as the latest result has them; the
+// rest on the scopes' thread. Busy: nothing (false)
+bool Camera::Scopes(const uint16_t* px, size_t stride, bool all) {
     {
         std::lock_guard<std::mutex> lk(scopeMutex_);
-        if (scopeBusy_) return;
+        if (scopeBusy_) return false;
     }
     constexpr int kStep = 4;
     const int cw = rawW_ / kStep, ch = rawH_ / kStep;
-    if (cw <= 0 || ch <= 0) return;
+    if (cw <= 0 || ch <= 0) return false;
     scopeCells_.resize(size_t(cw) * ch * 4);
     const uint16_t* base = px + size_t(offY_) * stride + offX_;
     for (int cy = 0; cy < ch; ++cy) {
@@ -664,7 +666,7 @@ void Camera::Scopes(const uint16_t* px, size_t stride) {
             }
         }
     }
-    scopeSettings_.what = scopeWhat_;
+    scopeSettings_.what = all ? int(scopeWhat_) : (scopeWhat_ & scope::kOverlay);
     scopeSettings_.axis = scopeAxis_;
     scopeSettings_.reversed = scopeReversed_;
     scopeSettings_.grey = scopeGrey_;
@@ -674,9 +676,12 @@ void Camera::Scopes(const uint16_t* px, size_t stride) {
         scopeBusy_ = true;
     }
     scopeCv_.notify_all();
+    return true;
 }
 
 void Camera::ScopeLoop() {
+    // (below the recorder's threads: the overlay each frame never takes their time)
+    setpriority(PRIO_PROCESS, 0, 10);
     std::unique_lock<std::mutex> lk(scopeMutex_);
     for (;;) {
         scopeCv_.wait(lk, [this] { return scopeQuit_ || scopeBusy_; });
@@ -686,6 +691,15 @@ void Camera::ScopeLoop() {
         scope::Sample(scopeFrame_, scopeSettings_, scopeWork_);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         lk.lock();
+        // (the overlay alone: the last scopes' kept with it, for the scope's reader)
+        constexpr int kScopes = scope::kHistogram | scope::kWaveform | scope::kParade | scope::kVector;
+        if (!(scopeWork_.what & kScopes) && (scopeReady_.what & kScopes)) {
+            std::swap(scopeWork_.histogram, scopeReady_.histogram);
+            std::swap(scopeWork_.waveform, scopeReady_.waveform);
+            std::swap(scopeWork_.vector, scopeReady_.vector);
+            std::copy_n(scopeReady_.clipped, 3, scopeWork_.clipped);
+            scopeWork_.what |= scopeReady_.what & kScopes;
+        }
         std::swap(scopeWork_, scopeReady_);
         scopeBusy_ = false;
         scopeMs_ = scopeSeq_ == 0 ? ms : scopeMs_ * 0.9 + ms * 0.1;
@@ -1036,10 +1050,12 @@ void Camera::OnImage(void* self, AImageReader* reader) {
             }
             // (the magnifier's window: each frame while magnified)
             if (c->magnify_ > 1 && c->magnifyRaw_) c->Window(px, stride);
-            // (the scopes: about ten a second, when asked)
-            if (c->scopeWhat_ != 0 && ts - c->scopeLastTs_ >= 90'000'000) {
-                c->scopeLastTs_ = ts;
-                c->Scopes(px, stride);
+            // (zebras' and false colour's overlay each frame, when asked and the last one's done;
+            // the scopes about ten a second)
+            const int what = c->scopeWhat_;
+            const bool due = ts - c->scopeLastTs_ >= 90'000'000;
+            if (what != 0 && (due || (what & scope::kOverlay))) {
+                if (c->Scopes(px, stride, due) && due) c->scopeLastTs_ = ts;
             }
             {
                 std::lock_guard<std::mutex> lk(c->mutex_);

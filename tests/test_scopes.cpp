@@ -339,6 +339,42 @@ int main() {
         scope::Sample(f, s, out);
         CHECK(out.overlay[0] == 0 && out.overlay[1] == 0);
     }
+    // the overlay alone (its own loop, each frame's) as the overlay with the scopes: the clipped's
+    // and the brightest channel's exactly, the stops within a code (the shading's sums in another
+    // order); with a lens shading map and without, every value from black to past the white
+    {
+        std::vector<uint16_t> px(size_t(W) * H);
+        uint32_t r = 12345;
+        for (auto& v : px) {
+            r = r * 1664525u + 1013904223u;
+            v = uint16_t(40 + (r >> 16) % 1000);
+        }
+        std::vector<float> shading(size_t(5) * 4 * 4);
+        for (size_t i = 0; i < shading.size(); ++i) shading[i] = 1.0f + 0.07f * float(i % 13);
+        for (bool shaded : {false, true}) {
+            scope::Frame f = Of(px);
+            f.gain[0] = 1.9f, f.gain[2] = 1.4f;
+            if (shaded) f.shading = shading.data(), f.mapW = 5, f.mapH = 4;
+            scope::Settings alone, with;
+            alone.what = scope::kOverlay;
+            with.what = scope::kOverlay | scope::kHistogram;
+            alone.step = with.step = 2;
+            scope::Result a, b;
+            scope::Sample(f, alone, a);
+            scope::Sample(f, with, b);
+            CHECK(a.width == b.width && a.height == b.height && a.overlay.size() == b.overlay.size());
+            CHECK(a.histogram.empty() && a.cells == b.cells);
+            int worst = 0;
+            bool same = a.overlay.size() == b.overlay.size();
+            for (size_t i = 0; same && i < a.overlay.size(); i += 4) {
+                worst = std::max(worst, std::abs(int(a.overlay[i]) - int(b.overlay[i])));
+                same = (a.overlay[i] == 255) == (b.overlay[i] == 255) && a.overlay[i + 1] == b.overlay[i + 1] &&
+                       a.overlay[i + 2] == 0 && a.overlay[i + 3] == 255;
+            }
+            CHECK(same);
+            CHECK(worst <= 1);
+        }
+    }
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

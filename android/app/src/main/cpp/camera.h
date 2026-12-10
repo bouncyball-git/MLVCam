@@ -348,7 +348,8 @@ private:
     std::vector<float> scopeShading_;   // (the latest result's map, its greens as the cells')
     scope::Frame scopeFrame_;
     scope::Settings scopeSettings_;
-    void Scopes(const uint16_t* px, size_t stride);
+    // (the overlay alone, or with the scopes too: `all`; false: busy, nothing taken)
+    bool Scopes(const uint16_t* px, size_t stride, bool all);
     void ScopeLoop();
     std::atomic<bool> oisLogged_{false};
     std::atomic<int> oisResults_{0};

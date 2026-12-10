@@ -49,10 +49,29 @@ inline int LevelOf(float v) {
     if (v <= 0) return 0;
     return std::clamp(int((FastLog2(v) + float(kStops)) * 10.0f), 0, kLevels - 1);
 }
-// ... to the overlay's R: (stops + kStops) / kStops * 255, 255 kept for the clipped
-inline uint8_t CodeOf(float v) {
-    if (v <= 0) return 0;
-    return uint8_t(std::clamp(int((FastLog2(v) + float(kStops)) * (255.0f / kStops) + 0.5f), 0, 254));
+// ... to the overlay's R: (stops + kStops) / kStops * 255, 255 kept for the clipped. By a table of
+// the float's top 16 bits (its sign, exponent and 7 bits of mantissa: 1/128 of a stop's span, a
+// code is 12/255 of a stop), each entry the code of its span's middle: one load, not a log
+struct CodeTable {
+    uint8_t code[65536];
+    CodeTable() {
+        for (uint32_t i = 0; i < 65536; ++i) {
+            const uint32_t bits = (i << 16) | 0x8000u;
+            float v;
+            std::memcpy(&v, &bits, 4);
+            code[i] = !(v > 0) || !std::isfinite(v) ? (v > 0 ? 254 : 0)
+                : uint8_t(std::clamp(int((std::log2(v) + float(kStops)) * (255.0f / kStops) + 0.5f), 0, 254));
+        }
+    }
+};
+const CodeTable& Codes() {
+    static const CodeTable t;
+    return t;
+}
+inline uint8_t CodeOf(const uint8_t* table, float v) {
+    uint32_t bits;
+    std::memcpy(&bits, &v, 4);
+    return table[bits >> 16];
 }
 
 constexpr int kBlock = 4;   // the vectorscope's cells averaged, each way
@@ -61,6 +80,7 @@ constexpr int kBlock = 4;   // the vectorscope's cells averaged, each way
 
 void Sample(const Frame& f, const Settings& s, Result& out) {
     const Curve& curve = Rec709();
+    const uint8_t* codes = Codes().code;
     out.what = s.what;
     out.cells = 0;
     out.floor = f.noise > 0 && f.noise < 1 ? std::log2(f.noise) : 0;
@@ -162,6 +182,58 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     }
     float gR = 1, gG1 = 1, gG2 = 1, gB = 1;
 
+    // the overlay alone (zebras or false colour, each frame): a loop of its own, nothing else's
+    // bookkeeping in it; the shading's gains and the luminance's weights made one per cell, once a row
+    if (o && !rawN && !wf && !vs) {
+        std::vector<float> wR(size_t(cw), lr), wG1(size_t(cw), lg), wG2(size_t(cw), lg), wB(size_t(cw), lb);
+        // (the shading: each map row's gains across the cells once, times the channel's weight;
+        // a cell row then blends two of them, straight along)
+        std::vector<float> across;
+        const float weight[4] = {lr, lg, lg, lb};
+        if (shaded) {
+            const size_t n = size_t(f.mapW) * f.mapH;
+            across.resize(size_t(4) * f.mapH * cw);
+            for (int p = 0; p < 4; ++p)
+                for (int my = 0; my < f.mapH; ++my) {
+                    const float* src = f.shading + size_t(p) * n + size_t(my) * f.mapW;
+                    float* dst = &across[(size_t(p) * f.mapH + my) * cw];
+                    for (int cx = 0; cx < cw; ++cx) {
+                        const int ix = mapX[size_t(cx)];
+                        dst[cx] = weight[p] * (src[ix] + (src[ix + 1] - src[ix]) * mapA[size_t(cx)]);
+                    }
+                }
+        }
+        float* w[4] = {wR.data(), wG1.data(), wG2.data(), wB.data()};
+        for (int cy = 0; cy < ch; ++cy) {
+            const uint16_t* r0 = f.pixels + size_t(cy) * step * stride;
+            const uint16_t* r1 = r0 + stride;
+            if (shaded) {
+                const float fy = (cy + 0.5f) / ch * float(f.mapH - 1);
+                const int iy = std::min(int(fy), f.mapH - 2);
+                const float ay = fy - float(iy), by = 1 - ay;
+                for (int p = 0; p < 4; ++p) {
+                    const float* a = &across[(size_t(p) * f.mapH + iy) * cw];
+                    const float* b = a + cw;
+                    float* d = w[p];
+                    for (int cx = 0; cx < cw; ++cx) d[cx] = a[cx] * by + b[cx] * ay;
+                }
+            }
+            uint8_t* row = o + size_t(cy) * cw * 4;
+            for (int cx = 0; cx < cw; ++cx) {
+                const int x = cx * step;
+                const int R = clampv(int(r0[x]) - b0), G1 = clampv(int(r0[x + 1]) - b1);
+                const int G2 = clampv(int(r1[x]) - b2), B = clampv(int(r1[x + 1]) - b3);
+                const int top = std::max(std::max(R, B), std::max(G1, G2));
+                const float lum = wR[size_t(cx)] * float(R) + wG1[size_t(cx)] * float(G1) + wG2[size_t(cx)] * float(G2) + wB[size_t(cx)] * float(B);
+                row[4 * cx] = top >= clipAt ? 255 : CodeOf(codes, lum);
+                row[4 * cx + 1] = linear[top];
+                row[4 * cx + 2] = 0;
+            }
+        }
+        out.cells = uint32_t(cw) * uint32_t(ch);
+        return;
+    }
+
     // (the waveform's cells; when it's all that's asked, the rest not looked at)
     auto wfTakes = [parade](int i) { return parade ? (i & 3) == 0 : (i & 1) == 0; };
     const bool wfOnly = wf && !o && !rawN && !vs;
@@ -198,7 +270,7 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
             const float fR = float(R) * gR, fG1 = float(G1) * gG1, fG2 = float(G2) * gG2, fB = float(B) * gB;
             const float lum = lr * fR + lg * (fG1 + fG2) + lb * fB;
             if (o) {
-                o[0] = clipped ? 255 : CodeOf(lum);
+                o[0] = clipped ? 255 : CodeOf(codes, lum);
                 o[1] = linear[top];
                 o[2] = 0;
                 o += 4;
