@@ -341,6 +341,17 @@ overrun silence in its place. On the Pixel a recording of 479 frames at 24 fps (
 sound to the end (20.0 s: to the end of the last 100 ms block) with
 nothing to correct; mlv_dump extracts it whole.
 
+The camera's own sounds (`Beeps.kt`; the sound panel's **Camera sounds / Silent**, kept): Android's
+camera sounds (MediaActionSound) for a focus found, a still and a recording's start and stop, and
+two of ours made in code: a chime as Manual WB's white is measured, a low double tock for a focus
+not found. The focus's only for one asked for (a tap on the picture, AF-S chosen), once it has
+settled; not AF-S's own focus as the camera starts. None with the phone on silent or vibrate (a
+still's shutter where the law asks for it, Japan, Korea). Kept out of recordings: the start's
+sound first and the recording 0.45 s after it (a stop meanwhile: none recorded), the stop's once
+the recording has let the microphone go; while recording no focus, WB or still sound (but the
+law's shutter). Checked on the Pixel: a 2.5 s recording's sound had neither (its quietest the
+start, -97 dBFS, the room ~-87).
+
 ### Playback
 
 "files" lists the recordings and stills in DCIM/MLVCam on the phone, on drives mounted as a path

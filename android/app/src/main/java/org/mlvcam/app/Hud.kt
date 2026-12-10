@@ -757,6 +757,19 @@ class SoundPanel(context: Context) : LinearLayout(context) {
         ellipsize = android.text.TextUtils.TruncateAt.END
         setPadding(0, dpi(3f), 0, 0)
     }
+    // the camera's sounds (focus, still, start and stop, the white measured): on or off
+    private var beeps = true
+    private var beepsChanged: ((Boolean) -> Unit)? = null
+    private val beepRow = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dpi(8f), 0, 0) }
+    private val beepChoices = listOf("Camera sounds", "Silent").mapIndexed { i, t ->
+        TextView(context).apply {
+            text = t
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setPadding(dpi(12f), dpi(7f), dpi(12f), dpi(7f))
+            setOnClickListener { if (beeps != (i == 0)) { beeps = i == 0; show(); beepsChanged?.invoke(beeps) } }
+        }
+    }
     private val gain = sliderRow(context, "Gain")
     private val note = TextView(context).apply {
         textSize = 10f
@@ -782,6 +795,8 @@ class SoundPanel(context: Context) : LinearLayout(context) {
         addView(depth)
         addView(gain.first)
         addView(note)
+        for (c in beepChoices) beepRow.addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dpi(3f), 0, dpi(3f), 0) })
+        addView(beepRow)
         addView(panelDone(context) { done?.invoke() })
         // -12 .. +24 dB by 1 (a tap on the value: 0 dB)
         gain.third.max = 36
@@ -813,6 +828,13 @@ class SoundPanel(context: Context) : LinearLayout(context) {
         gain.third.progress = (gainDb + 12).roundToInt().coerceIn(0, 36)
         show()
         this.changed = changed
+    }
+
+    // The camera's sounds on or off; `changed` from the panel
+    fun setBeeps(on: Boolean, changed: (Boolean) -> Unit) {
+        beeps = on
+        beepsChanged = changed
+        show()
     }
 
     // The microphone chosen and the external one plugged in (null: none); `changed` from the panel
@@ -867,6 +889,12 @@ class SoundPanel(context: Context) : LinearLayout(context) {
             externalName == null -> "no external mic plugged in"
             external -> "in use: $externalName"
             else -> "plugged in: $externalName"
+        }
+        beepChoices.forEachIndexed { i, c ->
+            val on = (i == 0) == beeps
+            c.typeface = if (on) Look.SANS_BOLD else Look.SANS
+            c.setTextColor(if (on) Look.ON_TEXT else Look.TEXT)
+            c.background = if (on) panelDrawable(c, 12f, Look.ON) else panelDrawable(c, 12f)
         }
         depths.forEachIndexed { i, c ->
             val on = listOf(16, 24)[i] == bits
@@ -1681,6 +1709,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     // The sound panel's microphone (kept up to date as one is plugged in or out, open or not)
     fun soundMic(external: Boolean, name: String?, changed: (Boolean) -> Unit) = soundPanel.setMic(external, name, changed)
+    fun soundBeeps(on: Boolean, changed: (Boolean) -> Unit) = soundPanel.setBeeps(on, changed)
 
     fun openSound(processed: Boolean, gainDb: Float, canUnprocessed: Boolean, canSwitch: Boolean, bits: Int,
                   changed: (Boolean, Float) -> Unit, bitsChanged: (Int) -> Unit) {

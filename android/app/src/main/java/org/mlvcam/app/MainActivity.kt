@@ -96,6 +96,11 @@ class MainActivity : Activity() {
     private var wbBoxSize = MEASURE_SIZE   // (its side, of the frame's height: a pinch sets it)
     private var lastAutoKelvin = 5600      // (auto's, lately: Manual's sliders start there)
     private var wbR = 0f                   // Manual's neutral measured (R/G, B/G; 0: none yet)
+    private val beeps by lazy { Beeps(this) }   // (the camera's sounds)
+    // (a focus asked for, by a tap or AF-S: its sound as it's found, or not; never while recording)
+    private var focusAskedAt = 0L
+    private var focusScanning = false
+    private var pendingStart: Runnable? = null   // (a recording's start, after its sound)
     private var wbB = 0f
     @Volatile private var wbQueued = false   // (the worker sets the latest, once)
     private var fps = 30
@@ -293,6 +298,8 @@ class MainActivity : Activity() {
         wbIndex = WBS.indexOfFirst { it.label == wbSaved }.coerceAtLeast(0)
         wbBoxSize = prefs.getFloat("wbBox", MEASURE_SIZE).coerceIn(MEASURE_MIN, MEASURE_MAX)
         wbR = prefs.getFloat("wbR", 0f)
+        beeps.on = prefs.getBoolean("beeps", true)
+        hud.soundBeeps(beeps.on) { on -> beeps.on = on; prefs.edit().putBoolean("beeps", on).apply() }
         wbB = prefs.getFloat("wbB", 0f)
         hud.wb.items = WBS.map { it.label }
         hud.wb.setSelection(wbIndex)
@@ -603,6 +610,7 @@ class MainActivity : Activity() {
         application.unregisterActivityLifecycleCallbacks(appGone)
         closeCamera()   // (an idle one too)
         hud.filesPanel.release()
+        beeps.release()
         worker.shutdown()
         preview.release()
         super.onDestroy()
@@ -854,7 +862,8 @@ class MainActivity : Activity() {
         if (!cameraOpen && !standby) return
         standby = false
         cameraOpen = false
-        val wasRecording = recording
+        val starting = pendingStart?.also { ui.removeCallbacks(it); pendingStart = null } != null
+        val wasRecording = recording && !starting   // (one not begun yet, in its sound: nothing to stop)
         recording = false
         recordButton.isActivated = false
         if (wasRecording) saving = true
@@ -915,6 +924,7 @@ class MainActivity : Activity() {
         if (mode != 2) stopPull()
         focusMode = mode
         prefs.edit().putInt("focus", mode).apply()
+        if (mode == 1) askFocus()
         if (focusChips.selection != mode) focusChips.setSelection(mode)
         focusScale.isEnabled = mode == 2
         if (mode == 2) {
@@ -1050,7 +1060,27 @@ class MainActivity : Activity() {
         if (!cameraOpen || focusInfo[0] <= 0 || focusMode == 2) return
         focusPointView = vx to vy
         focusPoint = overlay.toSensor(vx, vy, modes.sensorOrientation, modes.front)
+        askFocus()
         applyFocus(focusMode == 1)
+    }
+
+    private fun askFocus() {
+        focusAskedAt = android.os.SystemClock.uptimeMillis()
+        focusScanning = false
+    }
+
+    // (each status: once a focus asked for has settled, its sound: found, or not found; within 4 s,
+    // not before 0.3 s unless it was seen scanning; AF's states: 1, 3 scanning, 2, 4 focused, 5, 6 not)
+    private fun focusSound(af: Int) {
+        if (focusAskedAt == 0L) return
+        val t = android.os.SystemClock.uptimeMillis() - focusAskedAt
+        if (t > 4000 || focusMode == 2 || recording) { focusAskedAt = 0; return }
+        if (af == 1 || af == 3) { focusScanning = true; return }
+        if (t < 300 && !focusScanning) return
+        when (af) {
+            2, 4 -> { beeps.focused(); focusAskedAt = 0 }
+            5, 6 -> { beeps.focusFailed(); focusAskedAt = 0 }
+        }
     }
 
     private fun focusWhole() {
@@ -1096,6 +1126,7 @@ class MainActivity : Activity() {
     // The lens as it is (the status): AF's distance on the bar; the box's colour by AF's state
     private fun showFocus(s: Status) {
         if (!s.open || focusInfo[0] <= 0) return
+        focusSound(s.afState.toInt())
         val white = 0xFFFFFFFF.toInt()
         val color = when (s.afState) {
             2, 4 -> 0xFF4CDB4C.toInt()   // focused (passively, locked)
@@ -1162,6 +1193,7 @@ class MainActivity : Activity() {
             val e = if (v.size < 5) Native.lastError() else ""
             ui.post {
                 if (v.size < 5) return@post hud.wbPanel.setNote(e)
+                if (!recording) beeps.white()
                 setManualWhite(v[0], v[2])
                 hud.wbPanel.setGains(1 / v[0], 1 / v[2])
                 hud.wbPanel.setTempTint(v[3].roundToInt(), v[4].roundToInt())
@@ -1454,21 +1486,42 @@ class MainActivity : Activity() {
         recording = true
         recordButton.isActivated = true
         setModeControls(false)
-        worker.execute {
-            if (!Native.startRecording(path, a[0], a[1], sx, sy, 1, c, v21, ring, split, recordDest?.drive)) {
-                val e = Native.lastError()
-                recording = false
-                ui.post { recordButton.isActivated = false; setModeControls(true); toast("Record: $e") }
+        val start = Runnable {
+            pendingStart = null
+            worker.execute {
+                if (!Native.startRecording(path, a[0], a[1], sx, sy, 1, c, v21, ring, split, recordDest?.drive)) {
+                    val e = Native.lastError()
+                    recording = false
+                    ui.post { recordButton.isActivated = false; setModeControls(true); toast("Record: $e") }
+                }
             }
+        }
+        // (its sound first, the recording once it's over: not in the recording's sound)
+        if (beeps.on) {
+            beeps.recordStart()
+            pendingStart = start
+            ui.postDelayed(start, 450)
+        } else {
+            start.run()
         }
     }
 
     // On a thread of its own: the camera (preview, stills) goes on while the last frames are written
     private fun stopRecording() {
+        pendingStart?.let {   // (stopped before it started, in its sound: nothing recorded)
+            ui.removeCallbacks(it)
+            pendingStart = null
+            recording = false
+            recordButton.isActivated = false
+            setModeControls(true)
+            return
+        }
         recording = false
         saving = true
         recordButton.isActivated = false
         setModeControls(true)
+        // (its sound once the recording has let the microphone go: stopRecording does at once)
+        ui.postDelayed({ beeps.recordStop() }, 150)
         worker.execute {   // (after a start still queued)
             Thread {
                 val t0 = System.nanoTime()
@@ -1548,6 +1601,7 @@ class MainActivity : Activity() {
 
     private fun takeStill() {
         if (!cameraOpen || !storageReady(true)) return
+        beeps.shutter(recording)
         val path = File(outputDir(), "IMG_${stamp()}_${System.currentTimeMillis() % 1000}.dng").absolutePath
         val lossless = codec != 0   // (the stills as the video: LJ92 unless uncompressed)
         val drive = dest.drive
