@@ -1730,6 +1730,8 @@ class MainActivity : Activity() {
                 info.add(Seg("● STBY", "rec", Look.GOOD, samples = REC_W))
             }
             info.add(Seg(if (mlv21) "MLV 2.1" else "MLV 2.0", "mlv", samples = listOf("MLV 2.1")))
+            // (the status bar's, before Info: the exposure aid and scope on, or "Assist")
+            info.add(Seg(Assist.label(aid, scopeKind), "assist", if (aid == 0 && scopeKind == 0) Look.DIM else null, samples = Assist.LABEL_SAMPLES))
             // (the rate measured and the data rate: one balloon)
             val rate = String.format(Locale.US, "%.1f fps", s.measuredFps)
             val area = recordArea()
@@ -1778,7 +1780,6 @@ class MainActivity : Activity() {
                 // (where the lens is: MF's, or AF's in its state's colour)
                 line("Focus " + focusScale.valueText, if (focusMode == 2) null else focusScale.valueColor)
             }
-            line.add(Seg(Assist.label(aid, scopeKind), "assist", if (aid == 0 && scopeKind == 0) Look.DIM else null, samples = Assist.LABEL_SAMPLES))
             // (the toolbar's last; always there: a lens without it says so)
             line.add(Seg(if (!modes.ois) "no OIS" else if (hud.ois.isChecked) "OIS" else "OIS off", "ois",
                 if (modes.ois && hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off", "no OIS")))

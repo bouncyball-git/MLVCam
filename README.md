@@ -151,13 +151,15 @@ controls take no notice of it.
 
 - Along the top, centred, a balloon for each setting: the frame rate, shutter, ISO, exposure (AE
   auto, AE·L locked, M manual), the lens (as its choices: "1× 24mm", "0.5× 12mm", …), the format, the codec, the focus mode,
-  **Assist** (the exposure aids and scope on: "Zebra · Wave", "FC · Histo"; see below), OIS last. A
+  OIS last. A
   tap opens its choices under it as a wheel, no window round it: five of them, the chosen one in a
   balloon at the centre (near the list's ends, at its place), the others fainter toward the ends;
   turned, it takes the choice it stops on; a tap on the chosen one closes it.
   Each balloon is as wide as the widest it may say, so none changes size as values change.
 - Along the bottom, centred, a balloon for each part of the status: ● STBY in green
-  (standby) or "● REC" and the timecode in red, the MLV version; then the info balloon (**i**; lit
+  (standby) or "● REC" and the timecode in red, the MLV version, **Assist** (the
+  exposure aids and scopes, see below: it names the scope on, else the aid, else "Assist"); then
+  the info balloon (**Info**; lit
   while its panel's open, amber when the panel has a warning: under 2 minutes of space left). A tap
   on it (or on the recording's state) opens the info panel above them at the left, kept narrow,
   clear of the record button: the frame rate measured and MB/s, the space free and its minutes,
@@ -166,10 +168,11 @@ controls take no notice of it.
   far as Android lets an app know it (`Load.kt`, each second): the app's CPU (its share of all the
   cores), each CPU cluster's clock (little · mid · big), the GPU's clock of its top, and the heat
   (Android's thermal headroom, 100% where it throttles hard, and its state: cool, warm, hot,
-  throttling; hot and over amber, the **i** too). The whole phone's CPU load, the GPU's and the
+  throttling; hot and over amber, **Info** too). The whole phone's CPU load, the GPU's and the
   TPU's are closed to apps (on the Pixel, `/proc/stat`, Mali's `utilization`, the TPU's files:
-  denied). A tap on it or the **i** closes it. Then
-  the mute button (muted: the microphone off, the meter there but flat) and the sound's meter (a tap: the sound's panel), a bar a channel (a peak meter read each screen frame: up at
+  denied). A tap on it or **Info** closes it. Then
+  the mute button (muted: the microphone off, the meter there but flat) and the sound's meter (a tap: the sound's panel; shorter in
+  portrait, where the bar is one line, its balloons a little tighter), a bar a channel (a peak meter read each screen frame: up at
   once, down 24 dB a second, the highest held 1.5 s); last, the player's (▶): the file browser.
 - In MF, between them at the right (portrait: the bottom), the focus arch: a band half a ring
   round, open to the edge, the lens's distance along it, dragged; the distance by the red marker.
@@ -306,7 +309,7 @@ at 60 fps).
 
 All from the RAW frames (`core/scope`), what is recorded, not the camera's processed preview: its
 tone curve, its gain, its own highlights and its corrections would give a clip, a band or a level
-that isn't the file's. The toolbar's **Assist** opens their panel:
+that isn't the file's. The status bar's **Assist** opens their panel:
 
 - **Exposure**: off, **zebras** or **false colour**, over the preview (its shader, from a texture
   of the raw frame's cells; the stream and the raw frame both the sensor's way, so it falls where

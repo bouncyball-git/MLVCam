@@ -49,12 +49,11 @@ object Assist {
     val SCOPE_SHORT = listOf("", "Histo", "Wave", "Parade", "Vector")
     val SCOPE_WHAT = intArrayOf(0, HISTOGRAM, WAVEFORM, PARADE, VECTOR)
 
-    // The toolbar's balloon: what's on ("Zebra · Wave"), or "Assist"
-    fun label(aid: Int, scope: Int): String {
-        val parts = listOfNotNull(AID_SHORT.getOrNull(aid)?.ifEmpty { null }, SCOPE_SHORT.getOrNull(scope)?.ifEmpty { null })
-        return if (parts.isEmpty()) "Assist" else parts.joinToString(" · ")
-    }
-    val LABEL_SAMPLES = listOf("Zebra · Parade", "Zebra · Vector")
+    // The status bar's balloon, short (the bar fits portrait): the scope on, else the aid, else
+    // "Assist" (the aid shows itself over the picture)
+    fun label(aid: Int, scope: Int): String =
+        SCOPE_SHORT.getOrNull(scope)?.ifEmpty { null } ?: AID_SHORT.getOrNull(aid)?.ifEmpty { null } ?: "Assist"
+    val LABEL_SAMPLES = listOf("Assist", "Parade", "Vector", "Zebra")
 }
 
 // The Assist panel: the aid (off, zebras, false colour), where zebras start, middle grey, the scope

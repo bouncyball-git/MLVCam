@@ -966,11 +966,16 @@ class PlayBalloon(context: Context) : View(context) {
     }
 }
 
-// The info balloon: an "i" on glass (a tap: the info panel at the bottom's left, the rate, the
-// free space, the focus's distance, the details); lit while the panel's open, amber when the
-// panel has a warning (little space left)
+// The info balloon: "Info" on glass, as the status's balloons say theirs (a tap: the info panel at
+// the bottom's left, the rate, the free space, the focus's distance, the details); lit while the
+// panel's open, amber when the panel has a warning (little space left)
 class InfoBalloon(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Look.SANS
+        textSize = 11f * context.resources.displayMetrics.scaledDensity
+        letterSpacing = 0.03f
+        textAlign = Paint.Align.CENTER
+    }
     var warn = false
         set(v) { if (field != v) { field = v; invalidate() } }
 
@@ -986,16 +991,13 @@ class InfoBalloon(context: Context) : View(context) {
         invalidate()
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(dpi(36f), dpi(30f))
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+        setMeasuredDimension(kotlin.math.ceil(paint.measureText("Info")).toInt() + dpi(10f), dpi(30f))
 
     override fun onDraw(c: Canvas) {
         paint.color = if (warn) Look.WARN else Look.TEXT
-        val cx = width / 2f
-        val cy = height / 2f
-        val s = dp(6.5f)
-        // (an "i": its dot, its stem)
-        c.drawCircle(cx, cy - s * 0.78f, dp(1.7f), paint)
-        c.drawRoundRect(RectF(cx - dp(1.3f), cy - s * 0.32f, cx + dp(1.3f), cy + s), dp(1.2f), dp(1.2f), paint)
+        val fm = paint.fontMetrics
+        c.drawText("Info", width / 2f, height / 2f - (fm.ascent + fm.descent) / 2, paint)
     }
 }
 
@@ -1463,7 +1465,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         clipChildren = false
         focusModes.items = listOf("AF-C", "AF-S", "MF")
         soundBalloon.addView(mute, LinearLayout.LayoutParams(dpi(30f), dpi(30f)))
-        soundBalloon.addView(meter, LinearLayout.LayoutParams(dpi(74f), dpi(22f)))
+        soundBalloon.addView(meter, LinearLayout.LayoutParams(dpi(74f), dpi(22f)))   // (portrait: shorter, onMeasure)
         for (v in listOf(focus, topRow, bottomRow, alerts, record, still, details)) addView(v)
         // (the status's last balloons: the info's, the sound's, the player's)
         bottomRow.addView(infoBalloon)
@@ -1530,7 +1532,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 gravity = Gravity.CENTER
                 isSingleLine = true
                 includeFontPadding = false
-                setPadding(dpi(9f), 0, dpi(9f), 0)
+                // (the status bar's a little tighter: it fits portrait's width)
+                val pad = dpi(if (row === bottomRow) 7f else 9f)
+                setPadding(pad, 0, pad, 0)
                 minHeight = dpi(30f)
                 minimumHeight = dpi(30f)
                 setOnClickListener { v ->
@@ -1870,6 +1874,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         val w = if (landscape) sh else sw
         val h = if (landscape) sw else sh
         setMeasuredDimension(w, h)
+        // (the status bar fits portrait's width: the meter shorter there)
+        val meterW = dpi(if (landscape) 74f else 30f)
+        if (meter.layoutParams.width != meterW) meter.layoutParams = meter.layoutParams.apply { width = meterW }
         val side = side()
         val inner = w - 2 * side
         val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
