@@ -170,9 +170,11 @@ controls take no notice of it.
   drive) newest first, each with its first frame (made once, kept in the app's cache), its length,
   MLV version, size, frame, rate, codec, sound, date and where; All / Videos / Stills. A tap plays it (the
   player; Back returns to the browser); a hold asks to delete it (a recording with its .M00...
-  parts). A tap outside, ✕ or Back closes it. The camera and microphone are off while it's open
-  (the preview keeps its last frame): to and from the player, Android's camera and microphone chip
-  (and the clock with it) isn't shown again; it is once, as the browser closes.
+  parts). A tap outside, ✕ or Back closes it. While it's open the camera idles (the preview
+  keeps its last frame): no RAW, a small stream at its lowest rate and the microphone kept, so to
+  Android both stay in use and its camera and microphone chip, which brings the status bar and
+  clock over the app, isn't shown again as the camera resumes (to and from the player too). The
+  app gone to the background, the camera closes.
 - The recorded frame: corner marks and a centre cross. Full screen (a crop's format, under its
   choices: "Full screen"; or a pinch out, in to leave): the recorded part as large as the screen
   takes, the rest round it dimmed as far as the screen goes.

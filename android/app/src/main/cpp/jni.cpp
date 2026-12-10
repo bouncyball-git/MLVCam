@@ -142,6 +142,14 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_open(JNIEnv* env, jclass, 
     return JNI_TRUE;
 }
 
+// The camera idle: no RAW frames, the device kept open with a small stream, the microphone kept
+// (open() of it again resumes: to Android both still in use, so no privacy chip, and its status
+// bar, as it resumes)
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_standby(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    if (gCamera) gCamera->standby();
+}
+
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_close(JNIEnv*, jclass) {
     std::lock_guard<std::mutex> lk(gMutex);
     gCamera.reset();

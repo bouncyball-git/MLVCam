@@ -150,6 +150,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        application.registerActivityLifecycleCallbacks(appGone)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.main)
         prefs = getSharedPreferences("mlvcam", Context.MODE_PRIVATE)
@@ -593,11 +594,14 @@ class MainActivity : Activity() {
         if (forcedTurn != null) { forcedTurn = null; intent.removeExtra("turn") }
         ui.removeCallbacks(statusTick)
         stopPull()
-        closeCamera()
+        // (to the player, from the browser: kept idle, see standbyCamera; closed as the app goes)
+        if (!standby) closeCamera()
         super.onPause()
     }
 
     override fun onDestroy() {
+        application.unregisterActivityLifecycleCallbacks(appGone)
+        closeCamera()   // (an idle one too)
         hud.filesPanel.release()
         worker.shutdown()
         preview.release()
@@ -787,13 +791,14 @@ class MainActivity : Activity() {
     private fun openIfReady() {
         val surface = preview.cameraSurface
         val ps = previewSize
-        // (not with the browser open: the camera's off while browsing, and so through the player
-        // and back, else Android's camera and microphone chip, with its clock, at each return)
+        // (not with the browser open: the camera's idle while browsing, and so through the player
+        // and back; see standbyCamera)
         if (!resumed || surface == null || ps == null || cameraOpen || cameras.isEmpty() || hud.filesOpen) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         val cam = cameras[cameraIndex]
         val (w, h, f) = Triple(size.width, size.height, fps)
         cameraOpen = true
+        standby = false   // (the same camera: its device taken up again)
         // (the preview keeps its last frame until the new session's first, then takes its shape)
         preview.beginSwitch()
         worker.execute {
@@ -817,8 +822,37 @@ class MainActivity : Activity() {
         }
     }
 
+    // The camera idle while browsing (and in the player, and back): no RAW frames, the device kept
+    // open with a small stream, the microphone kept. To Android both are still in use: no new
+    // privacy event as it resumes, so no chip
+    // and none of the status bar Android forces over the app with it (SystemUI shows them as a
+    // camera or microphone starts, unless the same came back within 3 s). Closed for good as the
+    // app goes to the background (appGone) or closes the camera otherwise.
+    private var standby = false
+    private var started = 0   // (the app's activities on screen: none, it's gone to the background)
+
+    private val appGone = object : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityStarted(a: android.app.Activity) { started++ }
+        override fun onActivityStopped(a: android.app.Activity) {
+            if (--started <= 0) { started = 0; if (standby) closeCamera() }
+        }
+        override fun onActivityCreated(a: android.app.Activity, b: Bundle?) {}
+        override fun onActivityResumed(a: android.app.Activity) {}
+        override fun onActivityPaused(a: android.app.Activity) {}
+        override fun onActivitySaveInstanceState(a: android.app.Activity, b: Bundle) {}
+        override fun onActivityDestroyed(a: android.app.Activity) {}
+    }
+
+    private fun standbyCamera() {
+        if (!cameraOpen || recording || saving) return
+        cameraOpen = false
+        standby = true
+        worker.execute { Native.standby() }
+    }
+
     private fun closeCamera() {
-        if (!cameraOpen) return
+        if (!cameraOpen && !standby) return
+        standby = false
         cameraOpen = false
         val wasRecording = recording
         recording = false
@@ -1458,7 +1492,7 @@ class MainActivity : Activity() {
 
     private fun openFiles() {
         hud.openFiles()
-        closeCamera()   // (its preview keeps the last frame; back on as the browser closes)
+        standbyCamera()   // (its preview keeps the last frame; back on as the browser closes)
         if (Build.VERSION.SDK_INT >= 33 && filesBack == null) {
             val cb = android.window.OnBackInvokedCallback { hud.closeFiles() }
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)

@@ -645,6 +645,82 @@ bool Camera::ApplyExposure(std::string* error) {
     return true;
 }
 
+// RAW and the preview ended, the device kept open with a stream of small frames at its lowest
+// rate, dropped as they come, and the microphone kept on: Android counts a camera in use only
+// while it streams, and as a camera or microphone starts being used again (after 3 s) SystemUI
+// shows its privacy chip and forces the status bar over the app with it. An open() of the same
+// camera takes it up again. (Recording: nothing.)
+void Camera::standby() {
+    if (recording_) return;
+    CloseSession();
+    if (!device_) return;
+    if (AImageReader_new(320, 240, AIMAGE_FORMAT_YUV_420_888, 3, &idleReader_) != AMEDIA_OK) {
+        idleReader_ = nullptr;
+        LOGE("standby: no reader");
+        return;
+    }
+    idleListener_.context = this;
+    idleListener_.onImageAvailable = OnIdleImage;
+    idleOpen_ = true;
+    AImageReader_setImageListener(idleReader_, &idleListener_);
+    AImageReader_getWindow(idleReader_, &idleWindow_);
+    ANativeWindow_acquire(idleWindow_);
+    ACaptureSessionOutputContainer_create(&idleOutputs_);
+    ACaptureSessionOutput_create(idleWindow_, &idleOutput_);
+    ACaptureSessionOutputContainer_add(idleOutputs_, idleOutput_);
+    camera_status_t st = ACameraDevice_createCaptureRequest(device_, TEMPLATE_PREVIEW, &idleRequest_);
+    if (st == ACAMERA_OK) {
+        ACameraOutputTarget_create(idleWindow_, &idleTarget_);
+        ACaptureRequest_addTarget(idleRequest_, idleTarget_);
+        // (the lowest rate it has: the lowest top, then the lowest bottom)
+        int range[2] = {0, 0};
+        for (const auto& [lo, hi] : fpsRanges_)
+            if (!range[1] || hi < range[1] || (hi == range[1] && lo < range[0])) range[0] = lo, range[1] = hi;
+        if (range[1]) ACaptureRequest_setEntry_i32(idleRequest_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, range);
+        idleCallbacks_ = {this, OnSessionClosed, OnSessionReady, OnSessionActive};
+        st = ACameraDevice_createCaptureSession(device_, idleOutputs_, &idleCallbacks_, &idleSession_);
+        if (st != ACAMERA_OK) idleSession_ = nullptr;
+        else st = ACameraCaptureSession_setRepeatingRequest(idleSession_, nullptr, 1, &idleRequest_, nullptr);
+        LOGI("standby: %dx%d at %d-%d fps (%d)", 320, 240, range[0], range[1], int(st));
+    }
+    if (st != ACAMERA_OK) LOGE("standby: no stream (%d)", int(st));
+}
+
+void Camera::OnIdleImage(void* self, AImageReader* reader) {
+    auto* c = static_cast<Camera*>(self);
+    std::lock_guard<std::mutex> busy(c->idleMutex_);
+    if (!c->idleOpen_) return;   // (closing: see CloseSession's reader)
+    AImage* image = nullptr;
+    while (AImageReader_acquireNextImage(reader, &image) == AMEDIA_OK && image) AImage_delete(image), image = nullptr;
+}
+
+void Camera::CloseIdle() {
+    if (idleSession_) {
+        ACameraCaptureSession_stopRepeating(idleSession_);
+        ACameraCaptureSession_close(idleSession_);
+        idleSession_ = nullptr;
+    }
+    if (idleRequest_) {
+        if (idleTarget_) ACaptureRequest_removeTarget(idleRequest_, idleTarget_);
+        ACaptureRequest_free(idleRequest_);
+        idleRequest_ = nullptr;
+    }
+    if (idleTarget_) ACameraOutputTarget_free(idleTarget_), idleTarget_ = nullptr;
+    if (idleOutputs_) {
+        if (idleOutput_) ACaptureSessionOutputContainer_remove(idleOutputs_, idleOutput_);
+        ACaptureSessionOutputContainer_free(idleOutputs_);
+        idleOutputs_ = nullptr;
+    }
+    if (idleOutput_) ACaptureSessionOutput_free(idleOutput_), idleOutput_ = nullptr;
+    if (idleWindow_) ANativeWindow_release(idleWindow_), idleWindow_ = nullptr;
+    if (idleReader_) {
+        idleOpen_ = false;
+        { std::lock_guard<std::mutex> lk(idleMutex_); }
+        AImageReader_delete(idleReader_);
+        idleReader_ = nullptr;
+    }
+}
+
 void Camera::close() {
     if (recording_) stopRecording(nullptr);
     sound_.stop();
@@ -654,6 +730,7 @@ void Camera::close() {
 
 // the session, its request, outputs and RAW reader; the device and the microphone kept
 void Camera::CloseSession() {
+    CloseIdle();
     if (session_) {
         ACameraCaptureSession_stopRepeating(session_);
         ACameraCaptureSession_close(session_);

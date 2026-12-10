@@ -116,6 +116,9 @@ public:
               int rawWidth, int rawHeight, std::string* error);
     // The RAW16 stream and the preview (its window: a Surface's, sized by the app), repeating
     bool startPreview(ANativeWindow* preview, std::string* error);
+    // RAW and preview ended, the device kept with a small stream of its own, the microphone on (to
+    // Android both still in use: no privacy chip as open() of it again takes it up)
+    void standby();
     void close();
 
     bool startRecording(const std::string& path, const RecordOptions& options, std::string* error);
@@ -205,6 +208,8 @@ private:
     void StillLoop();
     void SetError(const std::string& e);
     void CloseSession();
+    void CloseIdle();
+    static void OnIdleImage(void* self, AImageReader* reader);
     int PictureRotation() const;
 
     ACameraManager* manager_ = nullptr;
@@ -258,6 +263,18 @@ private:
     // (the RAW reader's frames taken while it's open; held while a frame's callback runs)
     std::atomic<bool> readerOpen_{false};
     std::mutex imageMutex_;
+    // standby's stream: small frames, let go of as they come (to Android, the camera still in use)
+    AImageReader* idleReader_ = nullptr;
+    AImageReader_ImageListener idleListener_{};
+    ANativeWindow* idleWindow_ = nullptr;
+    ACaptureSessionOutputContainer* idleOutputs_ = nullptr;
+    ACaptureSessionOutput* idleOutput_ = nullptr;
+    ACameraOutputTarget* idleTarget_ = nullptr;
+    ACaptureRequest* idleRequest_ = nullptr;
+    ACameraCaptureSession* idleSession_ = nullptr;
+    ACameraCaptureSession_stateCallbacks idleCallbacks_{};
+    std::atomic<bool> idleOpen_{false};
+    std::mutex idleMutex_;
     bool ois_ = true;
     WhiteBalance wb_;
     // (the callbacks' and the request's: a temperature's neutral, else none; the camera's colour

@@ -11,6 +11,8 @@ object Native {
 
     // physicalId: one of the camera's lenses (its streams from it alone), "": the camera as listed
     @JvmStatic external fun open(id: String, physicalId: String, make: String, model: String, fps: Int, rawWidth: Int, rawHeight: Int, preview: Surface?): Boolean
+    // The camera idle (no RAW frames; a small stream, the microphone kept): open() of it again resumes
+    @JvmStatic external fun standby()
     @JvmStatic external fun close()
     @JvmStatic external fun rawSize(): IntArray
     @JvmStatic external fun startRecording(path: String, cropWidth: Int, cropHeight: Int, shiftX: Int, shiftY: Int, bin: Int, codec: Int, nativeMeta: Boolean,
