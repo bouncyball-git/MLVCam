@@ -1644,9 +1644,6 @@ class MainActivity : Activity() {
             // (the back ones by their zoom, the front ones whole: "front 18mm")
             // (as in its choices: zoom and 35 mm equivalent, "1× 24mm")
             cameras.getOrNull(cameraIndex)?.let { line.add(Seg(it.label, "lens", samples = cameras.map { c -> c.label })) }
-            // (always there: a lens without it says so)
-            line.add(Seg(if (!modes.ois) "no OIS" else if (hud.ois.isChecked) "OIS" else "OIS off", "ois",
-                if (modes.ois && hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off", "no OIS")))
             area?.let { a ->
                 val mbs = estimateMBs(a[0], a[1], s.bits)
                 line.add(Seg("${a[0]}×${a[1]}", "format", samples = listOf("8888×8888")))
@@ -1671,6 +1668,9 @@ class MainActivity : Activity() {
                 info.add(Seg("⌖ " + focusScale.valueText, "focus", if (focusMode == 2) null else focusScale.valueColor,
                     samples = listOf("⌖ 888 cm", "⌖ 88.8 m", "⌖ 8.88 D")))
             }
+            // (the toolbar's last; always there: a lens without it says so)
+            line.add(Seg(if (!modes.ois) "no OIS" else if (hud.ois.isChecked) "OIS" else "OIS off", "ois",
+                if (modes.ois && hud.ois.isChecked) null else Look.DIM, samples = listOf("OIS off", "no OIS")))
             // (warnings: their own line, each as wide as it can say)
             if (magnify > 1) alerts.add(Seg(String.format(Locale.US, "MAGNIFIED ×%.0f", magnify), "rec", Look.WARN, samples = listOf("MAGNIFIED ×88")))
             if (s.recording && s.dropped > 0) alerts.add(Seg("${s.dropped} DROPPED", "rec", Look.WARN, samples = listOf("88888 DROPPED")))
