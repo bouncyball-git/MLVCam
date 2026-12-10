@@ -302,7 +302,7 @@ private:
     ACameraCaptureSession_stateCallbacks idleCallbacks_{};
     std::atomic<bool> idleOpen_{false};
     std::mutex idleMutex_;
-    bool ois_ = true;
+    std::atomic<bool> ois_{true};   // (the results' thread reads it, for its log)
     WhiteBalance wb_;
     // (the callbacks' and the request's: a temperature's neutral, else none; the camera's colour
     // transform lately, for the preview of a temperature)

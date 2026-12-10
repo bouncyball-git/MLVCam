@@ -1583,8 +1583,12 @@ class MainActivity : Activity() {
             worker.execute {
                 if (!Native.startRecording(path, a[0], a[1], sx, sy, 1, c, v21, ring, split, recordDest?.drive)) {
                     val e = Native.lastError()
-                    recording = false
-                    ui.post { recordButton.isActivated = false; setModeControls(true); toast("Record: $e") }
+                    ui.post {   // (the screen's state on its thread: a tap meanwhile saw it recording)
+                        recording = false
+                        recordButton.isActivated = false
+                        setModeControls(true)
+                        toast("Record: $e")
+                    }
                 }
             }
         }
@@ -1614,6 +1618,8 @@ class MainActivity : Activity() {
         setModeControls(true)
         // (its sound once the recording has let the microphone go: stopRecording does at once)
         ui.postDelayed({ beeps.recordStop() }, 150)
+        val path = recordPath   // (this one's: the next may start as soon as it's saved)
+        val where = recordDest ?: dest
         worker.execute {   // (after a start still queued)
             Thread {
                 val t0 = System.nanoTime()
@@ -1621,8 +1627,6 @@ class MainActivity : Activity() {
                 val e = if (ok) "" else Native.lastError()
                 Log.i(TAG, "stop took ${(System.nanoTime() - t0) / 1000000} ms")
                 saving = false
-                val path = recordPath
-                val where = recordDest ?: dest
                 ui.post {
                     if (path.isNotEmpty() && where.drive == null) scan(path)
                     toast(if (ok) "Saved in ${where.label}: DCIM/MLVCam" else "Recording failed: $e")

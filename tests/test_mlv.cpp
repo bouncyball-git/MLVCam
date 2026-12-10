@@ -306,6 +306,56 @@ static void TestWhiteBalance() {
 
 // A part that can't be started (the drive full, gone): the parts before it still finished, their
 // counts and the number of files in their headers
+// A damaged uncompressed frame (its data shorter than its size needs): the file refused as it's
+// opened (readFrame unpacks without looking again)
+static void TestShortFrame(const std::string& dir) {
+    SynthOptions o;
+    o.width = 64;
+    o.height = 32;
+    o.bitsPerPixel = 12;
+    o.frames = 3;
+    const std::string path = dir + "/SHORT.MLV";
+    std::string error;
+    CHECK(writeSynthetic(path, o, &error));
+    // the first VIDF's frameSpace made all but 4 bytes of it
+    std::vector<uint8_t> file;
+    {
+        FILE* f = std::fopen(path.c_str(), "rb");
+        CHECK(f != nullptr);
+        if (!f) return;
+        uint8_t b[4096];
+        for (size_t n; (n = std::fread(b, 1, sizeof b, f)) > 0;) file.insert(file.end(), b, b + n);
+        std::fclose(f);
+    }
+    bool damaged = false;
+    for (size_t at = 0; at + sizeof(mlv_hdr_t) <= file.size();) {
+        mlv_hdr_t h;
+        std::memcpy(&h, file.data() + at, sizeof h);
+        if (h.blockSize < sizeof h) break;
+        if (std::memcmp(h.blockType, "VIDF", 4) == 0) {
+            mlv_vidf_hdr_t v;
+            std::memcpy(&v, file.data() + at, sizeof v);
+            v.frameSpace = uint32_t(v.blockSize - sizeof v - 4);
+            std::memcpy(file.data() + at, &v, sizeof v);
+            damaged = true;
+            break;
+        }
+        at += h.blockSize;
+    }
+    CHECK(damaged);
+    {
+        FILE* f = std::fopen(path.c_str(), "wb");
+        CHECK(f != nullptr);
+        if (!f) return;
+        std::fwrite(file.data(), 1, file.size(), f);
+        std::fclose(f);
+    }
+    Reader r;
+    CHECK(!r.open(path, &error, false));
+    CHECK(error.find("shorter than an uncompressed frame") != std::string::npos);
+    std::remove(path.c_str());
+}
+
 static void TestSplitFailure(const std::string& dir) {
     SynthOptions o;
     o.width = 64;
@@ -360,6 +410,7 @@ int main(int argc, char** argv) {
     TestRecording(dir, MetaForm::Debg, 0, false, 12, 2, 1.0);          // lossy LJ92 ("small"), MLV-App's
     TestLj92Limit();
     TestSplitFailure(dir);
+    TestShortFrame(dir);
     // A split recording opened through a callback (as a drive's documents are): each file asked for
     // by name, the same frames as by path
     {

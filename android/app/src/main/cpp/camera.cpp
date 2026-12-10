@@ -1439,7 +1439,8 @@ void Camera::StillLoop() {
             std::unique_lock<std::mutex> lk(mutex_);
             int64_t waitedSince = 0;
             for (;;) {
-                if (stillQuit_) return;
+                // (closing: those whose frame was taken still written, the rest dropped)
+                if (stillQuit_ && (stills_.empty() || stills_.front().timestamp < 0)) return;
                 if (!stills_.empty() && stills_.front().timestamp == -2) {   // the camera closed first
                     stills_.pop_front();
                     continue;
@@ -1449,7 +1450,8 @@ void Camera::StillLoop() {
                     for (const auto& r : results_)
                         if (r.sensorTimestamp == ts) meta = r, haveMeta = true;
                     if (!waitedSince) waitedSince = Now();
-                    if (haveMeta || Now() - waitedSince > 1'000'000'000) break;   // (without: a second on)
+                    // (without: a second on, or at once when closing: no more results come)
+                    if (haveMeta || stillQuit_ || Now() - waitedSince > 1'000'000'000) break;
                 }
                 stillCv_.wait_for(lk, std::chrono::milliseconds(50));
             }
