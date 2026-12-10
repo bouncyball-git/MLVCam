@@ -128,20 +128,31 @@ void Player::Worker() {
     }
 }
 
-bool Player::Show(const Picture& p) {
-    if (!window_ || p.rgba.empty()) return false;
+// A picture to the window, mutex_ let go while it's drawn (a seek meanwhile: the caller sees
+// target_ moved)
+void Player::Show(const std::shared_ptr<Picture>& p, std::unique_lock<std::mutex>& lk) {
+    lk.unlock();
+    {
+        std::lock_guard<std::mutex> wl(windowMutex_);
+        Draw(*p);
+        if (!p->rgba.empty()) last_ = p;
+    }
+    lk.lock();
+}
+
+void Player::Draw(const Picture& p) {
+    if (!window_ || p.rgba.empty()) return;
     if (p.width != windowWidth_ || p.height != windowHeight_) {   // (half or full: the buffers' size)
         ANativeWindow_setBuffersGeometry(window_, p.width, p.height, WINDOW_FORMAT_RGBA_8888);
         windowWidth_ = p.width;
         windowHeight_ = p.height;
     }
     ANativeWindow_Buffer b;
-    if (ANativeWindow_lock(window_, &b, nullptr) != 0) return false;
+    if (ANativeWindow_lock(window_, &b, nullptr) != 0) return;
     const int w = std::min(p.width, int(b.width)), h = std::min(p.height, int(b.height));
     for (int y = 0; y < h; ++y)
         std::memcpy(static_cast<uint32_t*>(b.bits) + size_t(y) * b.stride, p.rgba.data() + size_t(y) * p.width, size_t(w) * 4);
     ANativeWindow_unlockAndPost(window_);
-    return true;
 }
 
 int64_t Player::SampleOf(int frame) const {
@@ -170,12 +181,14 @@ void Player::PresentWithSound(std::unique_lock<std::mutex>& lk) {
     auto it = ready_.find(target_);
     if (shown_ != target_ && it != ready_.end()) {
         const int64_t now = Now();
-        Show(*it->second);
-        if (!it->second->rgba.empty()) last_ = it->second;
+        const int frame = target_;
+        const std::shared_ptr<Picture> p = it->second;   // (a copy: ready_ may drop it meanwhile)
+        Show(p, lk);
         fullShown_ = false;
-        shown_ = target_;
+        shown_ = frame;
         shownTimes_.push_back(now);
         if (shownTimes_.size() > 64) shownTimes_.erase(shownTimes_.begin());
+        if (target_ != frame || quit_ || !playing_) return;   // (moved, paused or ended meanwhile)
     }
     if (shown_ == target_ && target_ + 1 >= info_.frames) {   // (the end)
         playing_ = false;
@@ -196,9 +209,9 @@ void Player::Presenter() {
             continue;
         }
         if (!playing_ && !showNeeded_ && fullPicture_ && fullFrame_ == shown_ && !fullShown_) {   // (paused: full size)
-            Show(*fullPicture_);
-            last_ = fullPicture_;
-            fullShown_ = true;
+            fullShown_ = true;   // (before: another made meanwhile clears it, and is shown)
+            const std::shared_ptr<Picture> p = fullPicture_;
+            Show(p, lk);
             continue;
         }
         auto it = ready_.find(target_);
@@ -211,14 +224,15 @@ void Player::Presenter() {
             cv_.wait_for(lk, std::chrono::nanoseconds(due_ - now));
             continue;
         }
-        std::shared_ptr<Picture> p = it->second;
-        Show(*p);
-        if (!p->rgba.empty()) last_ = p;
+        const std::shared_ptr<Picture> p = it->second;
+        const int frame = target_;
+        Show(p, lk);
         fullShown_ = false;
-        shown_ = target_;
-        showNeeded_ = false;
+        shown_ = frame;
         shownTimes_.push_back(now);
         if (shownTimes_.size() > 64) shownTimes_.erase(shownTimes_.begin());
+        if (target_ != frame) continue;   // (a seek while it was drawn: that one next)
+        showNeeded_ = false;
         if (playing_ && !sound_) {   // (with sound: its clock moves on, PresentWithSound)
             if (target_ + 1 < info_.frames) {
                 ++target_;
@@ -234,7 +248,7 @@ void Player::Presenter() {
 }
 
 void Player::setWindow(ANativeWindow* window) {
-    std::lock_guard<std::mutex> lk(mutex_);
+    std::lock_guard<std::mutex> wl(windowMutex_);
     if (window_) ANativeWindow_release(window_);
     window_ = window;   // (ANativeWindow_fromSurface's reference, kept)
     windowWidth_ = windowHeight_ = 0;
@@ -242,7 +256,7 @@ void Player::setWindow(ANativeWindow* window) {
     ANativeWindow_setBuffersGeometry(window_, info_.pictureWidth, info_.pictureHeight, WINDOW_FORMAT_RGBA_8888);
     windowWidth_ = info_.pictureWidth;
     windowHeight_ = info_.pictureHeight;
-    if (last_) Show(*last_);
+    if (last_) Draw(*last_);
 }
 
 void Player::play(bool on) {

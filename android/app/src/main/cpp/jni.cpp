@@ -17,6 +17,7 @@
 #include <atomic>
 #include <memory>
 #include <vector>
+#include <map>
 #include <mutex>
 #include <thread>
 #include <cctype>
@@ -619,13 +620,32 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_mlvThumb(JNIEnv* env, jcl
 }
 
 // MLVCam's own still (a DNG it wrote), read for the player's renderer: {width, height} of its
-// picture at full size, upright (null: not one of ours, or unreadable: Android's decoder then).
-// Kept for stillRender. `opener`: a drive's (the file by its name in the folder).
+// picture at full size, upright, and its id (null: not one of ours, or unreadable: Android's
+// decoder then). Kept by its id (each player screen its own) for stillRender, or stillClose.
+// `opener`: a drive's (the file by its name in the folder).
+}  // extern "C"
+
 namespace {
+struct OpenStill {
+    std::unique_ptr<mlvcam::dng::RawStill> still;
+    mlvcam::play::Look look;
+};
 std::mutex gStillMutex;
-std::unique_ptr<mlvcam::dng::RawStill> gStill;
-mlvcam::play::Look gStillLook;
+std::map<int, OpenStill> gStills;
+int gStillId = 0;
+
+OpenStill TakeStill(int id) {
+    std::lock_guard<std::mutex> lk(gStillMutex);
+    OpenStill s;
+    auto it = gStills.find(id);
+    if (it == gStills.end()) return s;
+    s = std::move(it->second);
+    gStills.erase(it);
+    return s;
+}
 }  // namespace
+
+extern "C" {
 
 JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillOpen(JNIEnv* env, jclass, jstring path, jobject opener) {
     const std::string p = Str(env, path);
@@ -659,24 +679,30 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillOpen(JNIEnv* env, jc
     l.rotation = s->rotation;
     int w = 0, h = 0;
     mlvcam::play::fullPictureSize(l, s->width, s->height, &w, &h);
+    int id;
     {
         std::lock_guard<std::mutex> lk(gStillMutex);
-        gStill = std::move(s);
-        gStillLook = std::move(l);
+        id = gStillId = gStillId % 1'000'000'000 + 1;
+        gStills[id] = {std::move(s), std::move(l)};
     }
-    const jint v[2] = {w, h};
-    jintArray a = env->NewIntArray(2);
-    env->SetIntArrayRegion(a, 0, 2, v);
+    const jint v[3] = {w, h, id};
+    jintArray a = env->NewIntArray(3);
+    env->SetIntArrayRegion(a, 0, 3, v);
     return a;
 }
 
-// The still stillOpen read, made into `bitmap` (ARGB_8888, its size), on four threads; then let go
-JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, jclass, jobject bitmap) {
-    std::lock_guard<std::mutex> lk(gStillMutex);
-    if (!gStill) return Fail("no still read");
-    std::unique_ptr<mlvcam::dng::RawStill> s = std::move(gStill);
+// A still stillOpen read, let go unrendered (no bitmap for it)
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_stillClose(JNIEnv*, jclass, jint id) { TakeStill(id); }
+
+// The still stillOpen read (its id), made into `bitmap` (ARGB_8888, its size), on four threads;
+// then let go
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, jclass, jint id, jobject bitmap) {
+    OpenStill o = TakeStill(id);
+    if (!o.still) return Fail("no still read");
+    const mlvcam::dng::RawStill* s = o.still.get();
+    const mlvcam::play::Look& look = o.look;
     int w = 0, h = 0;
-    mlvcam::play::fullPictureSize(gStillLook, s->width, s->height, &w, &h);
+    mlvcam::play::fullPictureSize(look, s->width, s->height, &w, &h);
     AndroidBitmapInfo info{};
     if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
         int(info.width) != w || int(info.height) != h || info.stride % 4)
@@ -690,10 +716,10 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, j
     std::vector<std::thread> parts;
     for (int k = 1; k < kParts; ++k)
         parts.emplace_back([&, k] {
-            mlvcam::play::renderFull(s->raw.data(), s->width, s->height, gStillLook, out, stride, k * rows,
+            mlvcam::play::renderFull(s->raw.data(), s->width, s->height, look, out, stride, k * rows,
                                      k + 1 < kParts ? (k + 1) * rows : -1);
         });
-    mlvcam::play::renderFull(s->raw.data(), s->width, s->height, gStillLook, out, stride, 0, rows);
+    mlvcam::play::renderFull(s->raw.data(), s->width, s->height, look, out, stride, 0, rows);
     for (auto& t : parts) t.join();
     AndroidBitmap_unlockPixels(env, bitmap);
     return JNI_TRUE;

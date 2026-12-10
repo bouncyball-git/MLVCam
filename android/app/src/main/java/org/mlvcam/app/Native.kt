@@ -73,10 +73,11 @@ object Native {
     // {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}
     @JvmStatic external fun playerInfo(): DoubleArray
     // MLVCam's own DNG still, developed as the player's frames (null: not one of ours, or
-    // unreadable): {width, height} of its picture at full size, upright; then stillRender into a
-    // bitmap of that size (ARGB_8888). `opener`: a drive's.
+    // unreadable): {width, height} of its picture at full size, upright, its id; then stillRender
+    // (the id) into a bitmap of that size (ARGB_8888), or stillClose. `opener`: a drive's.
     @JvmStatic external fun stillOpen(path: String, opener: FileOpener?): IntArray?
-    @JvmStatic external fun stillRender(bitmap: android.graphics.Bitmap): Boolean
+    @JvmStatic external fun stillRender(id: Int, bitmap: android.graphics.Bitmap): Boolean
+    @JvmStatic external fun stillClose(id: Int)
     // A recording's or a still's information: lines "#Section" and "label\tvalue"
     @JvmStatic external fun fileInfo(path: String, opener: FileOpener?): String
     @JvmStatic external fun playerText(): String   // codec, camera and MLVI's version ("v2.0"), a line each

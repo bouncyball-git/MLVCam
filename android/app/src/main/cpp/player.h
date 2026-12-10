@@ -63,7 +63,8 @@ private:
     void MakeFull(int frame);   // (a worker's, mutex_ not held)
     void Worker();
     void Presenter();
-    bool Show(const Picture& p);   // (under mutex_)
+    void Show(const std::shared_ptr<Picture>& p, std::unique_lock<std::mutex>& lk);   // (lets mutex_ go meanwhile)
+    void Draw(const Picture& p);   // (under windowMutex_)
     void PresentWithSound(std::unique_lock<std::mutex>& lk);
     int64_t SampleOf(int frame) const;   // a frame's sound sample (its capture time)
     void StartSound();                   // (under mutex_: from target_)
@@ -85,14 +86,17 @@ private:
     int ahead_ = 8;     // frames decoded ahead of target_
     std::map<int, std::shared_ptr<Picture>> ready_;
     std::set<int> making_;
-    std::shared_ptr<Picture> last_;
     // paused: the shown frame at full size
     int fullFrame_ = -1;               // the frame fullPicture_ is of
     bool fullBusy_ = false, fullShown_ = false;
     std::shared_ptr<Picture> fullPicture_;
-    int windowWidth_ = 0, windowHeight_ = 0;   // the window's buffers'
     int fullWidth_ = 0, fullHeight_ = 0;
+    // the window, drawn into under a lock of its own: its buffer waits on the display, and nothing
+    // else waits on that (the UI's status and seeks, the decoders)
+    std::mutex windowMutex_;
     ANativeWindow* window_ = nullptr;
+    int windowWidth_ = 0, windowHeight_ = 0;   // the window's buffers'
+    std::shared_ptr<Picture> last_;            // the latest drawn (for a new window)
     int64_t due_ = 0;
     // figures
     std::vector<int64_t> shownTimes_;

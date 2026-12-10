@@ -510,8 +510,10 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             val t0 = System.nanoTime()
             val size = Native.stillOpen(path ?: name, if (path == null && tree != null) Drive(contentResolver, tree).reader() else null)
             val ours = size?.let { s ->
-                val b = android.graphics.Bitmap.createBitmap(s[0], s[1], android.graphics.Bitmap.Config.ARGB_8888)
-                if (Native.stillRender(b)) b else null
+                // (no memory for it: Android's decoder, smaller)
+                val b = runCatching { android.graphics.Bitmap.createBitmap(s[0], s[1], android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull()
+                if (b == null) Native.stillClose(s[2])
+                if (b != null && Native.stillRender(s[2], b)) b else null
             }
             if (ours == null) android.util.Log.i("MLVCam", "still $name: Android's decoder (${Native.lastError()})")
             val upright = ours ?: androidStill(name, path, doc) ?: return@Thread
