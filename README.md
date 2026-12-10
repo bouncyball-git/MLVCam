@@ -343,7 +343,7 @@ magnifier and the grid right); the balloon says "Assist" always, dim while none 
   the clipped left out).
 - **Focus peaking**: off (the default), **red**, **green**, **yellow** or **white**, over all the
   rest (the preview's shader): the stream's luminance through a 3 x 3 Sobel filter, at its own
-  texel, the edges past the **level** marked (Low 1.0, Mid 0.7 (the default), High 0.5 of the
+  texel, the edges past the **level** marked (Low 1.4, Mid 1.0 (the default), High 0.7 of the
   gradient). From the stream, not the RAW: the raw frame's cells are too coarse for an edge, and
   the magnifier's RAW window is only its part; sharpening in the stream makes edges a little
   stronger, the same for all, so what's in focus is still what's marked most. In the dark, the

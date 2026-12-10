@@ -47,7 +47,7 @@ object Assist {
     val PEAK_RGB = arrayOf(floatArrayOf(0f, 0f, 0f), floatArrayOf(1f, 0.15f, 0.1f), floatArrayOf(0.2f, 1f, 0.2f),
         floatArrayOf(1f, 0.92f, 0f), floatArrayOf(1f, 1f, 1f))
     val PEAK_LEVELS = listOf("Low", "Mid", "High")
-    val PEAK_AT = floatArrayOf(1.0f, 0.7f, 0.5f)
+    val PEAK_AT = floatArrayOf(1.4f, 1.0f, 0.7f)
     // middle grey, stops under the clip (false colour's green, the scopes' grey line)
     val GREYS = listOf("2½", "3½", "4½")
     val GREY_AT = floatArrayOf(-2.5f, -3.5f, -4.5f)
