@@ -110,6 +110,8 @@ class MainActivity : Activity() {
     private var gridIndex = 0   // (Assist.GRIDS)
     private var spiralWay = 0   // (the golden spiral's: 0..3)
     private var magnifier = 0   // (Assist.MAGNIFIERS: 0 from the RAW, 1 Android's)
+    private var peaking = 0     // (Assist.PEAKING: 0 off, else its colour)
+    private var peakLevel = 1   // (Assist.PEAK_LEVELS)
     private var scopesSent = ""   // (the camera's sounds)
     // (a focus asked for, by a tap or AF-S: its sound as it's found, or not; never while recording)
     private var focusAskedAt = 0L
@@ -290,9 +292,13 @@ class MainActivity : Activity() {
         gridIndex = prefs.getInt("grid", 0).coerceIn(0, Assist.GRIDS.size - 1)
         spiralWay = prefs.getInt("spiral", 0).coerceIn(0, 3)
         magnifier = prefs.getInt("magnifier", 0).coerceIn(0, Assist.MAGNIFIERS.size - 1)
+        peaking = prefs.getInt("peaking", 0).coerceIn(0, Assist.PEAKING.size - 1)
+        peakLevel = prefs.getInt("peakLevel", 1).coerceIn(0, Assist.PEAK_LEVELS.size - 1)
         hud.onAssist = {
-            hud.openAssist(aid, zebraIndex, greyIndex, scopeKind, gridIndex, spiralWay, magnifier) { a, z, g, k, d, sp, m ->
-                aid = a; zebraIndex = z; greyIndex = g; scopeKind = k; gridIndex = d; spiralWay = sp
+            hud.openAssist(AssistPanel.Choices(aid, zebraIndex, greyIndex, scopeKind, gridIndex, spiralWay, magnifier, peaking, peakLevel)) { c ->
+                val m = c.magnifier
+                aid = c.aid; zebraIndex = c.zebra; greyIndex = c.grey; scopeKind = c.scope; gridIndex = c.grid; spiralWay = c.spiral
+                peaking = c.peaking; peakLevel = c.peakLevel
                 // (another magnifier while magnified: the same part, by the other)
                 if (m != magnifier) {
                     magnifier = m
@@ -1401,11 +1407,13 @@ class MainActivity : Activity() {
     // The aids and scopes as chosen: the preview's, the scope's, the camera's; kept
     private fun applyAssist() {
         preview.setAid(aid, Assist.ZEBRA_AT[zebraIndex], Assist.GREY_AT[greyIndex])
+        preview.setPeaking(if (peaking > 0) Assist.PEAK_RGB[peaking] else null, Assist.PEAK_AT[peakLevel])
         hud.showScope(scopeKind, Assist.GREY_AT[greyIndex])
         overlay.grid = gridIndex
         overlay.spiral = spiralWay
         prefs.edit().putInt("aid", aid).putInt("zebra", zebraIndex).putInt("grey", greyIndex).putInt("scope", scopeKind)
-            .putInt("grid", gridIndex).putInt("spiral", spiralWay).putInt("magnifier", magnifier).apply()
+            .putInt("grid", gridIndex).putInt("spiral", spiralWay).putInt("magnifier", magnifier)
+            .putInt("peaking", peaking).putInt("peakLevel", peakLevel).apply()
         sendScopes()
     }
 
@@ -1834,7 +1842,8 @@ class MainActivity : Activity() {
             }
             info.add(Seg(if (mlv21) "MLV 2.1" else "MLV 2.0", "mlv", samples = listOf("MLV 2.1")))
             // (the status bar's, before Info: the exposure aid and scope on, or "Assist")
-            info.add(Seg(Assist.label(aid, scopeKind), "assist", if (aid == 0 && scopeKind == 0) Look.DIM else null, samples = Assist.LABEL_SAMPLES))
+            // (Assist: always so; dim while none of its aids is on)
+            info.add(Seg("Assist", "assist", if (aid == 0 && scopeKind == 0 && peaking == 0) Look.DIM else null))
             // (the rate measured and the data rate: one balloon)
             val rate = String.format(Locale.US, "%.1f fps", s.measuredFps)
             val area = recordArea()

@@ -7,6 +7,8 @@
 // drawn over it here, from the raw frames' overlay (core/scope: what is recorded, not this
 // processed stream): a texture of the raw frame's cells, sampled where the stream's picture is
 // (both the sensor's way; the stream a centred part of the raw frame, as CropOverlay's cover()).
+// Focus peaking over it all, from the stream itself: its luminance's edges (a Sobel filter), the
+// strong ones marked in a colour.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.mlvcam.app
@@ -74,6 +76,8 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
     // the aid (0 none, 1 zebras, 2 false colour), zebras' start (of the white level), middle grey
     // (stops under the clip); the raw frame's size; the overlay's texture, its latest
     private var aid = 0
+    private var peakRgb: FloatArray? = null   // (focus peaking's colour; null: off)
+    private var peakAt = 0.34f                // (the edge's strength it marks from)
     private var zebraAt = 0.98f
     private var greyAt = -3.5f
     private var rawW = 0
@@ -140,6 +144,14 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         zebraAt = zebra
         greyAt = grey
         if (mode == 0) scopeShown = false
+        draw()
+    }
+
+    // Focus peaking: the edges as strong as `at` (a Sobel filter's, of the stream's luminance) in
+    // the colour `rgb`; null: off
+    fun setPeaking(rgb: FloatArray?, at: Float) = gl.post {
+        peakRgb = rgb
+        peakAt = at
         draw()
     }
 
@@ -424,6 +436,14 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uGrey"), greyAt)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uDensity"), resources.displayMetrics.density)
         }
+        // focus peaking: the stream's texel (the buffer's own way, the sensor's), its colour, its level
+        val peak = peakRgb
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uPeak"), if (peak != null && shownW > 0) 1f else 0f)
+        if (peak != null && shownW > 0) {
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uTexel"), 1f / shownW, 1f / shownH)
+            GLES20.glUniform3f(GLES20.glGetUniformLocation(program, "uPeakRgb"), peak[0], peak[1], peak[2])
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uPeakAt"), peakAt)
+        }
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uImage"), 0)
         val aPos = GLES20.glGetAttribLocation(program, "aPos")
         val aUv = GLES20.glGetAttribLocation(program, "aUv")
@@ -475,7 +495,27 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
             uniform vec4 uWin;          // (the window's place in it, its size; R at its corner)
             uniform mat3 uMat;          // (white-balanced camera RGB to linear sRGB)
             uniform float uExposure;
+            uniform float uPeak;        // (focus peaking: 1 on)
+            uniform vec2 uTexel;        // (the stream's texel)
+            uniform vec3 uPeakRgb;
+            uniform float uPeakAt;
             varying vec2 vUv;
+            float Y(vec2 at) { return dot(texture2D(uImage, at).rgb, vec3(0.2126, 0.7152, 0.0722)); }
+            // the stream's edge here: its luminance's Sobel gradient
+            float edge(vec2 at) {
+                vec2 t = uTexel;
+                float a = Y(at + vec2(-t.x, -t.y)), b = Y(at + vec2(0.0, -t.y)), c = Y(at + vec2(t.x, -t.y));
+                float d = Y(at + vec2(-t.x, 0.0)), f = Y(at + vec2(t.x, 0.0));
+                float g = Y(at + vec2(-t.x, t.y)), h = Y(at + vec2(0.0, t.y)), i = Y(at + vec2(t.x, t.y));
+                float gx = (c + 2.0 * f + i) - (a + 2.0 * d + g);
+                float gy = (g + 2.0 * h + i) - (a + 2.0 * b + c);
+                return length(vec2(gx, gy));
+            }
+            // the picture so far, focus peaking over it
+            vec4 peaked(vec4 c) {
+                if (uPeak > 0.5 && edge(vUv) >= uPeakAt) c.rgb = uPeakRgb;
+                return c;
+            }
             // a value of the window (1: the clip, times its white balance gain)
             float F(vec2 q) {
                 vec4 t = texture2D(uRaw, (q + 0.5) / uWin.zw);
@@ -512,14 +552,14 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
                     vec3 r;
                     if (rawAt(vUv, r)) c = vec4(r, 1.0);
                 }
-                if (uAid < 0.5) { gl_FragColor = c; return; }
+                if (uAid < 0.5) { gl_FragColor = peaked(c); return; }
                 vec4 o = texture2D(uScope, (vUv - 0.5) * uCover + 0.5);
                 bool clipped = o.r > 0.996;
                 if (uAid < 1.5) {
                     // zebras: diagonal stripes, white from the level asked, red where clipped
                     float k = mod((gl_FragCoord.x + gl_FragCoord.y) / uDensity, 12.0);
                     if ((clipped || o.g >= uZebra) && k < 5.0) c.rgb = clipped ? vec3(1.0, 0.15, 0.1) : vec3(1.0);
-                    gl_FragColor = c;
+                    gl_FragColor = peaked(c);
                     return;
                 }
                 // false colour: stops under the clip; grey's the middle; the rest a grey picture
@@ -532,7 +572,7 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
                 else if (rel > -0.5 && rel < 0.5) v = vec3(0.25, 0.85, 0.25);
                 else if (st < -9.0) v = vec3(0.55, 0.1, 0.8);
                 else if (st < -8.0) v = vec3(0.15, 0.35, 1.0);
-                gl_FragColor = vec4(v, 1.0);
+                gl_FragColor = peaked(vec4(v, 1.0));
             }"""))
         GLES20.glLinkProgram(p)
         return p

@@ -311,10 +311,11 @@ at 60 fps).
 
 ### Exposure aids and scopes
 
-All from the RAW frames (`core/scope`), what is recorded, not the camera's processed preview: its
-tone curve, its gain, its own highlights and its corrections would give a clip, a band or a level
-that isn't the file's. The status bar's **Assist** opens their panel (portrait: one column;
-landscape: two, the exposure's rows left, the scope, grid and magnifier right):
+All but focus peaking from the RAW frames (`core/scope`), what is recorded, not the camera's
+processed preview: its tone curve, its gain, its own highlights and its corrections would give a
+clip, a band or a level that isn't the file's. The status bar's **Assist** opens their panel
+(portrait: one column; landscape: two, the exposure's rows and the scope left, peaking, the
+magnifier and the grid right); the balloon says "Assist" always, dim while none is on:
 
 - **Exposure**: off, **zebras** or **false colour**, over the preview (its shader, from a texture
   of the raw frame's cells; the stream and the raw frame both the sensor's way, so it falls where
@@ -340,6 +341,13 @@ landscape: two, the exposure's rows left, the scope, grid and magnifier right):
   centre, past white all three channels down together, the hue kept; Rec.709's curve, as Cb
   across and Cr up; the 75% bars' targets and the skin tone line; the darkest, under 8 stops, and
   the clipped left out).
+- **Focus peaking**: off (the default), **red**, **green**, **yellow** or **white**, over all the
+  rest (the preview's shader): the stream's luminance through a 3 x 3 Sobel filter, at its own
+  texel, the edges past the **level** marked (Low 1.0, Mid 0.7 (the default), High 0.5 of the
+  gradient). From the stream, not the RAW: the raw frame's cells are too coarse for an edge, and
+  the magnifier's RAW window is only its part; sharpening in the stream makes edges a little
+  stronger, the same for all, so what's in focus is still what's marked most. In the dark, the
+  noise speckles at High.
 - **Grid**, over the recorded frame (a crop's own, else the whole picture), thin and faint: off,
   **thirds**, **golden** (the phi grid: lines at 0.382 and 0.618), **diagonal** (corner to
   corner), **safe** (the 90% action-safe and 80% title-safe frames) or **spiral** (the golden

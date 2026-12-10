@@ -1,6 +1,7 @@
 // The exposure aids and scopes, all from the raw frames (core/scope: what is recorded, not the
 // camera's processed preview): zebras or false colour over the preview (PreviewView's shader, from
-// the frames' overlay), and one scope in a corner (a tap on it: the next): the histogram, the
+// the frames' overlay), focus peaking (the same shader, from the camera's preview picture: the
+// edges' strength is the lens's focus, which the raw frame's cells are too coarse for), and one scope in a corner (a tap on it: the next): the histogram, the
 // waveform, the RGB parade or the vectorscope. The Assist panel chooses them.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -37,16 +38,21 @@ object Assist {
 
     // the aids: none, zebras, false colour
     val AIDS = listOf("Off", "Zebras", "False colour")
-    val AID_SHORT = listOf("", "Zebra", "FC")
     // zebras from: of the white level, linear (the last: only the clipped)
     val ZEBRAS = listOf("95%", "98%", "Clipped")
     val ZEBRA_AT = floatArrayOf(0.95f, 0.98f, 0.985f)
+    // focus peaking: off or its colour; its level (the edge's strength it starts at: Low marks only
+    // the crispest, High more of them)
+    val PEAKING = listOf("Off", "Red", "Green", "Yellow", "White")
+    val PEAK_RGB = arrayOf(floatArrayOf(0f, 0f, 0f), floatArrayOf(1f, 0.15f, 0.1f), floatArrayOf(0.2f, 1f, 0.2f),
+        floatArrayOf(1f, 0.92f, 0f), floatArrayOf(1f, 1f, 1f))
+    val PEAK_LEVELS = listOf("Low", "Mid", "High")
+    val PEAK_AT = floatArrayOf(1.0f, 0.7f, 0.5f)
     // middle grey, stops under the clip (false colour's green, the scopes' grey line)
     val GREYS = listOf("2½", "3½", "4½")
     val GREY_AT = floatArrayOf(-2.5f, -3.5f, -4.5f)
     // the scope: none, histogram, waveform, parade, vectorscope
     val SCOPES = listOf("Off", "Histo", "Wave", "Parade", "Vector")
-    val SCOPE_SHORT = listOf("", "Histo", "Wave", "Parade", "Vector")
     val SCOPE_WHAT = intArrayOf(0, HISTOGRAM, WAVEFORM, PARADE, VECTOR)
     // the grid over the recorded frame: none, thirds, golden (the phi grid), the diagonals, the
     // safe areas (90% action, 80% title), the golden spiral (a tap on it again: turned, four ways)
@@ -56,19 +62,17 @@ object Assist {
     // (the camera's processed picture, zoomed)
     val MAGNIFIERS = listOf("RAW (GPU)", "Android")
 
-    // The status bar's balloon, short (the bar fits portrait): the scope on, else the aid, else
-    // "Assist" (the aid shows itself over the picture)
-    fun label(aid: Int, scope: Int): String =
-        SCOPE_SHORT.getOrNull(scope)?.ifEmpty { null } ?: AID_SHORT.getOrNull(aid)?.ifEmpty { null } ?: "Assist"
-    val LABEL_SAMPLES = listOf("Assist", "Parade", "Vector", "Zebra")
 }
 
 // The Assist panel: the aid (off, zebras, false colour), where zebras start, middle grey, the scope,
-// the grid, the magnifier. Portrait: a column; landscape (`landscape`): two, the exposure's left,
+// focus peaking and its level, the magnifier, the grid. Portrait: a column; landscape (`landscape`): two, the exposure's left,
 // the rest right (one column is taller than the screen's height there)
 class AssistPanel(context: Context) : LinearLayout(context) {
     var done: (() -> Unit)? = null
-    var changed: ((aid: Int, zebra: Int, grey: Int, scope: Int, grid: Int, spiral: Int, magnifier: Int) -> Unit)? = null
+    var changed: ((Choices) -> Unit)? = null
+    // (all of them, as chosen)
+    data class Choices(val aid: Int, val zebra: Int, val grey: Int, val scope: Int, val grid: Int, val spiral: Int,
+                       val magnifier: Int, val peaking: Int, val peakLevel: Int)
     private var aid = 0
     private var zebra = 1
     private var grey = 1
@@ -76,6 +80,8 @@ class AssistPanel(context: Context) : LinearLayout(context) {
     private var grid = 0
     private var spiral = 0   // (the spiral's way: 0..3)
     private var magnifier = 0
+    private var peaking = 0
+    private var peakLevel = 1
     private val rows = mutableListOf<Pair<List<TextView>, () -> Int>>()
     // each row: its name and its choices, together (laid out in one column or two)
     private val groups = mutableListOf<LinearLayout>()
@@ -95,13 +101,15 @@ class AssistPanel(context: Context) : LinearLayout(context) {
         row("Zebras from", Assist.ZEBRAS, { zebra }) { zebra = it }
         row("Middle grey, stops under clip", Assist.GREYS, { grey }) { grey = it }
         row("Scope (a tap on it: the next)", Assist.SCOPES, { scope }) { scope = it }
-        row("Grid (Spiral again: turned)", Assist.GRIDS, { grid }, { if (it == Assist.SPIRAL) spiral = (spiral + 1) % 4 }) { grid = it }
+        row("Focus peaking", Assist.PEAKING, { peaking }) { peaking = it }
+        row("Peaking level", Assist.PEAK_LEVELS, { peakLevel }) { peakLevel = it }
         row("Magnifier (a long press on the picture)", Assist.MAGNIFIERS, { magnifier }) { magnifier = it }
+        row("Grid (Spiral again: turned)", Assist.GRIDS, { grid }, { if (it == Assist.SPIRAL) spiral = (spiral + 1) % 4 }) { grid = it }
         addView(panelDone(context) { done?.invoke() })
         arrange()
     }
 
-    // the rows in one column (portrait) or two side by side, the first three left (landscape)
+    // the rows in one column (portrait) or two side by side, the exposure's left, focus's and the grid right (landscape)
     private fun arrange() {
         body.removeAllViews()
         for (c in columns) c.removeAllViews()
@@ -147,7 +155,7 @@ class AssistPanel(context: Context) : LinearLayout(context) {
                         pick(i)
                     }
                     show()
-                    changed?.invoke(aid, zebra, grey, scope, grid, spiral, magnifier)
+                    changed?.invoke(Choices(aid, zebra, grey, scope, grid, spiral, magnifier, peaking, peakLevel))
                 }
             }
         }
@@ -157,7 +165,10 @@ class AssistPanel(context: Context) : LinearLayout(context) {
         rows += chips to now
     }
 
-    fun set(aid: Int, zebra: Int, grey: Int, scope: Int, grid: Int, spiral: Int, magnifier: Int) {
+    fun set(c: Choices) {
+        val (aid, zebra, grey, scope, grid, spiral, magnifier, peaking, peakLevel) = c
+        this.peaking = peaking
+        this.peakLevel = peakLevel
         this.magnifier = magnifier
         this.grid = grid
         this.spiral = spiral

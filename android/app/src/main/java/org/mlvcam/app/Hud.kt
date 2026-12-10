@@ -1787,10 +1787,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         assistPanel.visibility = GONE
     }
 
-    fun openAssist(aid: Int, zebra: Int, grey: Int, scopeKind: Int, grid: Int, spiral: Int, magnifier: Int,
-                   changed: (Int, Int, Int, Int, Int, Int, Int) -> Unit) {
+    fun openAssist(now: AssistPanel.Choices, changed: (AssistPanel.Choices) -> Unit) {
         closePicker()
-        assistPanel.set(aid, zebra, grey, scopeKind, grid, spiral, magnifier)
+        assistPanel.set(now)
         assistPanel.changed = changed
         scrim.visibility = VISIBLE
         assistPanel.visibility = VISIBLE
