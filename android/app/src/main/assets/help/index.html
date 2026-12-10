@@ -268,7 +268,7 @@ the recorded part as large as the screen allows.</p>
     half the size of uncompressed. Opens everywhere.</td></tr>
   <tr><td><strong>LJ92 fine / small</strong></td><td>Lossy. The values are rounded to steps
     below the sensor's own noise (fine: half the noise, small: the full noise). Smaller files,
-    especially in bright scenes. Needs a recent MLV App or MLVRaw Lab.</td></tr>
+    especially in bright scenes. Needs a recent MLV App.</td></tr>
   <tr><td><strong>uncompressed</strong></td><td>No compression and almost no work for the phone,
     but the largest files.</td></tr>
 </table>
@@ -421,15 +421,16 @@ like a camera's card. The status shows its name and free space.</p>
 <p>Copy the whole <strong>DCIM/MLVCam</strong> folder, or a recording with all its
 <code>.M00</code>, <code>.M01</code>… parts.</p>
 <ul>
-  <li><strong>MLV files</strong> open in <strong>MLV App</strong> and <strong>MLVRaw Lab</strong>, and
-    in Magic Lantern's <code>mlv_dump</code>. They can export DNG sequences for DaVinci Resolve and
-    other editors, and ProRes and more.</li>
+  <li><strong>MLV files</strong> open in <strong>MLV App</strong> and in Magic
+    Lantern's <code>mlv_dump</code>. MLV App exports DNG sequences for DaVinci Resolve and other
+    editors, and ProRes and more.</li>
   <li><strong>DNG stills</strong> open in Lightroom, Camera Raw, darktable, RawTherapee and other raw
     developers.</li>
   <li><strong>MLV 2.0</strong> (the default) opens everywhere. The phone's extra details (colour per
     frame, lens shading, noise) are stored in blocks that every program skips. <strong>MLV 2.1</strong>
-    stores them in blocks of their own; MLVRaw Lab reads it, MLV App doesn't yet.</li>
-  <li><strong>Lossy LJ92</strong> (fine, small) needs a recent MLV App or MLVRaw Lab. Older versions
+    stores them in blocks of their own, for software that supports it (none is released yet; MLV
+    App doesn't read it), so keep MLV 2.0.</li>
+  <li><strong>Lossy LJ92</strong> (fine, small) needs a recent MLV App. Older versions
     show wrong tones.</li>
 </ul>
 
@@ -466,8 +467,8 @@ takes.</p>
 <p>MLVCam <span id="version">1.0.1</span>. Copyright © Bouncyball.</p>
 <p>Free software under the GNU General Public License, version 2 or later. Its MLV
 writer comes from Magic Lantern's; its LJ92 decoder library, liblj92, is MIT licensed.</p>
-<p class="dim">MLV is the Magic Lantern Video format. MLVCam is not affiliated with Magic Lantern,
-MLV App or MLVRaw Lab.</p>
+<p class="dim">MLV is the Magic Lantern Video format. MLVCam is not affiliated with Magic Lantern
+or MLV App.</p>
 
 <footer>MLVCam help · works offline</footer>
 </main>

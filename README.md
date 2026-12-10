@@ -3,7 +3,7 @@
 A raw video and stills camera for Android. MLVCam records the camera's raw output: the sensor's
 undeveloped Bayer data, without the phone's demosaicing, sharpening, noise reduction, tone curve or
 colour. Video is written as **MLV** (Magic Lantern Video) and stills as **DNG**, so the files open
-in MLV App, MLVRaw Lab, Magic Lantern's tools and any raw developer.
+in MLV App, Magic Lantern's tools and any raw developer.
 
 ## Contents
 
@@ -112,10 +112,11 @@ Or from a computer, with USB debugging on: `adb install -r MLVCam-<version>.apk`
 
 Copy the whole `DCIM/MLVCam` folder, or a recording with all its `.M00`, `.M01`… parts.
 
-- **MLV** opens in [MLV App](https://github.com/ilia3101/MLV-App), MLVRaw Lab and Magic Lantern's
-  `mlv_dump`. They export DNG sequences for DaVinci Resolve and other editors, and ProRes and more.
+- **MLV** opens in [MLV App](https://github.com/ilia3101/MLV-App) and Magic Lantern's
+  `mlv_dump`. MLV App exports DNG sequences for DaVinci Resolve and other editors, and ProRes and
+  more.
 - **DNG** stills open in Lightroom, Camera Raw, darktable, RawTherapee and other raw developers.
-- The lossy codecs (**LJ92 fine / small**) need a recent MLV App or MLVRaw Lab.
+- The lossy codecs (**LJ92 fine / small**) need a recent MLV App.
 
 ### MLV 2.0 and MLV 2.1
 
@@ -128,10 +129,10 @@ shading map. MLVCam stores them in two records of its own, **PCAM** (the camera,
 |---|---|---|
 | The file says | `v2.0` | `v2.1` |
 | The phone's records | inside `DEBG` blocks, which every MLV reader skips | as blocks of their own, `PCAM` and `PFRM` |
-| Opens in | every MLV reader: MLV App, MLVRaw Lab, `mlv_dump`, FFmpeg | MLVRaw Lab; MLV App, FFmpeg and other older readers don't read it yet |
+| Opens in | every MLV reader: MLV App, `mlv_dump`, FFmpeg | only software that supports MLV 2.1 (none released yet); MLV App and FFmpeg don't read it |
 
 The picture and sound are the same in both: only where the phone's metadata sits differs. Use
-**MLV 2.0** unless your software reads 2.1. The records are defined in
+**MLV 2.0**: MLV 2.1 is for software that supports it, and none is released yet. The records are defined in
 [doc/MLV-PHONE.md](doc/MLV-PHONE.md).
 
 ## Building
