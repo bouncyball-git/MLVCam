@@ -6,6 +6,15 @@ the recordings open in MLV-App, MLVRaw Lab and Magic Lantern's tools.
 
 GPL-2.0-or-later (its MLV writer comes from Magic Lantern's, GPLv2 or later).
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![The camera: the settings along the top, the histogram, a thirds grid, AF-C's focus box, the status bar](doc/screenshots/camera.jpg) | ![Manual focus: the distance wheel round the record and still buttons, focus marks on it, the histogram's clipping](doc/screenshots/manual-focus.jpg) |
+| The camera, in landscape: the histogram, a thirds grid, AF-C | Manual focus: the distance wheel and its focus marks |
+| ![The files: the recordings and stills, newest first, with their details](doc/screenshots/files.jpg) | ![The player: an MLV clip, paused at full size, with its timeline and controls](doc/screenshots/player.jpg) |
+| The files: recordings and stills, with their details | The player: an MLV clip with its timeline |
+
 ## Where it is
 
 Steps 1 to 3 of the plan: the MLV writer and the LJ92 encoder, the recorder that runs them on
