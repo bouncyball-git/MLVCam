@@ -651,6 +651,17 @@ class MainActivity : Activity() {
         if (hasFocus) hideSystemBars()
     }
 
+    // (debug: the layer turned as given on a running app too, for tests of a turn: am start -f
+    // 0x20000000 ... --ei turn 0)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val turn = intent.getIntExtra("turn", 1).takeIf { (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && it in listOf(0, 90, -90) }
+        if (turn != null) {
+            forcedTurn = turn
+            hud.turnTo(turn)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         resumed = true

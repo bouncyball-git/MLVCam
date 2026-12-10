@@ -1974,14 +1974,15 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     private fun fitBottom(inner: Int) {
         bottomWidths.clear()
+        // (the rows' gap set before it's used: turned, the widths are made with the new one)
+        val rows = !landscape
+        bottomRow.gapDp = if (rows) 4f else 3f
+        bottomRow.breakAt = if (rows) helpBalloon else null
         val gap = dpi(bottomRow.gapDp)
         val soundOwn = dpi(30f) + dpi(12f)   // (the mute button, the balloon's padding)
         val meterMin = dpi(if (landscape) 74f else 16f)
         val segs = lastBottom
         val n = bottomRow.childCount - 5
-        val rows = !landscape
-        bottomRow.gapDp = if (rows) 4f else 3f
-        bottomRow.breakAt = if (rows) helpBalloon else null
         var scale = 1f
         var long = soundOwn + meterMin
         var soundLong = long
