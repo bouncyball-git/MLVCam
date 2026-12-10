@@ -166,6 +166,13 @@ int main() {
                 for (int bits : {2, 8, 10, 12, 14, 15, 16})
                     for (int w : {2, 6, 8, 66, 130}) {
                         std::vector<uint16_t> v(size_t(w) * 12);
+                        if (layout == mlvcam::lj92::Layout::Camera && w == 2) {   // (a sample a row: refused, every coder)
+                            std::vector<uint8_t> out(mlvcam::lj92::Encoder::worstCase(v.size()));
+                            CHECK(es.encode({v.data(), w, 12, size_t(w), bits}, out.data(), out.size()) == 0);
+                            CHECK(ec.encode({v.data(), w, 12, size_t(w), bits}, out.data(), out.size()) == 0);
+                            CHECK(ep.encode({v.data(), w, 12, size_t(w), bits}, out.data(), out.size()) == 0);
+                            continue;
+                        }
                         for (int f = 0; f < 3; ++f) {   // (the tables of one frame used by the next: one pass)
                             for (auto& x : v) x = uint16_t(rng() & ((1u << bits) - 1));
                             same({v.data(), w, 12, size_t(w), bits}, "noise " + std::to_string(bits) + " w" + std::to_string(w));

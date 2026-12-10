@@ -386,7 +386,8 @@ size_t Encoder::encode(const Image& im, uint8_t* out, size_t capacity) {
         for (int& r : mappedRow_) r = -1;
     }
     const int x = camera ? im.width / 2 : im.width * 2, y = camera ? im.height : im.height / 2;
-    if (x > 65535 || y > 65535) return 0;
+    // (a row of one sample a component: no decoder takes it, liblj92 calls it corrupt)
+    if (x > 65535 || y > 65535 || x < 2) return 0;
     const int rows = y, perRow = camera ? im.width : im.width * 2;
     if (diffs_.size() < size_t(perRow)) diffs_.resize(size_t(perRow));
     int16_t* d = diffs_.data();

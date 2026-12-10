@@ -53,7 +53,8 @@ public:
     explicit Encoder(const Options& options);
 
     // Encodes `image` into `out`. Returns the stream's bytes, or 0 if it doesn't fit in `capacity`
-    // or the image is invalid (odd size, too large for JPEG, precision out of range).
+    // or the image is invalid (odd size, too large for JPEG or too narrow: Camera's 4 wide at
+    // least, precision out of range).
     size_t encode(const Image& image, uint8_t* out, size_t capacity);
 
     // The stream's bytes at most for a frame of `pixels` (every sample 32 bits, all stuffed)
