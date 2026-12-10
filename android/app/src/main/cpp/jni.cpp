@@ -467,11 +467,11 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeScopeData(JNIEnv* env, jcl
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
     if (!lk.owns_lock() || !gCamera) return 0;
     const jsize cap = env->GetArrayLength(data);
-    jint head[2] = {0, 0};
+    jint head[3] = {0, 0, 0};
     static std::vector<jint> out;
     out.clear();
     const int n = gCamera->takeScopes(seen, [&](const mlvcam::scope::Result& r) {
-        head[0] = r.what, head[1] = jint(r.cells);
+        head[0] = r.what, head[1] = jint(r.cells), head[2] = jint(std::lround(r.floor * 100));
         if (!r.histogram.empty()) {
             out.assign(r.histogram.begin(), r.histogram.end());
             for (uint32_t c : r.clipped) out.push_back(jint(c));
@@ -482,7 +482,7 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeScopeData(JNIEnv* env, jcl
         }
     });
     if (!n) return 0;
-    env->SetIntArrayRegion(info, 0, 2, head);
+    env->SetIntArrayRegion(info, 0, std::min<jsize>(3, env->GetArrayLength(info)), head);
     if (!out.empty()) env->SetIntArrayRegion(data, 0, std::min(cap, jsize(out.size())), out.data());
     return n;
 }

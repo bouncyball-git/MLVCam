@@ -632,6 +632,14 @@ void Camera::Scopes(const uint16_t* px, size_t stride) {
         UpdateColour();
         std::copy_n(scopeGain_, 3, f.gain);
         std::copy_n(scopeMatrix_, 9, f.toSrgb);
+        // the read noise: the noise profile's at black (each CFA position's offset, its root; their
+        // mean), of the range
+        f.noise = 0;
+        if (!results_.empty() && (results_.back().flags & PhoneFrame::kNoise)) {
+            double sum = 0;
+            for (int i = 0; i < 4; ++i) sum += std::sqrt(std::max(0.0, results_.back().noise[i * 2 + 1]));
+            f.noise = float(sum / 4);
+        }
         // the lens's shading map (Android's planes R, the even rows' G, the odd rows' G, B; the
         // cells' first G on the first red's row: the odd rows' when the frame starts a row in)
         f.shading = nullptr;

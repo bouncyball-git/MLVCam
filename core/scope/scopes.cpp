@@ -60,6 +60,7 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     const Curve& curve = Rec709();
     out.what = s.what;
     out.cells = 0;
+    out.floor = f.noise > 0 && f.noise < 1 ? std::log2(f.noise) : 0;
     const int step = std::max(2, s.step / 2 * 2);
     const int cw = f.width / step, ch = f.height / step;
     // (whole numbers: the black each position's, rounded; the range, the white over the mean black)

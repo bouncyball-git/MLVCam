@@ -282,6 +282,19 @@ int main() {
         CHECK(n > 0);
         CHECK(std::fabs(angle - 123) < 8);
     }
+    // the noise floor: log2 of the read noise (of the range), stops under the clip; unknown: 0
+    {
+        auto px = Frame([](int, int, float& r, float& g, float& b) { r = g = b = 0.1f; });
+        scope::Frame f = Of(px);
+        scope::Settings s;
+        s.what = scope::kHistogram;
+        scope::Result out;
+        scope::Sample(f, s, out);
+        CHECK(out.floor == 0);
+        f.noise = 1.0f / 256;
+        scope::Sample(f, s, out);
+        CHECK(std::fabs(out.floor + 8) < 1e-4f);
+    }
     // the lens's shading undone: a grey fallen off to the corners as the map's gains say reads as
     // one grey (a stop under, everywhere); without the map, the corners darker
     {

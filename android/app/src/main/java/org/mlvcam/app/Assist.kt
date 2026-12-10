@@ -186,7 +186,8 @@ class ScopeView(context: Context) : View(context) {
     var grey = -3.5f           // (stops under the clip: the grey line)
     private var seen = 0
     private val data = IntArray(3 * Assist.COLS * Assist.LEVELS)
-    private val info = IntArray(2)
+    private val info = IntArray(3)   // (what, cells, the noise floor in hundredths of a stop: 0 not known)
+    private var floor = 0f            // (the noise floor, stops under the clip; 0: not known)
     private var picture: Bitmap? = null
     private var pixels = IntArray(0)
     private val clipped = FloatArray(3)   // (the histogram's: the share of cells clipped)
@@ -197,6 +198,8 @@ class ScopeView(context: Context) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; typeface = Look.SANS }
     private val blit = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val noiseShade = Paint().apply { color = 0x2EFFFFFF }
+    private val noiseLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FFFFFF.toInt(); style = Paint.Style.STROKE }
     private val curve = android.graphics.Path()
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
     private val tick = Runnable { poll() }
@@ -206,6 +209,8 @@ class ScopeView(context: Context) : View(context) {
         line.strokeWidth = dp(0.75f)
         greyLine.strokeWidth = dp(1f)
         edge.strokeWidth = dp(1f)
+        noiseLine.strokeWidth = dp(1f)
+        noiseLine.pathEffect = android.graphics.DashPathEffect(floatArrayOf(dp(3f), dp(2f)), 0f)
     }
 
     // (its size: the vectorscope square, the others wide)
@@ -224,7 +229,10 @@ class ScopeView(context: Context) : View(context) {
         if (n != 0) {
             seen = n
             val want = Assist.SCOPE_WHAT[kind]
-            if (info[0] and want != 0) build(want, info[1])
+            if (info[0] and want != 0) {
+                floor = info[2] / 100f
+                build(want, info[1])
+            }
         }
         postDelayed(tick, 100)
     }
@@ -303,8 +311,15 @@ class ScopeView(context: Context) : View(context) {
         // (a level's height in the area: stops under the clip, the clip on top)
         fun yOf(stops: Float) = area.top + (-stops / Assist.STOPS) * area.height()
         fun xOf(stops: Float) = area.left + (stops + Assist.STOPS) / Assist.STOPS * area.width()
+        // the noise floor: below it, the sensor's own noise (a capped lens reads there too), shaded
+        val noisy = floor < 0f && floor > -Assist.STOPS
         when (kind) {
             1 -> {
+                if (noisy) {
+                    c.drawRect(area.left, area.top, xOf(floor), area.bottom, noiseShade)
+                    c.drawLine(xOf(floor), area.top, xOf(floor), area.bottom, noiseLine)
+                    c.drawText("noise", area.left + dp(2f), area.bottom - dp(2f), text)
+                }
                 for (s in 0..Assist.STOPS step 2) c.drawLine(xOf(-s.toFloat()), area.top, xOf(-s.toFloat()), area.bottom, line)
                 c.drawLine(xOf(grey), area.top, xOf(grey), area.bottom, greyLine)
                 val colours = intArrayOf(0x80FF4040.toInt(), 0x8040FF40.toInt(), 0x804070FF.toInt())
@@ -334,6 +349,10 @@ class ScopeView(context: Context) : View(context) {
                 }
             }
             2, 3 -> {
+                if (noisy) {
+                    c.drawRect(area.left, yOf(floor), area.right, area.bottom, noiseShade)
+                    c.drawLine(area.left, yOf(floor), area.right, yOf(floor), noiseLine)
+                }
                 for (s in 0..Assist.STOPS step 2) c.drawLine(area.left, yOf(-s.toFloat()), area.right, yOf(-s.toFloat()), line)
                 c.drawLine(area.left, yOf(grey), area.right, yOf(grey), greyLine)
                 if (kind == 3) for (k in 1..2) c.drawLine(area.left + area.width() * k / 3, area.top, area.left + area.width() * k / 3, area.bottom, line)

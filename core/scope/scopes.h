@@ -53,6 +53,7 @@ struct Frame {
     // row, B), over the whole frame (its corners on the frame's); null: none
     const float* shading = nullptr;
     int mapW = 0, mapH = 0;
+    float noise = 0;                    // the read noise (the noise at black), of the range; 0: not known
 };
 
 struct Settings {
@@ -71,6 +72,8 @@ struct Result {
     std::vector<uint32_t> histogram;     // 3 x kBins (R, G, B; the bottom stop first)
     uint32_t clipped[3] = {};            // (R, G, B: at the clip)
     uint32_t cells = 0;
+    float floor = 0;                     // the noise floor: stops under the clip (where the signal is
+                                         // as large as the read noise); 0: not known
     std::vector<uint16_t> waveform;      // 1 (luminance) or 3 (the parade) x kCols x kLevels (the clip's level last)
     std::vector<uint16_t> vector;        // kVec x kVec (Cr's top row first)
     // (Sample's own: its tables by a raw value, for the range they were made for)
