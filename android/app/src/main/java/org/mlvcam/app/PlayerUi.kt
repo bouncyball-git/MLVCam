@@ -414,18 +414,18 @@ class SoundStrip(context: Context) : View(context) {
 
     private var downX = 0f
     private var lastUpNs = 0L
+    private var lastUpX = 0f
     private var moved = false
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!isEnabled) return false
-        val kx = xOf(if (muted) minDb else db)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 downX = e.x
                 moved = false
-                // (a double tap on the knob: back to 0 dB)
-                if (System.nanoTime() - lastUpNs < 300_000_000L && kotlin.math.abs(e.x - kx) < dp(14f)) {
+                // (a double tap, anywhere on it: back to 0 dB)
+                if (System.nanoTime() - lastUpNs < 300_000_000L && kotlin.math.abs(e.x - lastUpX) < dp(24f)) {
                     lastUpNs = 0L
                     db = 0f
                     onChange?.invoke(db)
@@ -440,6 +440,7 @@ class SoundStrip(context: Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 if (moved) return true
                 lastUpNs = System.nanoTime()
+                lastUpX = e.x
             }
             else -> return true
         }
@@ -604,9 +605,10 @@ class LookPanel(context: Context, values: IntArray) : LinearLayout(context) {
                 override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
                 override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
             })
-            value.setOnClickListener {
-                if (this@LookPanel.values[i] != 0) { set(i, 0, true); onChange?.invoke(this@LookPanel.values.copyOf()) }
-            }
+            // (a tap on the value, a double tap on the slider: back to 0)
+            fun zero() { if (this@LookPanel.values[i] != 0) { set(i, 0, true); onChange?.invoke(this@LookPanel.values.copyOf()) } }
+            value.setOnClickListener { zero() }
+            bar.resetOnDoubleTap { zero() }
             addView(line)
         }
         // (dragged by what's left: the title, the names, the card's edge; the point under the

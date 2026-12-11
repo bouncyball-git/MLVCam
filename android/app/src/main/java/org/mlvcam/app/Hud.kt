@@ -483,6 +483,14 @@ class PullPanel(context: Context) : LinearLayout(context) {
         time.third.setOnSeekBarChangeListener(listener { seconds = 0.3f + it * 0.1f })
         inRow.third.setOnSeekBarChangeListener(listener { easeIn = it * 5 })
         outRow.third.setOnSeekBarChangeListener(listener { easeOut = it * 5 })
+        // (a double tap: the default, 2 s, 30 %)
+        fun reset(bar: android.widget.SeekBar, to: Int) = bar.resetOnDoubleTap {
+            bar.progress = to
+            changed?.invoke(seconds, easeIn, easeOut)
+        }
+        reset(time.third, 17)
+        reset(inRow.third, 6)
+        reset(outRow.third, 6)
     }
 
     fun set(seconds: Float, easeIn: Int, easeOut: Int, changed: (Float, Int, Int) -> Unit) {
@@ -543,6 +551,18 @@ fun sliderRow(context: Context, name: String, labelDp: Float = 58f): Triple<Line
         addView(value)
     }
     return Triple(line, value, bar)
+}
+
+// A slider's double tap: back to its default (`reset`, as if moved there by hand); the slider's
+// own touch kept (the reset after the second tap's own move)
+fun android.widget.SeekBar.resetOnDoubleTap(reset: () -> Unit) {
+    val taps = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
+        override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_UP) post { reset() }
+            return false
+        }
+    })
+    setOnTouchListener { _, e -> taps.onTouchEvent(e); false }
 }
 
 // A panel's title and its closing line
@@ -685,6 +705,10 @@ class WbPanel(context: Context) : LinearLayout(context) {
         // (a tap on a value: daylight, no tint)
         temp.second.setOnClickListener { kelvin = 5600; show(); onTempTint?.invoke(kelvin, tint) }
         tintRow.second.setOnClickListener { tint = 0; show(); onTempTint?.invoke(kelvin, tint) }
+        // (a double tap: the same; on a gain, daylight's gains: 5600 K, no tint)
+        temp.third.resetOnDoubleTap { kelvin = 5600; show(); onTempTint?.invoke(kelvin, tint) }
+        tintRow.third.resetOnDoubleTap { tint = 0; show(); onTempTint?.invoke(kelvin, tint) }
+        for (bar in listOf(rRow.third, bRow.third)) bar.resetOnDoubleTap { kelvin = 5600; tint = 0; show(); onTempTint?.invoke(kelvin, tint) }
         for (r in listOf(temp.first, tintRow.first, rRow.first, bRow.first)) addView(r)
         addView(note)
         addView(panelDone(context) { done?.invoke() })
@@ -826,6 +850,10 @@ class SoundPanel(context: Context) : LinearLayout(context) {
             override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
         })
         gain.second.setOnClickListener {
+            gain.third.progress = 12
+            changed?.invoke(processed, gainDb)
+        }
+        gain.third.resetOnDoubleTap {   // (a double tap: 0 dB)
             gain.third.progress = 12
             changed?.invoke(processed, gainDb)
         }
