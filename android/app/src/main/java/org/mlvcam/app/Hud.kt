@@ -1626,8 +1626,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     }
 
     private fun fill(row: Balloons, segs: List<Seg>) {
-        // (the bottom row's last: the info's, the help's, the rotation's, the sound's balloon and the player's, kept)
-        val tail = if (row === bottomRow) 5 else 0
+        // (the bottom row's last: the info's, the help's, the rotation's, the sound's balloon, the player's and Exit, kept)
+        val tail = if (row === bottomRow) 6 else 0
         while (row.childCount - tail > segs.size) row.removeViewAt(segs.size)
         while (row.childCount - tail < segs.size) {
             row.addView(TextView(context).apply {
