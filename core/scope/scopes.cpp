@@ -83,6 +83,7 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     const uint8_t* codes = Codes().code;
     out.what = s.what;
     out.cells = 0;
+    out.developed = false;
     out.floor = f.noise > 0 && f.noise < 1 ? std::log2(f.noise) : 0;
     const int step = std::max(2, s.step / 2 * 2);
     const int cw = f.width / step, ch = f.height / step;
@@ -137,7 +138,18 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     } else {
         out.histogram.clear();
     }
-    uint32_t* rawN = hist ? out.rawCounts.data() : nullptr;
+    // (the picture's values: the histogram counted straight into its bins)
+    const Develop* dev = s.develop;
+    uint32_t* rawN = hist && !dev ? out.rawCounts.data() : nullptr;
+    uint32_t* devH = hist && dev ? out.histogram.data() : nullptr;
+    const float wb[3] = {f.gain[0] / range, f.gain[1] / range, f.gain[2] / range};
+    if (dev) {
+        out.developed = true;
+        float g[3] = {std::exp2(s.grey), std::exp2(s.grey), std::exp2(s.grey)};
+        (*dev)(g);
+        out.greyLevel = 0.2126f * g[0] + 0.7152f * g[1] + 0.0722f * g[2];
+    }
+    auto devLevel = [](float v) { return std::clamp(int(v * kLevels), 0, kLevels - 1); };
     const size_t rawStride = size_t(irange) + 1;
     uint32_t clippedN[3] = {0, 0, 0};
     const int planes = parade ? 3 : wave ? 1 : 0;
@@ -236,7 +248,7 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
 
     // (the waveform's cells; when it's all that's asked, the rest not looked at)
     auto wfTakes = [parade](int i) { return parade ? (i & 3) == 0 : (i & 1) == 0; };
-    const bool wfOnly = wf && !o && !rawN && !vs;
+    const bool wfOnly = wf && !o && !rawN && !devH && !vs;
     for (int cy = 0; cy < ch; ++cy) {
         if (wfOnly && s.axis == 0 && !wfTakes(cy)) continue;
         const uint16_t* r0 = f.pixels + size_t(cy) * step * stride;
@@ -269,6 +281,21 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
             // (the shading undone: what's measured in stops)
             const float fR = float(R) * gR, fG1 = float(G1) * gG1, fG2 = float(G2) * gG2, fB = float(B) * gB;
             const float lum = lr * fR + lg * (fG1 + fG2) + lb * fB;
+            const bool wfHere = wf && wfTakes(s.axis == 0 ? cy : cx);
+            float d[3] = {0, 0, 0};   // (the picture's values: the cell developed)
+            if (dev && (devH || wfHere)) {
+                d[0] = R >= clipAt ? 1.0f : fR * wb[0];
+                d[1] = std::max(G1, G2) >= clipAt ? 1.0f : (fG1 + fG2) * 0.5f * wb[1];
+                d[2] = B >= clipAt ? 1.0f : fB * wb[2];
+                (*dev)(d);
+            }
+            if (devH) {
+                const bool cut[3] = {R >= clipAt, std::max(G1, G2) >= clipAt, B >= clipAt};
+                for (int c = 0; c < 3; ++c) {
+                    if (cut[c] || d[c] >= 0.999f) ++clippedN[c];
+                    else ++devH[size_t(c) * kBins + std::min(kBins - 1, int(d[c] * kBins))];
+                }
+            }
             if (o) {
                 o[0] = clipped ? 255 : CodeOf(codes, lum);
                 o[1] = linear[top];
@@ -285,12 +312,16 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
                 if (B >= clipAt) ++clippedN[2];
                 else ++rawN[2 * rawStride + at(fB)];
             }
-            if (wf && wfTakes(s.axis == 0 ? cy : cx)) {
+            if (wfHere) {
                 rnd = rnd * 1664525u + 1013904223u;
                 int col = s.axis == 0 ? cx * kCols / across : rowCol;
                 if (s.reversed) col = kCols - 1 - col;
                 ++colN[size_t(col)];
-                if (parade) {
+                if (dev && parade) {
+                    for (int c = 0; c < 3; ++c) bump(wf[(size_t(c) * kCols + col) * kLevels + devLevel(d[c])]);
+                } else if (dev) {
+                    bump(wf[size_t(col) * kLevels + devLevel(0.2126f * d[0] + 0.7152f * d[1] + 0.0722f * d[2])]);
+                } else if (parade) {
                     const float G = (fG1 + fG2) * 0.5f, gG = (gG1 + gG2) * 0.5f;
                     bump(wf[(size_t(0) * kCols + col) * kLevels + (R >= clipAt ? kLevels - 1 : LevelOf((fR + part(rnd, 0) * gR) * perStep))]);
                     bump(wf[(size_t(1) * kCols + col) * kLevels + (std::max(G1, G2) >= clipAt ? kLevels - 1 : LevelOf((G + part(rnd, 1) * gG) * perStep))]);

@@ -108,6 +108,22 @@ public:
           per_(l.shoulder.size() > 1 ? float(l.shoulder.size() - 1) / (l.top - l.knee) : 0), sat_(l.saturation),
           vib_(l.vibrance), y_{l.luma[0], l.luma[1], l.luma[2]} {}
     uint32_t operator()(float r, float g, float b) const {
+        Shape(r, g, b);
+        const uint32_t R = t_[int((r < 1 ? r : 1) * kSteps)], G = t_[int((g < 1 ? g : 1) * kSteps)], B = t_[int((b < 1 ? b : 1) * kSteps)];
+        return ten_ ? R | G << 10 | B << 20 | 3u << 30 : R | G << 8 | B << 16 | 0xFF000000u;
+    }
+    // (as floats: the codes over their top, 0 .. 1)
+    void floats(float& r, float& g, float& b) const {
+        Shape(r, g, b);
+        const float per = ten_ ? 1.0f / 1023 : 1.0f / 255;
+        r = float(t_[int((r < 1 ? r : 1) * kSteps)]) * per;
+        g = float(t_[int((g < 1 ? g : 1) * kSteps)]) * per;
+        b = float(t_[int((b < 1 ? b : 1) * kSteps)]) * per;
+    }
+
+private:
+    // (the screen's linear values, its colours: saturation and vibrance, the gains; 0 .. 1 after)
+    void Shape(float& r, float& g, float& b) const {
         if (sat_ != 1 || vib_ != 0) {   // (about the luminance: a grey stays grey)
             float k = sat_;
             if (vib_ != 0) {   // (the more the less saturated: its saturation (max - min) / max)
@@ -131,11 +147,8 @@ public:
             }
             r *= k, g *= k, b *= k;
         }
-        const uint32_t R = t_[int((r < 1 ? r : 1) * kSteps)], G = t_[int((g < 1 ? g : 1) * kSteps)], B = t_[int((b < 1 ? b : 1) * kSteps)];
-        return ten_ ? R | G << 10 | B << 20 | 3u << 30 : R | G << 8 | B << 16 | 0xFF000000u;
     }
 
-private:
     const uint16_t* t_;
     bool ten_;
     float knee_, top_;
@@ -146,6 +159,14 @@ private:
 };
 
 }  // namespace
+
+void Developer::operator()(float rgb[3]) const {
+    const float* m = look_.matrix;
+    const float r = std::min(rgb[0], 1.0f), g = std::min(rgb[1], 1.0f), b = std::min(rgb[2], 1.0f);
+    float R = m[0] * r + m[1] * g + m[2] * b, G = m[3] * r + m[4] * g + m[5] * b, B = m[6] * r + m[7] * g + m[8] * b;
+    Encoder(look_).floats(R, G, B);
+    rgb[0] = R, rgb[1] = G, rgb[2] = B;
+}
 
 void setDisplay(Look& l, Display d, float greyStops, const Adjust& adjust) {
     l.display = d;

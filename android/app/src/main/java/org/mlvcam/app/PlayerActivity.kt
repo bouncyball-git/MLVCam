@@ -521,7 +521,15 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                         placeScope()
                     }
                 }
-                MotionEvent.ACTION_UP -> if (!dragging) v.performClick()
+                MotionEvent.ACTION_UP -> if (!dragging) {
+                    // (the switch: RAW or LOOK, kept; elsewhere, the next scope)
+                    if (scopeView.onSwitch(e.x, e.y)) {
+                        prefs.edit().putBoolean("playScopeLook", !scopeView.look).apply()
+                        setScope(scopeKind)
+                    } else {
+                        v.performClick()
+                    }
+                }
             }
             true
         }
@@ -567,9 +575,11 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         scopeButton.on = kind != 0
         val grey = Assist.GREY_AT[prefs.getInt("grey", 1).coerceIn(0, Assist.GREY_AT.size - 1)]
         scopeView.grey = grey
+        scopeView.switchable = true
+        scopeView.look = prefs.getBoolean("playScopeLook", false)
         scopeView.kind = kind
         scopeView.visibility = if (kind == 0) View.GONE else View.VISIBLE
-        if (opened) Native.playerScopes(playerId, Assist.SCOPE_WHAT[kind], grey)
+        if (opened) Native.playerScopes(playerId, Assist.SCOPE_WHAT[kind], grey, scopeView.look)
     }
 
     // the bottom's controls as wide as the screen, in one line where there's room (else two), as

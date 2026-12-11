@@ -198,10 +198,21 @@ class ScopeView(context: Context) : View(context) {
     var kind = 0               // (Assist.SCOPES' index; 0: none)
         set(v) { if (field == v) return; field = v; seen = 0; picture = null; requestLayout(); invalidate(); poll() }
     var grey = -3.5f           // (stops under the clip: the grey line)
+    // the RAW / LOOK switch, in its top right corner (the player's: `switchable`); `look`: asked for
+    // the picture's values (its encoding and look, 0 .. 100%), not the raw's stops
+    var switchable = false
+        set(v) { field = v; invalidate() }
+    var look = false
+        set(v) { field = v; invalidate() }
     private var seen = 0
     private val data = IntArray(3 * Assist.COLS * Assist.LEVELS)
-    private val info = IntArray(3)   // (what, cells, the noise floor in hundredths of a stop: 0 not known)
+    // (what, cells, the noise floor in hundredths of a stop: 0 not known; 1 the picture's values,
+    // middle grey's level then in thousandths)
+    private val info = IntArray(5)
     private var floor = 0f            // (the noise floor, stops under the clip; 0: not known)
+    private var developed = false     // (the data: the picture's values, 0 .. 1)
+    private var greyLevel = 0f
+    private val chip = RectF()
     private var picture: Bitmap? = null
     private var pixels = IntArray(0)
     private val clipped = FloatArray(3)   // (the histogram's: the share of cells clipped)
@@ -244,6 +255,8 @@ class ScopeView(context: Context) : View(context) {
             val want = Assist.SCOPE_WHAT[kind]
             if (info[0] and want != 0) {
                 floor = info[2] / 100f
+                developed = info[3] != 0
+                greyLevel = info[4] / 1000f
                 build(want, info[1])
             }
         }
@@ -321,18 +334,26 @@ class ScopeView(context: Context) : View(context) {
         c.drawRoundRect(box, r, r, glass)
         val pad = dp(6f)
         val area = RectF(pad, pad, width - pad, height - pad)
-        // (a level's height in the area: stops under the clip, the clip on top)
+        // (a level's height in the area: stops under the clip, the clip on top; the picture's values
+        // (Look): 0 .. 1 evenly)
         fun yOf(stops: Float) = area.top + (-stops / Assist.STOPS) * area.height()
         fun xOf(stops: Float) = area.left + (stops + Assist.STOPS) / Assist.STOPS * area.width()
+        fun yAt(v: Float) = area.bottom - v * area.height()
+        fun xAt(v: Float) = area.left + v * area.width()
         // the noise floor, a dashed line: below it, the sensor's own noise (a capped lens reads there too)
-        val noisy = floor < 0f && floor > -Assist.STOPS
+        val noisy = !developed && floor < 0f && floor > -Assist.STOPS
         when (kind) {
             1 -> {
                 if (noisy) {
                     c.drawLine(xOf(floor), area.top, xOf(floor), area.bottom, noiseLine)
                 }
-                for (s in 0..Assist.STOPS step 2) c.drawLine(xOf(-s.toFloat()), area.top, xOf(-s.toFloat()), area.bottom, line)
-                c.drawLine(xOf(grey), area.top, xOf(grey), area.bottom, greyLine)
+                if (developed) {   // (quarters; grey where the picture has it)
+                    for (q in 0..4) c.drawLine(xAt(q / 4f), area.top, xAt(q / 4f), area.bottom, line)
+                    c.drawLine(xAt(greyLevel), area.top, xAt(greyLevel), area.bottom, greyLine)
+                } else {
+                    for (s in 0..Assist.STOPS step 2) c.drawLine(xOf(-s.toFloat()), area.top, xOf(-s.toFloat()), area.bottom, line)
+                    c.drawLine(xOf(grey), area.top, xOf(grey), area.bottom, greyLine)
+                }
                 val colours = intArrayOf(0x80FF4040.toInt(), 0x8040FF40.toInt(), 0x804070FF.toInt())
                 val bw = area.width() / Assist.BINS
                 for (ch in 0 until 3) {
@@ -363,11 +384,19 @@ class ScopeView(context: Context) : View(context) {
                 if (noisy) {
                     c.drawLine(area.left, yOf(floor), area.right, yOf(floor), noiseLine)
                 }
-                for (s in 0..Assist.STOPS step 2) c.drawLine(area.left, yOf(-s.toFloat()), area.right, yOf(-s.toFloat()), line)
-                c.drawLine(area.left, yOf(grey), area.right, yOf(grey), greyLine)
+                if (developed) {
+                    for (q in 0..4) c.drawLine(area.left, yAt(q / 4f), area.right, yAt(q / 4f), line)
+                    c.drawLine(area.left, yAt(greyLevel), area.right, yAt(greyLevel), greyLine)
+                } else {
+                    for (s in 0..Assist.STOPS step 2) c.drawLine(area.left, yOf(-s.toFloat()), area.right, yOf(-s.toFloat()), line)
+                    c.drawLine(area.left, yOf(grey), area.right, yOf(grey), greyLine)
+                }
                 if (kind == 3) for (k in 1..2) c.drawLine(area.left + area.width() * k / 3, area.top, area.left + area.width() * k / 3, area.bottom, line)
                 picture?.let { c.drawBitmap(it, Rect(0, 0, it.width, it.height), area, blit) }
-                c.drawText("0", area.right - text.measureText("0") - dp(1f), area.top + text.textSize, text)
+                // (the top's value: the clip, 0 stops; the picture's 100%; at the left, the switch at the right)
+                val topText = if (developed) "100" else "0"
+                if (switchable) c.drawText(topText, area.left + dp(1f), area.top + text.textSize, text)
+                else c.drawText(topText, area.right - text.measureText(topText) - dp(1f), area.top + text.textSize, text)
             }
             4 -> {
                 val cx = area.centerX()
@@ -395,5 +424,20 @@ class ScopeView(context: Context) : View(context) {
                 }
             }
         }
+        if (switchable) {
+            // the switch: RAW (the data's stops) or LOOK (the picture as shown), a pill at the top right
+            val t = if (look) "LOOK" else "RAW"
+            val w = text.measureText(t) + dp(10f)
+            chip.set(width - dp(9f) - w, dp(5f), width - dp(9f), dp(5f) + dp(14f))
+            ink.color = if (look) 0xE6FFFFFF.toInt() else 0x59000000
+            c.drawRoundRect(chip, dp(7f), dp(7f), ink)
+            c.drawRoundRect(chip, dp(7f), dp(7f), line)
+            text.color = if (look) 0xFF101214.toInt() else Look.TEXT
+            c.drawText(t, chip.centerX() - text.measureText(t) / 2, chip.centerY() + text.textSize * 0.35f, text)
+            text.color = Look.DIM
+        }
     }
+
+    // (a tap at x, y on the switch, its reach a little wider)
+    fun onSwitch(x: Float, y: Float) = switchable && x >= chip.left - dp(10f) && x <= chip.right + dp(8f) && y <= chip.bottom + dp(10f)
 }

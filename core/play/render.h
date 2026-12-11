@@ -58,6 +58,18 @@ struct Look {
     float luma[3] = {0, 0, 0};
 };
 
+// A pixel as the picture has it, in floats (the scopes' Look): white-balanced camera RGB of the
+// range (1: the clip; each channel at most 1) through the look's matrix and encoding to the
+// screen's encoded values, 0 .. 1, in place
+class Developer {
+public:
+    explicit Developer(const Look& look) : look_(look) {}
+    void operator()(float rgb[3]) const;
+
+private:
+    Look look_;
+};
+
 // The look for a screen: `greyStops` middle grey under the clip (the camera's exposure: Assist's
 // setting, -3.5 its default); `adjust`: a look over the data (neutral: the data's own)
 void setDisplay(Look& look, Display display, float greyStops, const Adjust& adjust = {});

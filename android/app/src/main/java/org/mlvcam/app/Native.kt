@@ -97,7 +97,8 @@ object Native {
     @JvmStatic external fun playerStatus(id: Int): DoubleArray
     // the scopes made of the frames (Assist's HISTOGRAM..VECTOR, or'ed; 0: none), middle grey; the
     // shown frame's, as takeScopeData's
-    @JvmStatic external fun playerScopes(id: Int, what: Int, grey: Float)
+    // `look`: the picture's values (its encoding, the look), not the raw's stops
+    @JvmStatic external fun playerScopes(id: Int, what: Int, grey: Float, look: Boolean)
     @JvmStatic external fun playerTakeScopes(id: Int, seen: Int, data: IntArray, info: IntArray): Int
     // the sound: its volume (a gain: 1 as recorded, above 1 a boost) and mute; its peaks since the
     // last call, after the volume {channels (0: none), dBFS L, R, L clipped (1), R clipped}

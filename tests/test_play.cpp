@@ -389,6 +389,22 @@ int main() {
         }
     }
 
+    // the Developer: the picture's values as floats, grey where the screen has it (SDR: 18%,
+    // sRGB's 0.461), the clip at the top
+    {
+        const PhoneCamera cam = Camera();
+        play::Look l = play::makeLook(cam, nullptr, W, H, 10);
+        play::setDisplay(l, play::Display::Sdr, -3.5f);
+        play::Developer d(l);
+        const float g = std::exp2(-3.5f);
+        float grey[3] = {g, g, g}, clip[3] = {1, 1, 1};
+        d(grey);
+        d(clip);
+        CHECK(std::fabs(grey[1] - 0.461f) < 0.02f);
+        CHECK(clip[0] > 0.99f && clip[1] > 0.99f && clip[2] > 0.99f);
+        std::printf("developer: grey %.3f %.3f %.3f\n", grey[0], grey[1], grey[2]);
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

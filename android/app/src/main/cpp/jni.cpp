@@ -511,9 +511,12 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeRawWindow(JNIEnv* env, jcl
 
 namespace {
 // A scope's result as takeScopeData gives it: head {what, cells, the noise floor in hundredths of
-// a stop}; out: the histogram and its clipped, or the waveform, or the vectorscope
-void PackScopes(const mlvcam::scope::Result& r, jint head[3], std::vector<jint>& out) {
+// a stop, 1 if the picture's values (0 .. 1: Look), middle grey's level then in thousandths}; out:
+// the histogram and its clipped, or the waveform, or the vectorscope
+constexpr int kScopeHead = 5;
+void PackScopes(const mlvcam::scope::Result& r, jint head[kScopeHead], std::vector<jint>& out) {
     head[0] = r.what, head[1] = jint(r.cells), head[2] = jint(std::lround(r.floor * 100));
+    head[3] = r.developed ? 1 : 0, head[4] = jint(std::lround(r.greyLevel * 1000));
     if (!r.histogram.empty()) {
         out.assign(r.histogram.begin(), r.histogram.end());
         for (uint32_t c : r.clipped) out.push_back(jint(c));
@@ -535,12 +538,12 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeScopeData(JNIEnv* env, jcl
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
     if (!lk.owns_lock() || !gCamera) return 0;
     const jsize cap = env->GetArrayLength(data);
-    jint head[3] = {0, 0, 0};
+    jint head[kScopeHead] = {};
     static std::vector<jint> out;
     out.clear();
     const int n = gCamera->takeScopes(seen, [&](const mlvcam::scope::Result& r) { PackScopes(r, head, out); });
     if (!n) return 0;
-    env->SetIntArrayRegion(info, 0, std::min<jsize>(3, env->GetArrayLength(info)), head);
+    env->SetIntArrayRegion(info, 0, std::min<jsize>(kScopeHead, env->GetArrayLength(info)), head);
     if (!out.empty()) env->SetIntArrayRegion(data, 0, std::min(cap, jsize(out.size())), out.data());
     return n;
 }
@@ -1065,8 +1068,8 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerStatus(JNIEnv* e
 }
 
 // The scopes the player makes of its frames (scope::What, or'ed; 0: none) and middle grey
-JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerScopes(JNIEnv*, jclass, jint id, jint what, jfloat grey) {
-    if (auto p = PlayerOf(id)) p->setScopes(what, grey);
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerScopes(JNIEnv*, jclass, jint id, jint what, jfloat grey, jboolean look) {
+    if (auto p = PlayerOf(id)) p->setScopes(what, grey, look);
 }
 
 // The shown frame's scopes, as takeScopeData's; their number, or 0
@@ -1074,11 +1077,11 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerTakeScopes(JNIEnv* env, 
     auto p = PlayerOf(id);
     if (!p) return 0;
     const jsize cap = env->GetArrayLength(data);
-    jint head[3] = {0, 0, 0};
+    jint head[kScopeHead] = {};
     std::vector<jint> out;
     const int n = p->takeScopes(seen, [&](const mlvcam::scope::Result& r) { PackScopes(r, head, out); });
     if (!n) return 0;
-    env->SetIntArrayRegion(info, 0, std::min<jsize>(3, env->GetArrayLength(info)), head);
+    env->SetIntArrayRegion(info, 0, std::min<jsize>(kScopeHead, env->GetArrayLength(info)), head);
     if (!out.empty()) env->SetIntArrayRegion(data, 0, std::min(cap, jsize(out.size())), out.data());
     return n;
 }

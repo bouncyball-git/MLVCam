@@ -66,7 +66,9 @@ public:
     void step(int delta);
     Status status();
     // The scopes asked for (scope::What, or'ed; 0: none) and middle grey (the vectorscope's)
-    void setScopes(int what, float grey);
+    // `look`: the picture's values (its encoding and the look; the vectorscope with the look), not
+    // the raw's (its stops; the vectorscope as the data's)
+    void setScopes(int what, float grey, bool look);
     // The shown frame's scopes, if newer than `seen`: copied by `copy`; their number, or 0
     int takeScopes(int seen, const std::function<void(const scope::Result&)>& copy);
     // The sound's: its volume (a gain, above 1 a boost; muted: none heard), its peaks since the
@@ -85,7 +87,8 @@ private:
         int gen = 0;                                   // (the look's it's made with)
     };
     // (what and grey, as one: a result's, the asked's)
-    uint64_t ScopeKey(int what, float grey) const;   // (mutex_: the look's generation in it)
+    static constexpr uint64_t kScopeLook = uint64_t(1) << 63;   // (the key's: the picture's)
+    uint64_t ScopeKey(int what, float grey, bool look) const;   // (mutex_: the look's generation in it, Look's)
     // A frame's scopes from its raw values (null: none asked)
     std::shared_ptr<const scope::Result> MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key);
     void ScopeLoop();

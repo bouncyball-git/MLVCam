@@ -375,6 +375,40 @@ int main() {
             CHECK(worst <= 1);
         }
     }
+    // the picture's values (Look): a developer that squares (any curve); the grey's values binned
+    // evenly over 0 .. 1, the clipped counted apart, the waveform's level the picture's luma; grey's
+    // level said
+    {
+        struct Square : scope::Develop {
+            void operator()(float rgb[3]) const override { for (int c = 0; c < 3; ++c) rgb[c] *= rgb[c]; }
+        } square;
+        const float g = 0.5f;
+        auto px = Frame([&](int x, int, float& r, float& gg, float& b) {
+            const float v = x < W / 2 ? g : 1.0f;
+            r = gg = b = v;
+        });
+        scope::Settings s;
+        s.what = scope::kHistogram | scope::kWaveform;
+        s.step = 4;
+        s.grey = -1;   // (a half: 0.25 developed)
+        s.develop = &square;
+        scope::Result out;
+        scope::Sample(Of(px), s, out);
+        CHECK(out.developed);
+        CHECK(std::fabs(out.greyLevel - 0.25f) < 0.01f);
+        const int bin = int(0.25f * scope::kBins);
+        for (int c = 0; c < 3; ++c) {
+            const uint32_t n = out.histogram[size_t(c) * scope::kBins + bin] + out.histogram[size_t(c) * scope::kBins + bin - 1];
+            CHECK(n == out.cells / 2);
+            CHECK(out.clipped[c] == out.cells / 2);
+        }
+        const int lv = int(0.25f * scope::kLevels);
+        CHECK(out.waveform[size_t(0) * scope::kLevels + lv] + out.waveform[size_t(0) * scope::kLevels + lv - 1] > 0);
+        const int last = (out.width ? out.width : W / 4) - 1;
+        CHECK(out.waveform[size_t(last * scope::kCols / (W / 4)) * scope::kLevels + scope::kLevels - 1] > 0);
+        std::printf("look: grey level %.3f\n", out.greyLevel);
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

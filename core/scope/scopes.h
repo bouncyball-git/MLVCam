@@ -58,6 +58,13 @@ struct Frame {
     float noise = 0;                    // the read noise (the noise at black), of the range; 0: not known
 };
 
+// The picture's own values (the scopes' Look): white-balanced camera RGB of the range (1: the clip;
+// each channel at most 1) to the picture's encoded values, 0 .. 1, in place
+struct Develop {
+    virtual ~Develop() = default;
+    virtual void operator()(float rgb[3]) const = 0;
+};
+
 struct Settings {
     int what = 0;           // (What, or'ed)
     int step = 4;           // (a cell every `step` pixels: even)
@@ -70,6 +77,10 @@ struct Settings {
     // ratio to it); 1, 0, 1: none
     float saturation = 1, vibrance = 0, contrast = 1;
     float exposure = 0;     // (its stops: brighter or darker first)
+    // the histogram, waveform and parade of the picture as it's shown (its encoded values: kBins
+    // and kLevels evenly over 0 .. 1; the clipped: at the raw's clip or the picture's top), not
+    // the raw's stops; null: the raw's
+    const Develop* develop = nullptr;
 };
 
 struct Result {
@@ -81,6 +92,8 @@ struct Result {
     uint32_t cells = 0;
     float floor = 0;                     // the noise floor: stops under the clip (where the signal is
                                          // as large as the read noise); 0: not known
+    bool developed = false;              // (Settings' develop: the picture's values, 0 .. 1)
+    float greyLevel = 0;                 // (developed: middle grey's, its luma)
     std::vector<uint16_t> waveform;      // 1 (luminance) or 3 (the parade) x kCols x kLevels (the clip's level last)
     std::vector<uint16_t> vector;        // kVec x kVec (Cr's top row first)
     // (Sample's own: its tables by a raw value, for the range they were made for)

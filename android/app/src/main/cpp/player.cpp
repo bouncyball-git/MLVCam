@@ -179,16 +179,18 @@ void Player::Show(const std::shared_ptr<Picture>& p, std::unique_lock<std::mutex
     Publish(*p);
 }
 
-// (what, the look's generation (16 bits), grey's hundredths)
-uint64_t Player::ScopeKey(int what, float grey) const {
+// (the picture's (Look) bit (63), what, the look's generation (16 bits: Look's only), grey's
+// hundredths)
+uint64_t Player::ScopeKey(int what, float grey, bool look) const {
     if (what == 0) return 0;
-    return uint64_t(uint32_t(what)) << 32 | uint64_t(uint32_t(lookGen_) & 0xFFFF) << 16 | uint32_t(int(std::lround(grey * 100)) & 0xFFFF);
+    return (look ? kScopeLook : 0) | uint64_t(uint32_t(what)) << 32 | (look ? uint64_t(uint32_t(lookGen_) & 0xFFFF) << 16 : 0) |
+           uint32_t(int(std::lround(grey * 100)) & 0xFFFF);
 }
 
-void Player::setScopes(int what, float grey) {
+void Player::setScopes(int what, float grey, bool look) {
     {
         std::lock_guard<std::mutex> lk(mutex_);
-        const uint64_t key = ScopeKey(what, grey);
+        const uint64_t key = ScopeKey(what, grey, look);
         if (key == scopeKey_) return;
         scopeKey_ = key;
         scopeTried_ = false;
@@ -222,7 +224,7 @@ void Player::Publish(const Picture& p) {
 std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key) {
     if (key == 0 || raw.size() < size_t(info_.width) * info_.height) return nullptr;
     const PhoneFrame* meta = reader_.frameMetaNearest(uint32_t(index));
-    const play::Look l = play::makeLook(reader_.camera(), meta, info_.width, info_.height, info_.bits);
+    play::Look l = play::makeLook(reader_.camera(), meta, info_.width, info_.height, info_.bits);
     scope::Frame f;
     f.pixels = raw.data();
     f.stride = size_t(info_.width);
@@ -270,11 +272,27 @@ std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16
         f.noise = float(sum / 4);
     }
     scope::Settings s;
-    s.what = int(key >> 32);
+    s.what = int((key & ~kScopeLook) >> 32);
     s.grey = float(int16_t(key & 0xFFFF)) / 100.0f;
-    {   // (the look: the vectorscope's too)
-        std::lock_guard<std::mutex> lk(mutex_);
-        s.saturation = look_.saturation, s.vibrance = look_.vibrance, s.contrast = look_.contrast, s.exposure = look_.exposure;
+    // Look: the picture's values (the screen's encoding, the look's), the vectorscope with the look;
+    // RAW: the data's
+    struct Picture : scope::Develop {
+        play::Developer d;
+        explicit Picture(const play::Look& l) : d(l) {}
+        void operator()(float rgb[3]) const override { d(rgb); }
+    };
+    std::unique_ptr<Picture> develop;
+    if (key & kScopeLook) {
+        play::Adjust a;
+        {
+            std::lock_guard<std::mutex> lk(mutex_);
+            a = look_;
+        }
+        s.saturation = a.saturation, s.vibrance = a.vibrance, s.contrast = a.contrast, s.exposure = a.exposure;
+        play::Look shown = l;
+        play::setDisplay(shown, display_, greyStops_, a);
+        develop = std::make_unique<Picture>(shown);
+        s.develop = develop.get();
     }
     s.step = 4;
     while (double(info_.width / s.step) * (info_.height / s.step) > 250000.0) s.step += 2;
@@ -494,7 +512,7 @@ void Player::setLook(const play::Adjust& a) {
             return;
         look_ = a;
         ++lookGen_;
-        if (scopeKey_) {   // (the scopes asked for with the look's generation: made again)
+        if (scopeKey_ & kScopeLook) {   // (the picture's scopes: made again with the look's generation)
             scopeKey_ = (scopeKey_ & ~(uint64_t(0xFFFF) << 16)) | uint64_t(uint32_t(lookGen_) & 0xFFFF) << 16;
             scopeTried_ = false;
         }
