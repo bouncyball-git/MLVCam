@@ -311,7 +311,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             controls = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dpi(4f), 0, dpi(4f), 0) }
             controls.addView(first)
             controls.addView(soundLine)
-            arrange(false)
+            arrange(false, 360f)
             bottom.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             setupTools()
         } else {
@@ -326,17 +326,27 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     // The controls, centred, in one line (wide: the sound between ⓘ and ✕) or two (the transport
     // and tools; under them the sound and ✕); the gaps (the transport's, between the groups, the
     // tools') roomier in one line, tighter in two: the first line fits a phone's width
+    // (the gaps, as wide as asked where there's room, else all in proportion as narrow as fits:
+    // `room` the controls' width, in dp)
     private val gaps = mutableListOf<Pair<View, Int>>()
-    private fun arrange(oneLine: Boolean) {
-        if (wide == oneLine) return
+    private var gapScale = -1f
+    private fun arrange(oneLine: Boolean, room: Float) {
+        val sizes = if (oneLine) floatArrayOf(14f, 36f, 16f) else floatArrayOf(6f, 16f, 9f)
+        val (t, g, k) = Triple(sizes[0], sizes[1], sizes[2])
+        // (the buttons and the strip; the gaps: six in the transport, the groups' three, the tools' three)
+        val fixed = 10 * small + 44f + 28f + 150f
+        val (need, spaces) = if (oneLine) fixed to 6 * t + 3 * g + 3 * k
+            else (9 * small + 44f) to 6 * t + g + 2 * k   // (the first line, the wider)
+        val scale = ((room - need) / spaces).coerceIn(0f, 1f)
+        if (wide == oneLine && kotlin.math.abs(scale - gapScale) < 0.01f) return
         wide = oneLine
+        gapScale = scale
         controls.orientation = if (oneLine) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         controls.getChildAt(0).layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         soundLine.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            if (oneLine) marginStart = dpi(36f) else topMargin = dpi(8f)
+            if (oneLine) marginStart = dpi(g * scale) else topMargin = dpi(8f)
         }
-        val sizes = if (oneLine) floatArrayOf(14f, 36f, 16f) else floatArrayOf(6f, 16f, 9f)
-        for ((v, kind) in gaps) v.layoutParams = LinearLayout.LayoutParams(dpi(sizes[kind]), 1)
+        for ((v, kind) in gaps) v.layoutParams = LinearLayout.LayoutParams(dpi(sizes[kind] * scale), 1)
     }
 
     // A recording's tools: the scope (its view at the top left) and the sound
@@ -403,7 +413,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         if (bottom.paddingLeft != side || bottom.paddingBottom != b) bottom.post { bottom.setPadding(side, dpi(16f), side, b) }
         if (::controls.isInitialized && bottom.width > 0) {
             val one = bottom.width - 2 * side >= dpi(560f)
-            if (one != wide) controls.post { arrange(one) }
+            val room = (bottom.width - 2 * side - controls.paddingLeft - controls.paddingRight) / resources.displayMetrics.density - 2f
+            controls.post { arrange(one, room) }
         }
         if (::scopeView.isInitialized) {
             val lp = scopeView.layoutParams as FrameLayout.LayoutParams
