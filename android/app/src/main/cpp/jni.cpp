@@ -612,8 +612,12 @@ extern "C" {
 
 // Opens a recording: its player's id (playerClose's), 0: failed (lastError())
 // `opener` (org.mlvcam.app.FileOpener, a drive's: each file by name, to read) or null: by path
-JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jclass, jstring path, jobject opener) {
+// (display: the screen's, play::Display's order: 0 sRGB as it is, 1 an sRGB screen, 2 P3, 3 HLG;
+// greyStops: middle grey under the clip)
+JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jclass, jstring path, jobject opener, jint display,
+                                                            jfloat greyStops) {
     auto p = std::make_shared<mlvcam::app::Player>();
+    p->setDisplay(mlvcam::play::Display(std::clamp(int(display), 0, 3)), greyStops);
     std::string err;
     std::function<int(const std::string&)> openFile;
     if (opener) {

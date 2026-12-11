@@ -315,6 +315,58 @@ int main() {
         CHECK(std::all_of(out.begin(), out.end(), [](uint32_t v) { return v >> 24 == 0xFF; }));
     }
 
+    // The screens (setDisplay): middle grey 3.5 stops under the clip at each one's grey (sRGB's
+    // 18%; HLG's 18% of its reference white, signal 75%); the clip white on an SDR screen (the
+    // shoulder's top), on an HDR one over its reference white with room left; 10 bits packed with
+    // the alpha's 2; a pure grey stays grey (the shoulder on all three alike); half and full alike
+    {
+        const double greyAt = std::pow(2.0, -3.5);
+        auto hlg = [](double e) { return e <= 1.0 / 12 ? std::sqrt(3 * e) : 0.17883277 * std::log(12 * e - 0.28466892) + 0.55991073; };
+        const double refWhite = (std::exp((0.75 - 0.55991073) / 0.17883277) + 0.28466892) / 12;
+        auto c10 = [](uint32_t v, int c) { return int(v >> (10 * c) & 1023); };
+        auto make = [&](play::Display d) {
+            play::Look s = play::makeLook(cam, &f, W, H, 10);
+            play::setDisplay(s, d, -3.5f);
+            return s;
+        };
+        auto all = [&](const std::vector<uint32_t>& v, bool ten, int want, int tol) {
+            bool ok = true;
+            for (uint32_t px : v)
+                for (int c = 0; c < 3; ++c) ok = ok && std::abs((ten ? c10(px, c) : C(px, c)) - want) <= tol;
+            return ok;
+        };
+        play::Look s = make(play::Display::Sdr);
+        play::renderHalf(Grey(greyAt).data(), W, H, s, out.data(), W / 2);
+        CHECK(all(out, false, Srgb(0.18), 2));
+        std::printf("sdr grey: %d (want %d)\n", C(out[0], 1), Srgb(0.18));
+        play::renderHalf(clipped.data(), W, H, s, out.data(), W / 2);
+        CHECK(all(out, false, 255, 0));
+        // (a bright grey, in the shoulder: under white, over where it'd be without, still grey)
+        play::renderHalf(Grey(greyAt * 6).data(), W, H, s, out.data(), W / 2);
+        CHECK(C(out[0], 1) > Srgb(0.6) && C(out[0], 1) < 255 && std::abs(C(out[0], 0) - C(out[0], 1)) <= 2 &&
+              std::abs(C(out[0], 2) - C(out[0], 1)) <= 2);
+
+        const int p3Grey = int(std::lround((1.055 * std::pow(0.18, 1 / 2.4) - 0.055) * 1023));
+        s = make(play::Display::P3);
+        play::renderHalf(Grey(greyAt).data(), W, H, s, out.data(), W / 2);
+        // (the card a level off in 8 bits between its channels: 4 in 10)
+        CHECK(all(out, true, p3Grey, 8) && (out[0] >> 30) == 3);
+        std::printf("p3 grey: %d (want %d)\n", c10(out[0], 1), p3Grey);
+
+        const int hlgGrey = int(std::lround(hlg(0.18 * refWhite) * 1023));
+        s = make(play::Display::Hlg);
+        play::renderHalf(Grey(greyAt).data(), W, H, s, out.data(), W / 2);
+        CHECK(all(out, true, hlgGrey, 8));
+        std::printf("hlg grey: %d (want %d)\n", c10(out[0], 1), hlgGrey);
+        std::vector<uint32_t> full(size_t(W) * H);
+        play::renderFull(Grey(greyAt).data(), W, H, s, full.data(), W);
+        CHECK(all(full, true, hlgGrey, 8));
+        play::renderHalf(clipped.data(), W, H, s, out.data(), W / 2);
+        const int top = c10(out[0], 1);
+        CHECK(top > 767 && top < 1023);
+        std::printf("hlg clip: %d of 1023\n", top);
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

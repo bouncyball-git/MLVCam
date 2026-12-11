@@ -73,7 +73,100 @@ const uint8_t* SrgbCurve() {
 // converted to an int is undefined: on x86 INT_MIN, an index far outside the curve)
 inline int CurveIndex(float v) { return v > 0 ? int((v < 1 ? v : 1) * 4096) : 0; }
 
+// linear sRGB (Rec.709's colours, D65) to linear Display P3 and to linear BT.2020
+constexpr double kSrgbToP3[9] = {0.8224621, 0.1775380, 0.0, 0.0331941, 0.9668058, 0.0, 0.0170827, 0.0723974, 0.9105199};
+constexpr double kSrgbTo2020[9] = {0.6274040, 0.3292820, 0.0433136, 0.0690970, 0.9195400, 0.0113612,
+                                   0.0163916, 0.0880132, 0.8955950};
+
+// HLG (BT.2100): scene light 0..1 to the signal, and back
+constexpr double kHlgA = 0.17883277, kHlgB = 0.28466892, kHlgC = 0.55991073;
+double Hlg(double e) { return e <= 1.0 / 12 ? std::sqrt(3 * e) : kHlgA * std::log(12 * e - kHlgB) + kHlgC; }
+double HlgInverse(double s) { return s <= 0.5 ? s * s / 3 : (std::exp((s - kHlgC) / kHlgA) + kHlgB) / 12; }
+
+// The screens' encodings: linear 0..1 in kSteps steps to 8 or 10 bits (finer than the curve's
+// 4096: HLG's start is steep, and a 10-bit raw's darkest values a step apart there)
+constexpr int kSteps = 16384;
+const uint16_t* Encoding(Display d) {
+    auto make = [](double (*f)(double), int top) {
+        std::vector<uint16_t> t(kSteps + 1);
+        for (int i = 0; i <= kSteps; ++i) t[size_t(i)] = uint16_t(std::lround(std::clamp(f(double(i) / kSteps), 0.0, 1.0) * top));
+        return t;
+    };
+    static double (*const srgb)(double) = [](double v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055; };
+    static const std::vector<uint16_t> s8 = make(srgb, 255), s10 = make(srgb, 1023), h10 = make(Hlg, 1023);
+    return d == Display::Sdr ? s8.data() : d == Display::P3 ? s10.data() : h10.data();
+}
+
+constexpr int kShoulderSteps = 1024;
+
+// A pixel's linear values (the screen's colours, scaled for it) as the screen's: Sdr's and P3's
+// shoulder on the brightest (all three by its gain: the hue kept), then the encoding, packed
+class Encoder {
+public:
+    explicit Encoder(const Look& l)
+        : t_(Encoding(l.display)), ten_(tenBits(l.display)), knee_(l.knee), top_(l.top), g_(l.shoulder.data()),
+          per_(l.shoulder.size() > 1 ? float(l.shoulder.size() - 1) / (l.top - l.knee) : 0) {}
+    uint32_t operator()(float r, float g, float b) const {
+        r = r > 0 ? r : 0, g = g > 0 ? g : 0, b = b > 0 ? b : 0;   // (NaN: 0)
+        const float mx = std::max(r, std::max(g, b));
+        if (mx > knee_) {
+            float k;
+            if (mx >= top_ || !per_) {
+                k = 1 / mx;
+            } else {
+                const float u = (mx - knee_) * per_;
+                const int i = int(u);
+                k = g_[i] + (g_[i + 1] - g_[i]) * (u - float(i));
+            }
+            r *= k, g *= k, b *= k;
+        }
+        const uint32_t R = t_[int((r < 1 ? r : 1) * kSteps)], G = t_[int((g < 1 ? g : 1) * kSteps)], B = t_[int((b < 1 ? b : 1) * kSteps)];
+        return ten_ ? R | G << 10 | B << 20 | 3u << 30 : R | G << 8 | B << 16 | 0xFF000000u;
+    }
+
+private:
+    const uint16_t* t_;
+    bool ten_;
+    float knee_, top_;
+    const float* g_;
+    float per_;
+};
+
 }  // namespace
+
+void setDisplay(Look& l, Display d, float greyStops) {
+    l.display = d;
+    l.knee = l.top = 1;
+    l.shoulder.clear();
+    if (d == Display::Srgb) return;
+    // grey (a share of the clip) to the screen's: 18% (HLG: of its reference white, signal 75%)
+    const double grey = std::pow(2.0, std::clamp(double(greyStops), -8.0, -1.0));
+    const double k = (d == Display::Hlg ? 0.18 * HlgInverse(0.75) : 0.18) / grey;
+    const double* to = d == Display::P3 ? kSrgbToP3 : d == Display::Hlg ? kSrgbTo2020 : kIdentity;
+    double m[9];
+    for (int i = 0; i < 9; ++i) m[i] = l.matrix[i];
+    Mul(to, m, m);
+    for (int i = 0; i < 9; ++i) l.matrix[i] = float(m[i] * k);
+    if (d == Display::Hlg) {   // (the clip under HLG's top: all of it shown; past it, cut)
+        l.knee = l.top = 1;
+        return;
+    }
+    // the shoulder: straight to the knee, then easing (exponentially, its slope 1 at the knee,
+    // about) so the clip (at k) lands on white; with the clip at white or under it, none
+    l.top = float(k);
+    if (k <= 1) {
+        l.knee = l.top;
+        return;
+    }
+    const double knee = std::min(0.6, k * 0.5), a = 1 / (1 - knee), span = 1 - std::exp(-a * (k - knee));
+    l.knee = float(knee);
+    l.shoulder.resize(kShoulderSteps + 1);
+    for (int i = 0; i <= kShoulderSteps; ++i) {
+        const double v = knee + (k - knee) * i / kShoulderSteps;
+        const double f = knee + (1 - knee) * (1 - std::exp(-a * (v - knee))) / span;
+        l.shoulder[size_t(i)] = float(f / v);
+    }
+}
 
 Look makeLook(const PhoneCamera& camera, const PhoneFrame* frame, int width, int height, int bits) {
     Look l;
@@ -260,11 +353,80 @@ void PutBand(const uint32_t* b, int rows, int y0, int cw, int ch, int rotation, 
     }
 }
 
+// renderHalf for a screen (Display other than Srgb): each cell's three values clipped at white,
+// the matrix (to the screen's colours, scaled for it), then the Encoder
+void RenderHalfFor(const uint16_t* raw, int width, int height, const Look& l, uint32_t* out, int outStride) {
+    const int cw = width / 2, ch = height / 2;
+    const float* m = l.matrix;
+    const Encoder encode(l);
+    CellGains gains(l, cw);
+    float* const* gp = gains.g;
+    std::vector<float> lin(size_t(3) * cw);
+    float* lr = lin.data();
+    float* lg = lr + cw;
+    float* lb = lg + cw;
+    std::vector<uint32_t> band(size_t(kBand) * cw);
+    for (int y0 = 0; y0 < ch; y0 += kBand) {
+        const int rows = std::min(kBand, ch - y0);
+        for (int yy = 0; yy < rows; ++yy) {
+            const int y = y0 + yy;
+            const uint16_t* r0 = raw + size_t(2 * y) * width;
+            const uint16_t* r1 = r0 + width;
+            gains.row(y);
+            int x = 0;
+#if defined(__aarch64__)
+            {
+                const float32x4_t one = vdupq_n_f32(1), half = vdupq_n_f32(0.5f);
+                const float32x4_t b0 = vdupq_n_f32(l.black[0]), b1 = vdupq_n_f32(l.black[1]), b2 = vdupq_n_f32(l.black[2]),
+                                  b3 = vdupq_n_f32(l.black[3]);
+                auto f = [](uint16x4_t v) { return vcvtq_f32_u32(vmovl_u16(v)); };
+                auto row = [&](float32x4_t R, float32x4_t G, float32x4_t B, int k) {
+                    float32x4_t v = vmulq_n_f32(R, m[k]);
+                    v = vfmaq_n_f32(v, G, m[k + 1]);
+                    return vfmaq_n_f32(v, B, m[k + 2]);
+                };
+                for (; x + 8 <= cw; x += 8) {
+                    const uint16x8x2_t a = vld2q_u16(r0 + 2 * x), b = vld2q_u16(r1 + 2 * x);
+                    for (int h = 0; h < 2; ++h) {
+                        const int o = x + 4 * h;
+                        const uint16x4_t vr = h ? vget_high_u16(a.val[0]) : vget_low_u16(a.val[0]);
+                        const uint16x4_t vg1 = h ? vget_high_u16(a.val[1]) : vget_low_u16(a.val[1]);
+                        const uint16x4_t vg2 = h ? vget_high_u16(b.val[0]) : vget_low_u16(b.val[0]);
+                        const uint16x4_t vb = h ? vget_high_u16(b.val[1]) : vget_low_u16(b.val[1]);
+                        const float32x4_t R = vminq_f32(one, vmulq_f32(vsubq_f32(f(vr), b0), vld1q_f32(gp[0] + o)));
+                        const float32x4_t G = vminq_f32(one, vmulq_f32(half, vaddq_f32(vmulq_f32(vsubq_f32(f(vg1), b1), vld1q_f32(gp[1] + o)),
+                                                                                    vmulq_f32(vsubq_f32(f(vg2), b2), vld1q_f32(gp[2] + o)))));
+                        const float32x4_t B = vminq_f32(one, vmulq_f32(vsubq_f32(f(vb), b3), vld1q_f32(gp[3] + o)));
+                        vst1q_f32(lr + o, row(R, G, B, 0));
+                        vst1q_f32(lg + o, row(R, G, B, 3));
+                        vst1q_f32(lb + o, row(R, G, B, 6));
+                    }
+                }
+            }
+#endif
+            for (; x < cw; ++x) {
+                const uint16_t* c0 = r0 + 2 * x;
+                const uint16_t* c1 = r1 + 2 * x;
+                const float R = std::min(1.0f, (c0[0] - l.black[0]) * gp[0][x]);
+                const float G = std::min(1.0f, 0.5f * ((c0[1] - l.black[1]) * gp[1][x] + (c1[0] - l.black[2]) * gp[2][x]));
+                const float B = std::min(1.0f, (c1[1] - l.black[3]) * gp[3][x]);
+                lr[x] = m[0] * R + m[1] * G + m[2] * B;
+                lg[x] = m[3] * R + m[4] * G + m[5] * B;
+                lb[x] = m[6] * R + m[7] * G + m[8] * B;
+            }
+            uint32_t* dst = band.data() + size_t(yy) * cw;
+            for (x = 0; x < cw; ++x) dst[x] = encode(lr[x], lg[x], lb[x]);
+        }
+        PutBand(band.data(), rows, y0, cw, ch, l.rotation, out, outStride);
+    }
+}
+
 }  // namespace
 
 void renderHalf(const uint16_t* raw, int width, int height, const Look& l, uint32_t* out, int outStride) {
     const int cw = width / 2, ch = height / 2;
     if (cw < 1 || ch < 1) return;
+    if (l.display != Display::Srgb) return RenderHalfFor(raw, width, height, l, out, outStride);
     const uint8_t* curve = SrgbCurve();
     const float* m = l.matrix;
     CellGains gains(l, cw);
@@ -352,6 +514,8 @@ void renderFull(const uint16_t* raw, int width, int height, const Look& l, uint3
     rowBegin = std::clamp(rowBegin, 0, rowEnd);
     const uint8_t* curve = SrgbCurve();
     const float* m = l.matrix;
+    const bool screen = l.display != Display::Srgb;   // (else as it is: the curve)
+    const Encoder encode(l);
     CellGains gains(l, w / 2);
     // each stored row's values, black off and its gains on (its own CFA positions'): three at a
     // time, the one above and below mirrored at the edges (the same colours two away)
@@ -405,8 +569,12 @@ void renderFull(const uint16_t* raw, int width, int height, const Look& l, uint3
                 } else {   // B
                     Bl = B[x], G = 0.25f * (A[x] + C[x] + B[xm] + B[xp]), R = 0.25f * (A[xm] + A[xp] + C[xm] + C[xp]);
                 }
-                // as renderHalf: clipped at white, the matrix, sRGB's curve
+                // as renderHalf: clipped at white, the matrix, sRGB's curve (or the screen's)
                 R = std::min(1.0f, R), G = std::min(1.0f, G), Bl = std::min(1.0f, Bl);
+                if (screen) {
+                    dst[x] = encode(m[0] * R + m[1] * G + m[2] * Bl, m[3] * R + m[4] * G + m[5] * Bl, m[6] * R + m[7] * G + m[8] * Bl);
+                    continue;
+                }
                 const int r = CurveIndex(m[0] * R + m[1] * G + m[2] * Bl);
                 const int gg = CurveIndex(m[3] * R + m[4] * G + m[5] * Bl);
                 const int b = CurveIndex(m[6] * R + m[7] * G + m[8] * Bl);

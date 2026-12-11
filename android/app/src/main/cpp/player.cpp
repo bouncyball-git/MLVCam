@@ -7,7 +7,10 @@
 #include "mlv/mlv_blocks.h"
 
 #include <algorithm>
+#include <android/data_space.h>
+#include <android/hardware_buffer.h>
 #include <android/log.h>
+#include <android/native_window.h>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -118,6 +121,8 @@ void Player::Worker() {
         if (reader_.readFrame(size_t(index), raw, &err)) {
             play::Look l = play::makeLook(reader_.camera(), reader_.frameMetaNearest(uint32_t(index)), info_.width, info_.height, info_.bits);
             l.rotation = rotation;
+            play::setDisplay(l, display_, greyStops_);
+            pic->display = display_;
             pic->width = info_.pictureWidth;
             pic->height = info_.pictureHeight;
             pic->rgba.resize(size_t(pic->width) * pic->height);
@@ -285,13 +290,26 @@ void Player::ScopeLoop() {
     }
 }
 
+// The window's buffers for a picture: its size (half or full), its pixels' form (8 or 10 bits)
+// and its colours, told to Android (it maps them to the screen: its gamut, its HDR headroom)
+void Player::Fit(const Picture& p) {
+    const int format = play::tenBits(p.display) ? AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM : WINDOW_FORMAT_RGBA_8888;
+    if (p.width == windowWidth_ && p.height == windowHeight_ && format == windowFormat_) return;
+    ANativeWindow_setBuffersGeometry(window_, p.width, p.height, format);
+    const int32_t space = p.display == play::Display::Hlg  ? ADATASPACE_BT2020_HLG
+                          : p.display == play::Display::P3 ? ADATASPACE_DISPLAY_P3
+                                                           : ADATASPACE_SRGB;
+    if (format != windowFormat_ && ANativeWindow_setBuffersDataSpace(window_, space) != 0)
+        LOGI("play: the window takes no data space %d", space);
+    if (format != windowFormat_) LOGI("play: pictures for the %s screen", p.display == play::Display::Hlg ? "HDR (HLG)" : p.display == play::Display::P3 ? "wide-colour (P3)" : "sRGB");
+    windowWidth_ = p.width;
+    windowHeight_ = p.height;
+    windowFormat_ = format;
+}
+
 void Player::Draw(const Picture& p) {
     if (!window_ || p.rgba.empty()) return;
-    if (p.width != windowWidth_ || p.height != windowHeight_) {   // (half or full: the buffers' size)
-        ANativeWindow_setBuffersGeometry(window_, p.width, p.height, WINDOW_FORMAT_RGBA_8888);
-        windowWidth_ = p.width;
-        windowHeight_ = p.height;
-    }
+    Fit(p);
     ANativeWindow_Buffer b;
     if (ANativeWindow_lock(window_, &b, nullptr) != 0) return;
     const int w = std::min(p.width, int(b.width)), h = std::min(p.height, int(b.height));
@@ -398,11 +416,13 @@ void Player::setWindow(ANativeWindow* window) {
     std::lock_guard<std::mutex> wl(windowMutex_);
     if (window_) ANativeWindow_release(window_);
     window_ = window;   // (ANativeWindow_fromSurface's reference, kept)
-    windowWidth_ = windowHeight_ = 0;
+    windowWidth_ = windowHeight_ = windowFormat_ = 0;
     if (!window_) return;
-    ANativeWindow_setBuffersGeometry(window_, info_.pictureWidth, info_.pictureHeight, WINDOW_FORMAT_RGBA_8888);
-    windowWidth_ = info_.pictureWidth;
-    windowHeight_ = info_.pictureHeight;
+    Picture first;   // (the buffers as the pictures will be, before one's drawn)
+    first.width = info_.pictureWidth;
+    first.height = info_.pictureHeight;
+    first.display = display_;
+    Fit(first);
     if (last_) Draw(*last_);
 }
 
@@ -454,6 +474,8 @@ void Player::MakeFull(int frame) {
     if (reader_.readFrame(size_t(frame), raw, &err)) {
         play::Look l = play::makeLook(reader_.camera(), reader_.frameMetaNearest(uint32_t(frame)), info_.width, info_.height, info_.bits);
         l.rotation = play::makeLook(reader_.camera(), reader_.frameMetaNearest(0), info_.width, info_.height, info_.bits).rotation;
+        play::setDisplay(l, display_, greyStops_);
+        pic->display = display_;
         pic->width = fullWidth_;
         pic->height = fullHeight_;
         pic->rgba.resize(size_t(pic->width) * pic->height);

@@ -53,6 +53,9 @@ public:
     ~Player();
     // `openFile`: each of the recording's files by name (a drive's documents), else by path
     bool open(const std::string& path, std::string* error, const std::function<int(const std::string&)>& openFile = {});
+    // The screen the pictures are made for (before open: every picture made for it), middle grey's
+    // stops under the clip (the recordings' exposure: Assist's setting)
+    void setDisplay(play::Display d, float greyStops) { display_ = d, greyStops_ = greyStops; }
     const Info& info() const { return info_; }
     // (null: none; the last picture shown again on a new one; the player keeps the reference)
     void setWindow(ANativeWindow* window);
@@ -73,6 +76,7 @@ private:
     struct Picture {
         std::vector<uint32_t> rgba;
         int width = 0, height = 0;
+        play::Display display = play::Display::Srgb;   // (the screen it's made for: its pixels' form)
         int index = -1;                                // the frame's
         std::shared_ptr<const scope::Result> scopes;   // (as asked when it was made: scopeKey)
         uint64_t scopeKey = 0;
@@ -87,6 +91,7 @@ private:
     void Worker();
     void Presenter();
     void Show(const std::shared_ptr<Picture>& p, std::unique_lock<std::mutex>& lk);   // (lets mutex_ go meanwhile)
+    void Fit(const Picture& p);    // (under windowMutex_)
     void Draw(const Picture& p);   // (under windowMutex_)
     void PresentWithSound(std::unique_lock<std::mutex>& lk);
     int64_t SampleOf(int frame) const;   // a frame's sound sample (its capture time)
@@ -101,6 +106,8 @@ private:
     std::vector<std::thread> workers_;
     std::thread presenter_, scoper_;
     int rotation_ = 0;   // (the pictures': the first frame's)
+    play::Display display_ = play::Display::Srgb;
+    float greyStops_ = -3.5f;
 
     std::mutex mutex_;
     std::condition_variable cv_;
@@ -126,6 +133,7 @@ private:
     std::mutex windowMutex_;
     ANativeWindow* window_ = nullptr;
     int windowWidth_ = 0, windowHeight_ = 0;   // the window's buffers'
+    int windowFormat_ = 0;                     // (their format, and their colours: the pictures')
     std::shared_ptr<Picture> last_;            // the latest drawn (for a new window)
     int64_t due_ = 0;
     // figures

@@ -44,6 +44,11 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
+// (the screens, as Native.playerOpen numbers them)
+private const val SCREEN_SRGB = 1
+private const val SCREEN_P3 = 2
+private const val SCREEN_HLG = 3
+
 class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun dpi(v: Float) = (v * resources.displayMetrics.density).roundToInt()
     private val ui = Handler(Looper.getMainLooper())
@@ -104,9 +109,33 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private var neighboursKnown = false
     private var after: Library.Item? = null
 
+    // The screen (Native.playerOpen's display): HDR if it shows HLG (Android 14 on: an app's HDR
+    // drawn into its window), wide colour if it has it, else sRGB
+    private var screen = SCREEN_SRGB
+    private fun screenKind(): Int {
+        @Suppress("DEPRECATION")
+        val d = (if (Build.VERSION.SDK_INT >= 30) display else null) ?: windowManager.defaultDisplay ?: return SCREEN_SRGB
+        @Suppress("DEPRECATION")
+        val hlg = d.isHdr && d.hdrCapabilities?.supportedHdrTypes?.contains(android.view.Display.HdrCapabilities.HDR_TYPE_HLG) == true
+        return when {
+            hlg && Build.VERSION.SDK_INT >= 34 -> SCREEN_HLG
+            d.isWideColorGamut -> SCREEN_P3
+            else -> SCREEN_SRGB
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         holdTurn(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR)   // (the camera's rotation lock held)
+        // the pictures for this phone's screen, all the frames hold as well as it shows them: HDR
+        // (HLG) where it can, else wide colour (P3), else sRGB; the window told, so Android maps
+        // them to the screen as it is (its gamut, its brightness, its HDR headroom)
+        screen = screenKind()
+        window.colorMode = when (screen) {
+            SCREEN_HLG -> android.content.pm.ActivityInfo.COLOR_MODE_HDR
+            SCREEN_P3 -> android.content.pm.ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
+            else -> android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT
+        }
         // a file by path, or a drive's document (opened through the drive's tree)
         val path = intent.getStringExtra("path")
         val tree = intent.getStringExtra("tree")?.let { Uri.parse(it) }
@@ -171,7 +200,10 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         }
 
         Thread {
-            val id = if (path != null) Native.playerOpen(path, null) else Native.playerOpen(name, Drive(contentResolver, tree!!).reader())
+            // (middle grey where the camera put it: Assist's setting, as the scopes)
+            val grey = Assist.GREY_AT[prefs.getInt("grey", 1).coerceIn(0, Assist.GREY_AT.size - 1)]
+            val id = if (path != null) Native.playerOpen(path, null, screen, grey)
+                else Native.playerOpen(name, Drive(contentResolver, tree!!).reader(), screen, grey)
             val ok = id != 0
             val e = if (ok) "" else Native.lastError()
             ui.post {

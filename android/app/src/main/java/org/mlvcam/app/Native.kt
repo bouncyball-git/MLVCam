@@ -68,7 +68,9 @@ object Native {
     // playback: open gives a player's id (0: failed, lastError()), the calls after it take it
     // (each player screen its own player); close ends it. `opener`: a drive's (each file by name,
     // to read), else null: by path
-    @JvmStatic external fun playerOpen(path: String, opener: FileOpener?): Int
+    // (display: the screen the pictures are for: 0 as it is (sRGB, the clip white), 1 an sRGB
+    // screen, 2 a wide-colour one (P3), 3 an HDR one (HLG); greyStops: middle grey under the clip)
+    @JvmStatic external fun playerOpen(path: String, opener: FileOpener?, display: Int, greyStops: Float): Int
     @JvmStatic external fun playerClose(id: Int)
     // a recording's first frame, small, and what it is (the file browser's; any thread):
     // {width, height, frames, fps × 1000, sound, raw width, raw height, codec, MLV version × 10} then ARGB pixels
