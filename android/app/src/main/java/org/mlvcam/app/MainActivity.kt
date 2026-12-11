@@ -1603,16 +1603,17 @@ class MainActivity : Activity() {
         updateFree(true)
     }
 
+    // Whether recordings can go there, no file made to find out: a drive while it answers; else the
+    // volume mounted for writing, the app allowed files of any type on it (an MLV isn't a media
+    // type: "all files access" from Android 11, the storage permission before), and its folder there
+    // and writable
     private fun canWrite(d: Destination): Boolean {
         if (d.drive != null) return d.drive.label() != null
-        val probe = File(outputDir(d), ".probe.MLV")
-        val ok = try {
-            probe.createNewFile() || probe.exists()
-        } catch (e: java.io.IOException) {
-            false
-        }
-        probe.delete()
-        return ok
+        if (Environment.getExternalStorageState(d.root) != Environment.MEDIA_MOUNTED) return false
+        val allowed = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+            else checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        val dir = outputDir(d)
+        return allowed && dir.isDirectory && dir.canWrite()
     }
 
     // (a drive's: only when asked, a file made for it)
