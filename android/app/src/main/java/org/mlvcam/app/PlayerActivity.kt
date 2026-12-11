@@ -173,7 +173,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         Thread {
             val d = IntArray(stillScopeData.size)
             val info = IntArray(5)
-            val ok = Native.stillScopes(id, what, greyStops, look, a[0], a[1], a[2], a[3], d, info)
+            val ok = Native.stillScopes(id, what, stillScreen, greyStops, look, a[0], a[1], a[2], a[3], d, info)
             ui.post {
                 stillScopeBusy = false
                 if (ok) { d.copyInto(stillScopeData); info.copyInto(stillScopeInfo); ++stillScopeSeq }
@@ -181,6 +181,29 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             }
         }.start()
     }
+
+    // Our stills for the screen as the clips are (the same development, the same screen: HDR where
+    // it can, else wide colour, else sRGB), where a bitmap can hold it: 10 bits from Android 13, HLG's
+    // colours from 14
+    private val stillScreen by lazy {
+        when {
+            screen == SCREEN_HLG && Build.VERSION.SDK_INT >= 34 -> SCREEN_HLG
+            screen != SCREEN_SRGB && Build.VERSION.SDK_INT >= 33 -> SCREEN_P3
+            else -> SCREEN_SRGB
+        }
+    }
+
+    // (its bitmap: HLG's or P3's colours in 10 bits, else sRGB's in 8; null: no memory for it)
+    private fun stillBitmapFor(w: Int, h: Int): android.graphics.Bitmap? = runCatching {
+        if (stillScreen != SCREEN_SRGB && Build.VERSION.SDK_INT >= 33) {
+            val space = android.graphics.ColorSpace.get(
+                if (stillScreen == SCREEN_HLG && Build.VERSION.SDK_INT >= 34) android.graphics.ColorSpace.Named.BT2020_HLG
+                else android.graphics.ColorSpace.Named.DISPLAY_P3)
+            android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.RGBA_1010102, false, space)
+        } else {
+            android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        }
+    }.getOrNull()
 
     // our still, kept to be made again as the look changes
     private var stillId = 0
@@ -196,7 +219,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         stillBusy = true
         val a = lookArgs()
         Thread {
-            Native.stillRender(id, b, greyStops, a[0], a[1], a[2], a[3])
+            Native.stillRender(id, b, stillScreen, greyStops, a[0], a[1], a[2], a[3])
             ui.post {
                 stillBusy = false
                 stillImage?.invalidate()
@@ -900,8 +923,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             val size = Native.stillOpen(path ?: name, if (path == null && tree != null) Drive(contentResolver, tree).reader() else null)
             val ours = size?.let { s ->
                 // (no memory for it: Android's decoder, smaller)
-                val b = runCatching { android.graphics.Bitmap.createBitmap(s[0], s[1], android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull()
-                if (b != null && Native.stillRender(s[2], b, greyStops, a[0], a[1], a[2], a[3])) b
+                val b = stillBitmapFor(s[0], s[1])
+                if (b != null && Native.stillRender(s[2], b, stillScreen, greyStops, a[0], a[1], a[2], a[3])) b
                 else { Native.stillClose(s[2]); null }
             }
             if (ours == null) android.util.Log.i("MLVCam", "still $name: Android's decoder (${Native.lastError()})")

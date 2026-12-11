@@ -778,13 +778,19 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillOpen(JNIEnv* env, jc
     return a;
 }
 
+// The screen a still is made for, as playerOpen's `display`: 1 sRGB (ARGB_8888), 2 Display P3, 3
+// HDR (HLG) (both RGBA_1010102)
+static mlvcam::play::Display StillDisplay(int display) {
+    return display == 3 ? mlvcam::play::Display::Hlg : display == 2 ? mlvcam::play::Display::P3 : mlvcam::play::Display::Sdr;
+}
+
 // A still stillOpen read, let go
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_stillClose(JNIEnv*, jclass, jint id) { TakeStill(id); }
 
 // The still's scopes (its raw data, as a clip's): `what` (scope's), middle grey `greyStops` under
-// the clip; `look`: the picture's values with the look (as stillRender's: on an SDR screen), else
-// the raw's. Into `data` and `info` as playerTakeScopes; false: no still
-JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillScopes(JNIEnv* env, jclass, jint id, jint what, jfloat greyStops, jboolean look,
+// the clip; `look`: the picture's values with the look (as stillRender's for `display`), else the
+// raw's. Into `data` and `info` as playerTakeScopes; false: no still
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillScopes(JNIEnv* env, jclass, jint id, jint what, jint display, jfloat greyStops, jboolean look,
                                                                   jfloat exposure, jfloat contrast, jfloat saturation, jfloat vibrance,
                                                                   jintArray data, jintArray info) {
     OpenStill o = FindStill(id);
@@ -793,7 +799,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillScopes(JNIEnv* env, j
     mlvcam::play::Adjust a;
     a.exposure = exposure, a.contrast = contrast, a.saturation = saturation, a.vibrance = vibrance;
     auto r = mlvcam::app::RawScopes(s->raw.data(), s->width, s->height, o.look, &s->frame, s->rotation, what, greyStops, look ? &a : nullptr,
-                                    mlvcam::play::Display::Sdr);
+                                    StillDisplay(display));
     if (!r) return JNI_FALSE;
     jint head[kScopeHead] = {};
     std::vector<jint> out;
@@ -803,11 +809,11 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillScopes(JNIEnv* env, j
     return JNI_TRUE;
 }
 
-// The still stillOpen read (its id), made into `bitmap` (ARGB_8888, its size), on four threads, as
-// the player's frames on an SDR screen: middle grey `greyStops` under the clip, and a look over the
-// data (exposure in stops; contrast, saturation 1 and vibrance 0: none). Kept for another, till
-// stillClose.
-JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, jclass, jint id, jobject bitmap, jfloat greyStops,
+// The still stillOpen read (its id), made into `bitmap` (its size; ARGB_8888 for sRGB, RGBA_1010102
+// for P3 and HLG), on four threads, as the player's frames for that screen (`display`): middle grey
+// `greyStops` under the clip, and a look over the data (exposure in stops; contrast, saturation 1
+// and vibrance 0: none). Kept for another, till stillClose.
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, jclass, jint id, jobject bitmap, jint display, jfloat greyStops,
                                                                   jfloat exposure, jfloat contrast, jfloat saturation, jfloat vibrance) {
     OpenStill o = FindStill(id);
     if (!o.still) return Fail("no still read");
@@ -815,11 +821,13 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, j
     mlvcam::play::Look look = o.look;
     mlvcam::play::Adjust a;
     a.exposure = exposure, a.contrast = contrast, a.saturation = saturation, a.vibrance = vibrance;
-    mlvcam::play::setDisplay(look, mlvcam::play::Display::Sdr, greyStops, a);
+    const mlvcam::play::Display d = StillDisplay(display);
+    mlvcam::play::setDisplay(look, d, greyStops, a);
     int w = 0, h = 0;
     mlvcam::play::fullPictureSize(look, s->width, s->height, &w, &h);
     AndroidBitmapInfo info{};
-    if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+    const int32_t format = mlvcam::play::tenBits(d) ? ANDROID_BITMAP_FORMAT_RGBA_1010102 : ANDROID_BITMAP_FORMAT_RGBA_8888;
+    if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS || info.format != format ||
         int(info.width) != w || int(info.height) != h || info.stride % 4)
         return Fail("not a bitmap for this still");
     void* pixels = nullptr;

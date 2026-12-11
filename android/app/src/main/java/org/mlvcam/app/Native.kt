@@ -79,16 +79,17 @@ object Native {
     @JvmStatic external fun playerInfo(id: Int): DoubleArray
     // MLVCam's own DNG still, developed as the player's frames (null: not one of ours, or
     // unreadable): {width, height} of its picture at full size, upright, its id; then stillRender
-    // (the id) into a bitmap of that size (ARGB_8888), as often as the look changes (middle grey
+    // (the id) into a bitmap of that size for the screen `display` (playerOpen's: 1 sRGB, ARGB_8888;
+    // 2 P3, 3 HLG, RGBA_1010102), as often as the look changes (middle grey
     // `greyStops` under the clip; the look's exposure, contrast, saturation, vibrance as
     // playerLook's); stillClose when done. `opener`: a drive's.
     @JvmStatic external fun stillOpen(path: String, opener: FileOpener?): IntArray?
-    @JvmStatic external fun stillRender(id: Int, bitmap: android.graphics.Bitmap, greyStops: Float, exposure: Float, contrast: Float,
+    @JvmStatic external fun stillRender(id: Int, bitmap: android.graphics.Bitmap, display: Int, greyStops: Float, exposure: Float, contrast: Float,
                                         saturation: Float, vibrance: Float): Boolean
     @JvmStatic external fun stillClose(id: Int)
     // the still's scopes (`what`: scope's; `look`: the picture's values with the look, else the
     // raw's) into data and info as playerTakeScopes; false: none
-    @JvmStatic external fun stillScopes(id: Int, what: Int, greyStops: Float, look: Boolean, exposure: Float, contrast: Float,
+    @JvmStatic external fun stillScopes(id: Int, what: Int, display: Int, greyStops: Float, look: Boolean, exposure: Float, contrast: Float,
                                         saturation: Float, vibrance: Float, data: IntArray, info: IntArray): Boolean
     // A recording's or a still's information: lines "#Section" and "label\tvalue"
     @JvmStatic external fun fileInfo(path: String, opener: FileOpener?): String
