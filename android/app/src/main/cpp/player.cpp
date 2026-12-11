@@ -87,15 +87,22 @@ void Player::Worker() {
         uint64_t key = 0;
         int gen = 0;
         play::Adjust adjust;
+        std::shared_ptr<const std::vector<uint16_t>> kept;
         {
             std::unique_lock<std::mutex> lk(mutex_);
-            cv_.wait(lk, [&] {
+            int64_t waitFull = 0;   // (the full picture due then: woken for it)
+            auto ready = [&] {
+                waitFull = 0;
                 if (quit_) return true;
-                // paused on a frame: it at full size, first
+                // paused on a frame: it at full size, first (the look at rest a moment)
                 if (!playing_ && !showNeeded_ && shown_ >= 0 && shown_ == target_ && fullFrame_ != shown_ && !fullBusy_) {
-                    index = shown_;
-                    full = true;
-                    return true;
+                    if (Now() < fullAfter_) {
+                        waitFull = fullAfter_;
+                    } else {
+                        index = shown_;
+                        full = true;
+                        return true;
+                    }
                 }
                 const int end = std::min(target_ + ahead_, info_.frames);
                 for (int i = target_; i < end; ++i)
@@ -104,8 +111,13 @@ void Player::Worker() {
                         return true;
                     }
                 return false;
-            });
+            };
+            while (!ready()) {
+                if (waitFull) cv_.wait_for(lk, std::chrono::nanoseconds(std::max<int64_t>(waitFull - Now(), 1000000)));
+                else cv_.wait(lk);
+            }
             if (quit_) return;
+            if (index == keptFrame_) kept = keptRaw_;
             key = scopeKey_;
             gen = lookGen_;
             adjust = look_;
@@ -116,13 +128,16 @@ void Player::Worker() {
             }
         }
         if (full) {
-            MakeFull(index, gen, adjust);
+            MakeFull(index, gen, adjust, kept);
             continue;
         }
         const int64_t t0 = Now();
         auto pic = std::make_shared<Picture>();
+        pic->gen = gen;
         std::string err;
-        if (reader_.readFrame(size_t(index), raw, &err)) {
+        // (the paused frame's raw values kept: not decoded again)
+        if (kept || reader_.readFrame(size_t(index), raw, &err)) {
+            const std::vector<uint16_t>& in = kept ? *kept : raw;
             play::Look l = play::makeLook(reader_.camera(), reader_.frameMetaNearest(uint32_t(index)), info_.width, info_.height, info_.bits);
             l.rotation = rotation;
             play::setDisplay(l, display_, greyStops_, adjust);
@@ -130,9 +145,9 @@ void Player::Worker() {
             pic->width = info_.pictureWidth;
             pic->height = info_.pictureHeight;
             pic->rgba.resize(size_t(pic->width) * pic->height);
-            play::renderHalf(raw.data(), info_.width, info_.height, l, pic->rgba.data(), info_.pictureWidth);
+            play::renderHalf(in.data(), info_.width, info_.height, l, pic->rgba.data(), info_.pictureWidth);
             pic->index = index;
-            pic->scopes = MakeScopes(raw, index, key);
+            pic->scopes = MakeScopes(in, index, key);
             pic->scopeKey = key;
         } else {
             LOGI("play: frame %d: %s", index, err.c_str());   // (an empty picture: skipped)
@@ -141,7 +156,10 @@ void Player::Worker() {
         {
             std::lock_guard<std::mutex> lk(mutex_);
             making_.erase(index);
-            if (index >= target_ && index < target_ + ahead_ && gen == lookGen_) ready_[index] = std::move(pic);
+            // (of an older look: kept still, if the shown frame's, so a slider's move is seen as
+            // it goes; the presenter has it made again)
+            if (index >= target_ && index < target_ + ahead_ && (gen == lookGen_ || (index == target_ && showNeeded_)))
+                ready_[index] = std::move(pic);
             decodeMs_ = decodeMs_ > 0 ? decodeMs_ * 0.9 + ms * 0.1 : ms;
         }
         cv_.notify_all();
@@ -406,6 +424,11 @@ void Player::Presenter() {
         shownTimes_.push_back(now);
         if (shownTimes_.size() > 64) shownTimes_.erase(shownTimes_.begin());
         if (target_ != frame) continue;   // (a seek while it was drawn: that one next)
+        if (p->gen != lookGen_ && !playing_) {   // (of an older look: made again with this one)
+            ready_.erase(frame);
+            cv_.notify_all();
+            continue;
+        }
         showNeeded_ = false;
         if (playing_ && !sound_) {   // (with sound: its clock moves on, PresentWithSound)
             if (target_ + 1 < info_.frames) {
@@ -477,6 +500,7 @@ void Player::setLook(const play::Adjust& a) {
         }
         // (the pictures made again: those ready, the paused one at full size; the shown frame
         // shown again)
+        // (those of an older look being made: shown as they come, the newest after)
         ready_.clear();
         fullFrame_ = -1;
         fullPicture_.reset();
@@ -484,6 +508,7 @@ void Player::setLook(const play::Adjust& a) {
         if (shown_ >= 0) target_ = shown_;
         showNeeded_ = true;
         due_ = Now();
+        fullAfter_ = Now() + 300'000'000;   // (a slider moving: the quick pictures only)
     }
     cv_.notify_all();
 }
@@ -500,12 +525,19 @@ void Player::step(int delta) {
 }
 
 // The paused frame at full size: decoded again, its picture made on four threads (rows apart)
-void Player::MakeFull(int frame, int gen, const play::Adjust& adjust) {
-    std::vector<uint16_t> raw;
+void Player::MakeFull(int frame, int gen, const play::Adjust& adjust, std::shared_ptr<const std::vector<uint16_t>> kept) {
     std::string err;
     auto pic = std::make_shared<Picture>();
+    pic->gen = gen;
     const int64_t t0 = Now();
-    if (reader_.readFrame(size_t(frame), raw, &err)) {
+    if (!kept) {   // (decoded, and kept: the look made again on it)
+        auto raw = std::make_shared<std::vector<uint16_t>>();
+        if (reader_.readFrame(size_t(frame), *raw, &err)) kept = raw;
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (kept) keptRaw_ = kept, keptFrame_ = frame;
+    }
+    if (kept) {
+        const std::vector<uint16_t>& raw = *kept;
         play::Look l = play::makeLook(reader_.camera(), reader_.frameMetaNearest(uint32_t(frame)), info_.width, info_.height, info_.bits);
         l.rotation = play::makeLook(reader_.camera(), reader_.frameMetaNearest(0), info_.width, info_.height, info_.bits).rotation;
         play::setDisplay(l, display_, greyStops_, adjust);

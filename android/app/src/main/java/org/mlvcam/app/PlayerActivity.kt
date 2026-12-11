@@ -94,13 +94,18 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun openLook() {
         if (lookPanel != null) return
         val panel = LookPanel(this, look).apply {
-            bottomRoom = this@PlayerActivity.bottom.height
             onChange = { lookChanged(it) }
             onClose = { closeLook() }
+            onDrag = { dx, dy -> lookTx += dx; lookTy += dy; placeLook() }
         }
         lookPanel = panel
         lookButton.on = true
-        root.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // (it floats where it was left (kept); at first at the bottom right, over the controls)
+        lookTx = prefs.getFloat("lookX", Float.NaN)
+        lookTy = prefs.getFloat("lookY", Float.NaN)
+        root.addView(panel, FrameLayout.LayoutParams(minOf(dpi(320f), root.width - 2 * (sideInset + dpi(10f))),
+            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeLook() }
         panel.alpha = 0f
         panel.animate().alpha(1f).setDuration(150).start()
         ui.removeCallbacks(fade)   // (the controls stay while it's open)
@@ -114,11 +119,31 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun closeLook() {
         val panel = lookPanel ?: return
         lookPanel = null
+        if (!lookTx.isNaN()) prefs.edit().putFloat("lookX", lookTx).putFloat("lookY", lookTy).apply()
         if (Build.VERSION.SDK_INT >= 33) (lookBack as? android.window.OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
         lookBack = null
         lookButton.on = look.any { it != 0 }
         panel.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(panel) }.start()
         poke()
+    }
+
+    // The look's card where it was dragged to (NaN: not yet: the bottom right, over the controls),
+    // within the margins
+    private var lookTx = Float.NaN
+    private var lookTy = Float.NaN
+    private fun placeLook() {
+        val v = lookPanel ?: return
+        if (root.width == 0 || v.width == 0) return
+        val side = sideInset + dpi(10f)
+        val minX = side.toFloat()
+        val maxX = maxOf(minX, (root.width - side - v.width).toFloat())
+        val minY = (topInset + dpi(10f)).toFloat()
+        val maxY = maxOf(minY, (root.height - bottomInset - dpi(10f) - v.height).toFloat())
+        if (lookTx.isNaN() || lookTy.isNaN()) { lookTx = maxX; lookTy = (root.height - bottom.height - dpi(8f) - v.height).toFloat() }
+        lookTx = lookTx.coerceIn(minX, maxX)
+        lookTy = lookTy.coerceIn(minY, maxY)
+        v.translationX = lookTx
+        v.translationY = lookTy
     }
 
     // our still, kept to be made again as the look changes
@@ -438,7 +463,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         } else {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             fun gap(w: Float) = View(this).also { row.addView(it, LinearLayout.LayoutParams(dpi(w), 1)) }
-            row.addView(prev); gap(24f); row.addView(next); gap(24f); row.addView(info); gap(6f); row.addView(close)
+            row.addView(prev); gap(24f); row.addView(next); gap(24f); row.addView(lookButton); gap(6f); row.addView(info); gap(6f); row.addView(close)
             bottom.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
@@ -824,6 +849,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                     stillId = size!![2]; stillBitmap = ours; stillImage = image
                     if (look.any { it != 0 } && !a.contentEquals(lookArgs())) renderStill()
                 } else if (ours != null) Native.stillClose(size!![2])
+                if (ours == null) lookButton.isEnabled = false   // (Android's rendering: no look on it)
                 frame.setAspect(upright.width, upright.height)
                 image.setImageBitmap(upright)
                 setBalloons(listOf(name to null, "DNG still" to null, "${upright.width}×${upright.height}" to null) +
@@ -961,6 +987,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         ui.removeCallbacks(fade)
         if (opened) Native.playerClose(playerId)
         if (stillId != 0) Native.stillClose(stillId)
+        if (lookPanel != null && !lookTx.isNaN()) prefs.edit().putFloat("lookX", lookTx).putFloat("lookY", lookTy).apply()
         super.onDestroy()
     }
 }

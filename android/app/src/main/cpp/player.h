@@ -82,6 +82,7 @@ private:
         int index = -1;                                // the frame's
         std::shared_ptr<const scope::Result> scopes;   // (as asked when it was made: scopeKey)
         uint64_t scopeKey = 0;
+        int gen = 0;                                   // (the look's it's made with)
     };
     // (what and grey, as one: a result's, the asked's)
     uint64_t ScopeKey(int what, float grey) const;   // (mutex_: the look's generation in it)
@@ -89,7 +90,9 @@ private:
     std::shared_ptr<const scope::Result> MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key);
     void ScopeLoop();
     void Publish(const Picture& p);   // (under mutex_: a shown picture's scopes, if as asked)
-    void MakeFull(int frame, int gen, const play::Adjust& adjust);   // (a worker's, mutex_ not held; the look it's made with)
+    // (a worker's, mutex_ not held; the look it's made with; `kept`: the frame's raw values, or
+    // null: decoded, and kept)
+    void MakeFull(int frame, int gen, const play::Adjust& adjust, std::shared_ptr<const std::vector<uint16_t>> kept);
     void Worker();
     void Presenter();
     void Show(const std::shared_ptr<Picture>& p, std::unique_lock<std::mutex>& lk);   // (lets mutex_ go meanwhile)
@@ -111,7 +114,11 @@ private:
     play::Display display_ = play::Display::Srgb;
     float greyStops_ = -3.5f;
     play::Adjust look_;   // (mutex_)
-    int lookGen_ = 0;     // (mutex_: pictures of an older look not kept; the scopes' key has it)
+    int lookGen_ = 0;     // (mutex_: a picture of an older look shown, then made again; the scopes' key has it)
+    int64_t fullAfter_ = 0;   // (mutex_: the paused frame at full size not before: the look at rest a moment)
+    // (mutex_: the paused frame's raw values, kept: a look made again on it without decoding)
+    std::shared_ptr<const std::vector<uint16_t>> keptRaw_;
+    int keptFrame_ = -1;
 
     std::mutex mutex_;
     std::condition_variable cv_;

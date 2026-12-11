@@ -525,24 +525,39 @@ class InfoPanel(context: Context) : FrameLayout(context) {
     }
 }
 
+// A slider's track filled from its middle (0) to the thumb: values either side of 0; a tick at 0
+class CentreTrack(context: Context) : android.graphics.drawable.Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val h = context.resources.displayMetrics.density * 3f
+    override fun onLevelChange(level: Int): Boolean { invalidateSelf(); return true }
+    override fun draw(c: Canvas) {
+        val b = bounds
+        val cy = b.exactCenterY()
+        val mid = b.exactCenterX()
+        val at = b.left + b.width() * level / 10000f
+        paint.color = 0x66FFFFFF
+        c.drawRoundRect(RectF(b.left.toFloat(), cy - h / 2, b.right.toFloat(), cy + h / 2), h / 2, h / 2, paint)
+        paint.color = Look.REC
+        c.drawRect(min(mid, at), cy - h / 2, max(mid, at), cy + h / 2, paint)
+        paint.color = 0xCCFFFFFF.toInt()
+        c.drawRect(mid - h / 4, cy - h * 1.3f, mid + h / 4, cy + h * 1.3f, paint)
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+    @Deprecated("Drawable's") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+}
+
 // The look over the data (the player's: every clip's and still's alike): exposure (in tenths of a
-// stop), contrast, vibrance, saturation (-100 .. 100); all 0: the data's own. A small card over the
-// controls, the picture seen past it; a tap on a value puts it back to 0, Reset all; a tap outside
-// closes it.
-class LookPanel(context: Context, values: IntArray) : FrameLayout(context) {
+// stop), contrast, vibrance, saturation (-100 .. 100); all 0: the data's own. A small card that
+// floats: dragged anywhere by any of it but its sliders and buttons (`onDrag` each step's offset);
+// a tap on a value puts it back to 0, Reset all.
+class LookPanel(context: Context, values: IntArray) : LinearLayout(context) {
     var onChange: ((IntArray) -> Unit)? = null
     var onClose: (() -> Unit)? = null
-    var bottomRoom = 0   // (the controls' height: the card just above them)
-        set(v) { if (field != v) { field = v; requestLayout() } }
+    var onDrag: ((Float, Float) -> Unit)? = null
     private val values = values.copyOf()
     private val ranges = listOf("Exposure" to 30, "Contrast" to 100, "Vibrance" to 100, "Saturation" to 100)
     private val rows = ranges.map { (name, _) -> sliderRow(context, name, 68f) }
-    private val card = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        background = panelDrawable(this, 14f, 0xD9101214.toInt())
-        setPadding(dpi(14f), dpi(6f), dpi(8f), dpi(6f))
-        isClickable = true   // (a tap on it isn't outside)
-    }
 
     private fun shown(i: Int) = values[i].let { v ->
         if (i == 0) String.format(Locale.US, if (v == 0) "0 EV" else "%+.1f EV", v / 10f) else if (v == 0) "0" else String.format(Locale.US, "%+d", v)
@@ -555,11 +570,13 @@ class LookPanel(context: Context, values: IntArray) : FrameLayout(context) {
     }
 
     init {
-        setOnClickListener { onClose?.invoke() }
-        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        orientation = VERTICAL
+        background = panelDrawable(this, 14f, 0xD9101214.toInt())
+        setPadding(dpi(14f), dpi(6f), dpi(8f), dpi(6f))
+        val head = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(TextView(context).apply {
             text = "Look"; textSize = 13f; typeface = Look.SANS_BOLD; setTextColor(Look.TEXT)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(TextView(context).apply {
             text = "Reset"; textSize = 12f; typeface = Look.SANS_BOLD; setTextColor(Look.TEXT)
             setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
@@ -571,10 +588,11 @@ class LookPanel(context: Context, values: IntArray) : FrameLayout(context) {
             }
         })
         head.addView(IconButton(context, Glyph.CLOSE, 26f).apply { setOnClickListener { onClose?.invoke() } })
-        card.addView(head)
+        addView(head)
         for ((i, row) in rows.withIndex()) {
             val (line, value, bar) = row
             val span = ranges[i].second
+            bar.progressDrawable = CentreTrack(context)
             bar.max = 2 * span
             set(i, values[i].coerceIn(-span, span), true)
             bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
@@ -589,16 +607,26 @@ class LookPanel(context: Context, values: IntArray) : FrameLayout(context) {
             value.setOnClickListener {
                 if (this@LookPanel.values[i] != 0) { set(i, 0, true); onChange?.invoke(this@LookPanel.values.copyOf()) }
             }
-            card.addView(line)
+            addView(line)
         }
-        addView(card, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // (the card: at most 340 dp wide; its bottom over the controls)
-        val lp = card.layoutParams as LayoutParams
-        lp.width = minOf(MeasureSpec.getSize(widthMeasureSpec) - dpi(24f), dpi(340f))
-        lp.bottomMargin = bottomRoom + dpi(8f)
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        // (dragged by what's left: the title, the names, the card's edge; the point under the
+        // finger stays under it)
+        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var dragging = false
+        setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; dragging = false }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!dragging && kotlin.math.hypot(e.x - downX, e.y - downY) > slop) {
+                        dragging = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (dragging) onDrag?.invoke(e.x - downX, e.y - downY)
+                }
+            }
+            true
+        }
     }
 }
