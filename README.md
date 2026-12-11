@@ -64,7 +64,7 @@ Lantern's tools, and stills as **DNG**, which open in any raw developer.
 ### Assist
 - Zebras and false colour, measured from the raw frames (what the file holds).
 - Scopes from the raw frames: histogram, waveform, RGB parade and vectorscope, with the noise
-  floor marked.
+  floor marked; they float, so you can drag them anywhere.
 - Focus peaking in red, green, yellow or white, at three levels.
 - A magnifier from the raw frame itself (demosaiced on the GPU), or Android's own zoom.
 - Grids: thirds, golden, diagonal, safe areas, golden spiral.
@@ -78,6 +78,10 @@ Lantern's tools, and stills as **DNG**, which open in any raw developer.
   FAT32).
 - A built-in file browser and player: playback with sound, frame by frame, full resolution when
   paused, pinch to zoom.
+- The player shows everything the recording holds, as well as your screen can: in HDR on an HDR
+  screen, in wide colour on a wide-colour one, chosen by itself.
+- A look over the picture: exposure, contrast, vibrance and saturation, for every clip and still,
+  without touching the files. The scopes show either the raw data or the picture as you see it.
 - A user's guide in the app (**Help**), offline.
 
 ## User's guide
