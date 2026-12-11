@@ -11,7 +11,7 @@
 // left (the clip before, to the start, a frame back, play / pause, a frame on, to the end, the clip
 // after, the browser's order, among what it showed: All, Videos or Stills), loop, the scope
 // (histogram, waveform, parade or vectorscope of the frame shown, from its raw values, at the top
-// left, a tap on it the next), ⓘ (the file's information as a modal), the sound (mute; KAAPlay's
+// left or where it's dragged to, a tap on it the next), ⓘ (the file's information as a modal), the sound (mute; KAAPlay's
 // meters, L above and R below, the fader in dB between them) and ✕, all centred. Fitted, a swipe left or right goes
 // to the clip after or before. Pinch to zoom, drag to look around, a double tap for fit or 1:1
 // (full-size pixels), a tap shows or hides the controls; playing, they fade after a while.
@@ -75,6 +75,11 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private val prefs by lazy { getSharedPreferences("mlvcam", MODE_PRIVATE) }
     // the scope (Assist.SCOPES' index; 0: none), at the top left, and its button
     private lateinit var scopeView: ScopeView
+    companion object {
+        // (the scope dragged: from its place at the top left; kept while the app runs, from clip to clip)
+        private var scopeTx = 0f
+        private var scopeTy = 0f
+    }
     private val scopeButton by lazy { IconButton(this, Glyph.SCOPE, small).apply { isToggle = true; contentDescription = "scope" } }
     private var scopeKind = 0
     // the sound: mute; its meters, L and R, the volume between them (kept: the camera's prefs)
@@ -125,6 +130,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             val side = sideInset + dpi(10f)
             (top.layoutParams as ViewGroup.MarginLayoutParams).setMargins(side, (c?.safeInsetTop ?: 0) + dpi(10f), side, 0)
             bottomInset = c?.safeInsetBottom ?: 0
+            topInset = c?.safeInsetTop ?: 0
             padBottom()
             if (Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.systemBars())) ui.post { hideSystemBars() }
             root.requestLayout()
@@ -358,6 +364,29 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             setOnClickListener { setScope(scopeKind % (Assist.SCOPES.size - 1) + 1) }   // (a tap on it: the next)
         }
         root.addView(scopeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        // (it floats: dragged anywhere within the margins, the point under the finger staying under
+        // it; a tap, the next scope)
+        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var dragging = false
+        scopeView.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; dragging = false }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!dragging && kotlin.math.hypot(e.x - downX, e.y - downY) > slop) dragging = true
+                    if (dragging) {
+                        scopeTx += e.x - downX
+                        scopeTy += e.y - downY
+                        placeScope()
+                    }
+                }
+                MotionEvent.ACTION_UP -> if (!dragging) v.performClick()
+            }
+            true
+        }
+        // (its size changes with the scope: kept within the margins)
+        scopeView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeScope() }
         scopeKind = prefs.getInt("playScope", 0).coerceIn(0, Assist.SCOPES.size - 1)
 
         sound.source = { if (opened) Native.playerPeaks(playerId) else doubleArrayOf(0.0, -100.0, -100.0) }
@@ -407,6 +436,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     // low as the screen allows; the scope under the top's balloons, at the left
     private var bottomInset = 0
     private var sideInset = 0
+    private var topInset = 0
     private fun padBottom() {
         val side = sideInset + dpi(10f)
         val b = bottomInset + dpi(4f)
@@ -424,7 +454,24 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                 lp.leftMargin = side
                 scopeView.layoutParams = lp
             }
+            placeScope()
         }
+    }
+
+    // The scope where it was dragged to, within the margins (the screen's, the camera hole's)
+    private fun placeScope() {
+        val v = scopeView
+        if (root.width == 0 || v.width == 0) return
+        val lp = v.layoutParams as FrameLayout.LayoutParams
+        val side = sideInset + dpi(10f)
+        val minX = (side - lp.leftMargin).toFloat()
+        val maxX = maxOf(minX, (root.width - side - v.width - lp.leftMargin).toFloat())
+        val minY = (topInset + dpi(10f) - lp.topMargin).toFloat()
+        val maxY = maxOf(minY, (root.height - bottomInset - dpi(10f) - v.height - lp.topMargin).toFloat())
+        scopeTx = scopeTx.coerceIn(minX, maxX)
+        scopeTy = scopeTy.coerceIn(minY, maxY)
+        v.translationX = scopeTx
+        v.translationY = scopeTy
     }
 
     private fun playPause() {

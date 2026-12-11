@@ -1414,10 +1414,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         background = panelDrawable(this, 13f, 0xB3000000.toInt())   // (as Assist's panel: ~70%, legible over the picture)
         setOnClickListener { toggleInfo() }
     }
-    // (the info panel dragged: where from the centre, the layer's way; kept while the app runs,
-    // within the margins whichever way it's turned)
+    // (the info panel and the scope dragged: where from their own places, the layer's way; kept
+    // while the app runs, within the margins whichever way it's turned)
     private var detailsDx = 0f
     private var detailsDy = 0f
+    private var scopeDx = 0f
+    private var scopeDy = 0f
     // (the help, its balloon after Info's; the info panel closed as it opens)
     var onHelp: (() -> Unit)? = null
     private var detailsOpen = false
@@ -1515,41 +1517,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         bottomRow.fixedWidth = { v -> bottomWidths[v] ?: 0 }
         bottomRow.gapDp = 3f
         infoBalloon.setOnClickListener { toggleInfo() }
-        // the info panel floats: dragged anywhere (in its own coordinates: the layer's, turned or
-        // not), a tap closes it
-        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-        var downX = 0f
-        var downY = 0f
-        var dragging = false
-        details.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = e.x
-                    downY = e.y
-                    dragging = false
-                    v.isPressed = true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!dragging && kotlin.math.hypot(e.x - downX, e.y - downY) > slop) {
-                        dragging = true
-                        v.isPressed = false
-                        v.parent?.requestDisallowInterceptTouchEvent(true)
-                    }
-                    if (dragging) {
-                        // (the view moves with the finger: its point under it stays where it was taken)
-                        detailsDx += e.x - downX
-                        detailsDy += e.y - downY
-                        requestLayout()
-                    }
-                }
-                MotionEvent.ACTION_UP -> {
-                    v.isPressed = false
-                    if (!dragging) v.performClick()
-                }
-                MotionEvent.ACTION_CANCEL -> v.isPressed = false
-            }
-            true
-        }
+        // the info panel and the scope float: dragged anywhere; a tap, their own (the panel closes,
+        // the scope steps to the next)
+        floating(details) { dx, dy -> detailsDx += dx; detailsDy += dy }
+        floating(scope) { dx, dy -> scopeDx += dx; scopeDy += dy }
         rotateBalloon.setOnClickListener { v ->
             val x = (bottomRow.left + v.left).toFloat()
             val y = (bottomRow.top + v.top).toFloat()
@@ -1956,6 +1927,43 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         requestLayout()
     }
 
+    // A view that floats: dragged anywhere (in its own coordinates: the layer's, turned or not; the
+    // point under the finger stays under it), `moved` given each step's offset, the layer laid out
+    // again; a tap (no move past the slop) its click
+    private fun floating(v: View, moved: (Float, Float) -> Unit) {
+        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var dragging = false
+        v.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.x
+                    downY = e.y
+                    dragging = false
+                    view.isPressed = true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!dragging && kotlin.math.hypot(e.x - downX, e.y - downY) > slop) {
+                        dragging = true
+                        view.isPressed = false
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (dragging) {
+                        moved(e.x - downX, e.y - downY)
+                        requestLayout()
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    view.isPressed = false
+                    if (!dragging) view.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> view.isPressed = false
+            }
+            true
+        }
+    }
+
     // --- measuring and placing ---
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -2198,7 +2206,14 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         place(pull, (w - pull.measuredWidth) / 2, (h - pull.measuredHeight) / 2)
         place(soundPanel, (w - soundPanel.measuredWidth) / 2, (h - soundPanel.measuredHeight) / 2)
         place(assistPanel, (w - assistPanel.measuredWidth) / 2, (h - assistPanel.measuredHeight) / 2)
-        if (scope.visibility == VISIBLE) place(scope, left, alertsBottom + gap)
+        if (scope.visibility == VISIBLE) {
+            // (under the alerts at the left, or where it was dragged to, within the margins)
+            val x = (left + scopeDx).coerceIn(left.toFloat(), max(left, right - scope.measuredWidth).toFloat())
+            val y = (alertsBottom + gap + scopeDy).coerceIn(top.toFloat(), max(top, bottom - scope.measuredHeight).toFloat())
+            scopeDx = x - left
+            scopeDy = y - (alertsBottom + gap)
+            place(scope, x.toInt(), y.toInt())
+        }
         place(filesPanel, 0, 0)
     }
 
