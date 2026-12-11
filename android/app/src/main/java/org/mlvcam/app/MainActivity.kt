@@ -1068,6 +1068,8 @@ class MainActivity : Activity() {
         stopPull()
         magnify = 1f
         magnifyTurn++
+        // (the preview whole too: the camera is; its magnifier's window was the old lens's)
+        preview.setMagnify(1f, 0.5f, 0.5f, Assist.GREY_AT[greyIndex])
         overlay.cropHidden = false
         hud.focusShown = info[0] > 0
         focusScale.ticks = focusTicks()
@@ -1528,8 +1530,9 @@ class MainActivity : Activity() {
     }
 
     private fun updateOverlay() {
-        val a = recordArea() ?: return
+        // (the raw frame's size first, whatever the area: the magnifier's and the aids' mapping)
         preview.setRawSize(size.width, size.height)
+        val a = recordArea() ?: return
         overlay.show(a[2], a[3], a[0], a[1], size.width, size.height, modes.sensorOrientation, modes.front)
     }
 

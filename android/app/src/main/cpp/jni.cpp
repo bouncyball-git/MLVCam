@@ -494,16 +494,16 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeRawWindow(JNIEnv* env, jcl
     if (!lk.owns_lock() || !gCamera) return 0;
     auto* dst = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
     const jlong cap = env->GetDirectBufferCapacity(buffer);
-    jint head[4] = {0, 0, 0, 0};
+    jint head[6] = {0, 0, 0, 0, 0, 0};
     float m[9] = {};
     const int n = gCamera->takeRawWindow(seen, [&](const Camera::RawWindow& w) {
-        head[0] = w.w, head[1] = w.h, head[2] = w.x, head[3] = w.y;
+        head[0] = w.w, head[1] = w.h, head[2] = w.x, head[3] = w.y, head[4] = w.frameW, head[5] = w.frameH;
         std::copy_n(w.matrix, 9, m);
         if (!dst || jlong(w.px.size() * 2) > cap) { head[0] = head[1] = 0; return; }
         std::memcpy(dst, w.px.data(), w.px.size() * 2);
     });
     if (n) {
-        env->SetIntArrayRegion(info, 0, 4, head);
+        env->SetIntArrayRegion(info, 0, std::min<jsize>(6, env->GetArrayLength(info)), head);
         env->SetFloatArrayRegion(matrix, 0, 9, m);
     }
     return n;

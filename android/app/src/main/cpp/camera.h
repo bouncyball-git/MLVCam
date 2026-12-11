@@ -160,6 +160,7 @@ public:
     struct RawWindow {
         std::vector<uint16_t> px;
         int w = 0, h = 0, x = 0, y = 0;
+        int frameW = 0, frameH = 0;   // (the raw frame's it's of: a window of another session's not taken for this one's)
         float matrix[9] = {};
         int seq = 0;
     };

@@ -117,7 +117,7 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
     private var rawTexH = 0
     private var rawShown = false
     private var rawBuf: ByteBuffer? = null
-    private val rawInfo = IntArray(4)
+    private val rawInfo = IntArray(6)
     private val rawMatrix = FloatArray(9)
     private val rawMatrixGl = FloatArray(9)
 
@@ -131,6 +131,7 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
     // A session about to change (another lens, size or rate; the first one): the frames from now
     // until the new one's first are not drawn, the last one drawn stays
     fun beginSwitch() = gl.post {
+        rawShown = false   // (the magnifier's window the old session's: not drawn over the new one)
         switching = true
         switchStart = SystemClock.uptimeMillis()
         boundaryNs = -1
@@ -414,12 +415,23 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         EGL14.eglMakeCurrent(display, window, window, eglContext)
         GLES20.glViewport(0, 0, windowW, windowH)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)   // (all of it cleared: the last frame's magnified may have left it on)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         // (the sensor's landscape shown portrait; the whole picture placed, past the window when a
         // part of it is fitted: the window cuts it)
         if (!CropOverlay.placePicture(windowW, windowH, shownW, shownH, viewport, placed)) return
         // (magnified: the picture `mag` times as large, the point at the middle where its middle was)
+        // (magnified: drawn within the picture's place alone, the margins black as unmagnified:
+        // the magnified stream would spill into them, Android's picture round the raw window's)
         if (mag > 1) {
+            val sl = maxOf(0f, placed.left).toInt()
+            val st = maxOf(0f, placed.top).toInt()
+            val sr = minOf(windowW.toFloat(), placed.right).toInt()
+            val sb = minOf(windowH.toFloat(), placed.bottom).toInt()
+            if (sr > sl && sb > st) {
+                GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+                GLES20.glScissor(sl, windowH - sb, sr - sl, sb - st)   // (GL's: from the bottom)
+            }
             val w = placed.width() * mag
             val h = placed.height() * mag
             val l = placed.centerX() - magX * w
@@ -454,7 +466,9 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         val (kx, ky) = if (ap < ar) ap / ar to 1f else 1f to ar / ap
         GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uCover"), kx, ky)
         // the magnifier's raw window
-        val raw = mag > 1 && rawShown && rawTexW > 0
+        // (only a window of the raw frame as it is now: one of another size (another lens, another
+        // format) would land in the wrong place)
+        val raw = mag > 1 && rawShown && rawTexW > 0 && rawInfo[4] == rawW && rawInfo[5] == rawH
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uRawOn"), if (raw) 1f else 0f)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, rawTex)

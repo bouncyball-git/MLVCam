@@ -544,6 +544,8 @@ void Camera::Window(const uint16_t* px, size_t stride) {
     const float f = magnify_;
     if (f <= 1 || rawW_ < 16 || rawH_ < 16) return;
     RawWindow& wd = windowWork_;
+    wd.frameW = rawW_;
+    wd.frameH = rawH_;
     wd.w = std::min(rawW_ - 2 * offX_, (int(rawW_ / f) + 16) / 2 * 2);
     wd.h = std::min(rawH_ - 2 * offY_, (int(rawH_ / f) + 16) / 2 * 2);
     wd.x = offX_ + std::clamp((int(magnifyX_ * rawW_) - wd.w / 2 - offX_) / 2 * 2, 0, (rawW_ - offX_ - wd.w) / 2 * 2);
