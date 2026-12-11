@@ -276,7 +276,9 @@ class TimelineBar(context: Context) : View(context) {
 // after the volume: green up to -9 dB, then two dots each yellow (-9 to -6), amber (-6 to -3) and
 // orange (-3 to 0); over 0 dB (a boost can take it there) five hot dots, lit as far as the level
 // reaches (to +7.5 dB), and the last, the clip dot, lit by any sample over full scale and held a
-// moment; the peak held a moment too, a white dot. L above, R below, and between them the fader,
+// moment; the peak held a moment too, a white dot (the level up at once, down at 24 dB a second:
+// the peaks come a few ms of sound at a time, not each screen frame, and between them it would
+// flicker). L above, R below, and between them the fader,
 // in dB on the meters' scale: its knob's centre at a level's place there, so 0 dB sits right under
 // the meters' 0 dB (a small mark the knob covers there); to about +8.5 dB, in 0.5 dB steps; dragged
 // or tapped along; a double tap on the knob puts it back to 0 dB; at its left end, off. Muted, it's
@@ -299,6 +301,7 @@ class SoundStrip(context: Context) : View(context) {
         set(v) { if (field != v) { field = v; invalidate() } }
     var onChange: ((Float) -> Unit)? = null
     private var channels = 2
+    private val level = doubleArrayOf(-100.0, -100.0)   // (dB, as shown)
     private val lit = FloatArray(2)
     private val peaks = FloatArray(2)    // (the held peak, in dots)
     private val clippedAt = LongArray(2)
@@ -348,14 +351,16 @@ class SoundStrip(context: Context) : View(context) {
     private fun step() {
         val v = source?.invoke() ?: return
         val now = System.nanoTime()
-        val frames = if (lastNs == 0L) 1f else ((now - lastNs) / 16_666_667f).coerceIn(0f, 10f)
+        val dt = if (lastNs == 0L) 0.0 else ((now - lastNs) / 1e9).coerceIn(0.0, 0.2)
+        val frames = (dt * 60).toFloat()
         lastNs = now
         if (v[0] > 0) channels = v[0].toInt()
         for (c in 0..1) {
             val d = if (v[0] > 0) v[1 + c] else -100.0
             if (v.size > 3 + c && v[3 + c] > 0) clippedAt[c] = now
+            level[c] = maxOf(d, level[c] - 24 * dt)
             // (the dots the level lights: one right on a dot's top edge lights up to that edge)
-            lit[c] = kotlin.math.ceil((d - FLOOR) / STEP - 0.01).toFloat().coerceIn(0f, (DOTS - 1).toFloat())
+            lit[c] = kotlin.math.ceil((level[c] - FLOOR) / STEP - 0.01).toFloat().coerceIn(0f, (DOTS - 1).toFloat())
             peaks[c] = maxOf(lit[c], peaks[c] - 0.05f * frames)
         }
         invalidate()
