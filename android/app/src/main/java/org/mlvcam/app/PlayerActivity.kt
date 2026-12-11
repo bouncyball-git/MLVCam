@@ -12,7 +12,7 @@
 // after, the browser's order, among what it showed: All, Videos or Stills), loop, the scope
 // (histogram, waveform, parade or vectorscope of the frame shown, from its raw values, at the top
 // left, a tap on it the next), ⓘ (the file's information as a modal), the sound (mute; its level
-// as recorded, L above and R below, the volume between them) and ✕. Fitted, a swipe left or right goes
+// as recorded, L above and R below, the volume between them) and ✕, all centred. Fitted, a swipe left or right goes
 // to the clip after or before. Pinch to zoom, drag to look around, a double tap for fit or 1:1
 // (full-size pixels), a tap shows or hides the controls; playing, they fade after a while.
 package org.mlvcam.app
@@ -294,20 +294,21 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             times.addView(timeTotal, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             bottom.addView(times)
             bottom.addView(timeline)
-            // the transport, compact, from the left; loop, the scope, ⓘ
+            // the transport, compact; loop, the scope, ⓘ (the gaps: arrange's)
             val first = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            fun add(line: LinearLayout, v: View, gap: Float) {
-                if (line.childCount > 0) line.addView(View(this), LinearLayout.LayoutParams(dpi(gap), 1))
+            fun add(line: LinearLayout, v: View, kind: Int) {
+                if (line.childCount > 0) View(this).also { gaps.add(it to kind); line.addView(it, LinearLayout.LayoutParams(1, 1)) }
                 line.addView(v)
             }
-            for (v in listOf(prev, start, back, playButton, fwd, end, next)) add(first, v, 2f)
-            add(first, loop, 12f); add(first, scopeButton, 4f); add(first, info, 4f)
-            // the sound (mute; L, the volume, R), as wide as there's room; ✕
+            for (v in listOf(prev, start, back, playButton, fwd, end, next)) add(first, v, 0)
+            add(first, loop, 1); add(first, scopeButton, 2); add(first, info, 2)
+            // the sound (mute; L, the volume, R), 200 dp; ✕
             soundLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             soundLine.addView(mute, LinearLayout.LayoutParams(dpi(28f), dpi(28f)))
-            soundLine.addView(sound, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dpi(6f); marginEnd = dpi(10f) })
-            soundLine.addView(close)
-            controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(4f), 0, dpi(4f), 0) }
+            add(soundLine, sound, 2)
+            sound.layoutParams = LinearLayout.LayoutParams(dpi(200f), ViewGroup.LayoutParams.WRAP_CONTENT)
+            add(soundLine, close, 1)
+            controls = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dpi(4f), 0, dpi(4f), 0) }
             controls.addView(first)
             controls.addView(soundLine)
             arrange(false)
@@ -322,15 +323,20 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
     }
 
-    // The controls in one line (wide: the sound between ⓘ and ✕, as wide as there's room) or two
-    // (the transport and tools; under them the sound and ✕)
+    // The controls, centred, in one line (wide: the sound between ⓘ and ✕) or two (the transport
+    // and tools; under them the sound and ✕); the gaps (the transport's, between the groups, the
+    // tools') roomier in one line, tighter in two: the first line fits a phone's width
+    private val gaps = mutableListOf<Pair<View, Int>>()
     private fun arrange(oneLine: Boolean) {
         if (wide == oneLine) return
         wide = oneLine
         controls.orientation = if (oneLine) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         controls.getChildAt(0).layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        soundLine.layoutParams = if (oneLine) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dpi(14f) }
-            else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(6f) }
+        soundLine.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            if (oneLine) marginStart = dpi(28f) else topMargin = dpi(8f)
+        }
+        val sizes = if (oneLine) floatArrayOf(10f, 28f, 12f) else floatArrayOf(5f, 14f, 7f)
+        for ((v, kind) in gaps) v.layoutParams = LinearLayout.LayoutParams(dpi(sizes[kind]), 1)
     }
 
     // A recording's tools: the scope (its view at the top left) and the sound
