@@ -174,6 +174,19 @@ val ISO_MARKS: Map<String, Map<String, Pair<List<Int>, Int>>> = mapOf(
 class Codec(val label: String, val bitsPerPixel: Double?)
 // (LJ92 fine and small: lossless LJ92 through a curve of steps of half the noise and of the noise;
 // their bits between a dark scene's, ~ lossless and -19%, and a lit one's, -34% and -50%)
+// The first start's settings, where they aren't the lists' first (auto) or off: 24 fps, the shutter
+// 180°, sound on, focus AF-S, the magnifier Android's, the rotation locked in landscape (the phone's
+// top to the left)
+object Defaults {
+    const val FPS = 24           // (else the nearest under it the camera offers)
+    const val SHUTTER = 0        // (SHUTTERS: 180°; ISO auto, the shutter's own)
+    const val SOUND = true
+    const val FOCUS = 1          // (AF-C, AF-S, MF)
+    const val MAGNIFIER = 1      // (Assist.MAGNIFIERS: RAW, Android)
+    const val TURN_LOCK = true
+    const val TURN_LOCKED = 90   // (the controls' turn: 0 portrait, 90 landscape, -90 the other way)
+}
+
 val CODECS = listOf(Codec("uncompressed", null), Codec("LJ92 lossless", 4.5), Codec("LJ92 fine", 3.6), Codec("LJ92 small", 3.0))
 
 val ISOS = listOf(25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500,

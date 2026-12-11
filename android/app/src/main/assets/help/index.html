@@ -153,8 +153,8 @@ close it. Some wheels have extra actions in full words under them (for example
     the panel has a warning, such as little space left or the phone getting hot.</li>
   <li><span class="b">Help</span> opens this help (not while recording). <span class="b">↑</span> at the
     top takes you back to the top of the page, <span class="b">✕</span> closes it.</li>
-  <li><span class="b">Rotate</span> locks the rotation.
-    <span class="b">Auto-rotate</span> (the default) turns the controls upright however you hold the
+  <li><span class="b">Rotate</span> locks the rotation. It starts <span class="b">Locked</span> in
+    landscape. <span class="b">Auto-rotate</span> turns the controls upright however you hold the
     phone. <span class="b">Locked</span> keeps them as they are now, portrait or landscape, and the
     balloon lights up. Stills and clips are then marked with that orientation too, so
     you can shoot pointing up or down without the picture flipping. The help and the player open the
@@ -202,7 +202,9 @@ codec is <em>uncompressed</em>). It works while recording too, and opens in any 
 <h3>Frame rate and shutter</h3>
 <p>The <strong>fps</strong> balloon lists the rates the format offers (24, 25, 30, 48, 50, 60 when the
 exposure is manual). The <strong>shutter</strong> balloon has <span class="b">180°</span> (half the
-frame's time, the classic film look) and fixed speeds from 1/24 to 1/8000.</p>
+frame's time, the classic film look, and the one it starts with) and fixed speeds from 1/24 to
+1/8000. With a shutter set and the ISO on <em>auto</em>, the shutter stays put and the ISO follows
+the light.</p>
 
 <h3>ISO</h3>
 <p>Choices go in third stops within the lens's range, with two special ones marked:</p>
@@ -218,14 +220,17 @@ stage) and <strong>invariant</strong> (above it, raising ISO stops reducing nois
 
 <h3>Exposure mode</h3>
 <ul>
-  <li><span class="b">AE</span>: automatic. Under the ISO wheel's <em>auto</em>,
-    <span class="b">Cap: on</span> keeps auto exposure from going above analog max. When the cap
-    takes over, the balloon says <span class="b">AE cap</span>.</li>
+  <li><span class="b">AE</span>: automatic. With the shutter on <em>auto</em> too, the phone sets
+    both. With a shutter set, it stays as set and the app moves the ISO to keep the picture as bright
+    as the phone's auto made it at first, in about a second when the light changes. Under the ISO
+    wheel's <em>auto</em>, <span class="b">Cap: on</span> keeps auto exposure from going above
+    analog max. When the cap takes over with the shutter on auto, the balloon says
+    <span class="b">AE cap</span>.</li>
   <li><span class="b">AE·L</span>: auto exposure and auto white balance held where they are. Tap the
     exposure balloon to lock or unlock them.</li>
-  <li><span class="b">M</span>: manual. Setting the ISO or the shutter makes the exposure manual; the
-    other one carries on from where auto had it, so nothing jumps. Set either back to auto to
-    return to automatic.</li>
+  <li><span class="b">M</span>: manual. Setting the ISO makes the exposure manual; the shutter, if on
+    auto, carries on from where auto had it, so nothing jumps. Set the ISO back to auto to let it
+    follow the light again, or the shutter to auto for full auto.</li>
 </ul>
 
 <h2 id="wb">White balance</h2>
@@ -284,7 +289,7 @@ never used because it would warp the picture.</p>
 <h2 id="focus">Focus</h2>
 <ul>
   <li><strong>AF-C</strong>: continuous autofocus. Tap the picture to choose where.</li>
-  <li><strong>AF-S</strong>: focuses once when you tap, then holds.</li>
+  <li><strong>AF-S</strong> (the default): focuses once when you tap, then holds.</li>
   <li><strong>MF</strong>: manual. Drag along the focus arch at the edge of the screen: close focus at
     one end, infinity at the other. The distance shows by the red marker.</li>
 </ul>
@@ -303,10 +308,10 @@ never used because it would warp the picture.</p>
 </ul>
 
 <h3>Magnifier</h3>
-<p>Long press the picture to magnify 4× from the <strong>raw frame itself</strong>, so you judge the
-focus that's really in the file, without the phone's sharpening. It works while recording, and the
-recording is still the whole frame. In Assist you can switch the magnifier to
-<span class="b">Android</span> (the phone's own processed zoom) instead.</p>
+<p>Long press the picture to magnify 4×. It starts as <span class="b">Android</span>: the phone's own
+processed zoom. In Assist you can switch it to <span class="b">RAW</span>, which magnifies the
+<strong>raw frame itself</strong>, so you judge the focus that's really in the file, without the
+phone's sharpening. Either works while recording, and the recording is still the whole frame.</p>
 
 <h3>Focus peaking</h3>
 <p>Turn on <strong>focus peaking</strong> in <span class="b">Assist</span> to see what's in focus

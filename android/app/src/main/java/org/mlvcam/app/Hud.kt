@@ -61,7 +61,7 @@ object Look {
 // player): held as the camera's controls are while it's on; else `free`, their own way
 fun android.app.Activity.holdTurn(free: Int) {
     val p = getSharedPreferences("mlvcam", Context.MODE_PRIVATE)
-    requestedOrientation = if (!p.getBoolean("turnLock", false)) free else when (p.getInt("turnLocked", 0)) {
+    requestedOrientation = if (!p.getBoolean("turnLock", Defaults.TURN_LOCK)) free else when (p.getInt("turnLocked", Defaults.TURN_LOCKED)) {
         -90 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE   // (the phone's top to the right)
         90 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE            // (its top to the left)
         else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT

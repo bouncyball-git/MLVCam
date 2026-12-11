@@ -55,6 +55,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -111,7 +112,7 @@ class MainActivity : Activity() {
     private var scopeKind = 0
     private var gridIndex = 0   // (Assist.GRIDS)
     private var spiralWay = 0   // (the golden spiral's: 0..3)
-    private var magnifier = 0   // (Assist.MAGNIFIERS: 0 from the RAW, 1 Android's)
+    private var magnifier = Defaults.MAGNIFIER   // (Assist.MAGNIFIERS: 0 from the RAW, 1 Android's)
     private var peaking = 0     // (Assist.PEAKING: 0 off, else its colour)
     private var peakLevel = 1   // (Assist.PEAK_LEVELS)
     private var scopesSent = ""   // (the camera's sounds)
@@ -122,12 +123,18 @@ class MainActivity : Activity() {
     @Volatile private var wbB = 0f
     @Volatile private var wbQueued = false   // (the worker sets the latest, once)
     private var fps = 30
-    // exposure: auto (AE, AE lock as the box says) unless ISO and shutter are set: manual
+    // exposure: auto (AE, AE lock as the box says); the shutter set, ISO auto: the shutter's (its
+    // ISO ours, priorityStep); both set: manual
     private var isoChoices = listOf(100)
     private var iso = 0                    // 0: auto
     private var shutter = -1               // SHUTTERS' index (0: 180 degrees); -1: auto
     private val manual get() = iso > 0 && shutter >= 0
-    private var lastIso = 0                // the camera's, lately (manual takes them on)
+    private val priority get() = iso == 0 && shutter >= 0
+    private var tvIso = 0.0                // (the shutter's: the ISO we set; 0: auto metering first)
+    private var tvLevel = 0.0              // (the frames' level auto gave them: kept to)
+    private var tvSince = 0L               // (the last change, or the metering's start)
+    private var seenIso = 0                // (the camera's, lately, whatever the mode)
+    private var seenNs = 0L
     private var mlv21 = false              // MLV v2.1: PCAM, PFRM blocks of their own (else 2.0, DEBG)
     private var aeCap = true               // auto's ISO kept to the analog gain's top (capAe)
     private var capHeld = false            // (auto over it: held there by us, AE off)
@@ -144,7 +151,7 @@ class MainActivity : Activity() {
     private var previewSize: Size? = null
     // focus: 0 AF-C, 1 AF-S, 2 MF; the point tapped (the sensor's fractions, the view's for its box;
     // null: the whole frame); MF's distance (diopters); the lens's (Native.focusInfo)
-    private var focusMode = 0
+    private var focusMode = Defaults.FOCUS
     private var focusPoint: Pair<Float, Float>? = null
     private var focusPointView: Pair<Float, Float>? = null
     private var mfDiopters = 0f
@@ -213,7 +220,7 @@ class MainActivity : Activity() {
             hud.message(if (mlv21) "MLV 2.1: the phone's metadata in blocks of its own"
                 else "MLV 2.0: the phone's metadata in debug blocks", untilTouch = true)
         }
-        soundBox.isChecked = prefs.getBoolean("sound", false)
+        soundBox.isChecked = prefs.getBoolean("sound", Defaults.SOUND)
         soundBox.setOnCheckedChangeListener { _, on ->
             prefs.edit().putBoolean("sound", on).apply()
             applySound()
@@ -266,11 +273,12 @@ class MainActivity : Activity() {
             }
         }
 
-        // ISO and shutter: "auto" first. Either set makes the exposure manual, the other taken on
-        // from the camera's auto exposure as it is (nothing jumps); either back to auto: both
+        // ISO and shutter: "auto" first. The shutter set, ISO auto: the shutter's (ISO followed by
+        // us); ISO set too: manual, the shutter taken on from the camera's exposure as it is (nothing
+        // jumps); the shutter back to auto: both, ISO back to auto: the shutter's
         iso = prefs.getInt("iso", 0)
-        shutter = prefs.getInt("shutter", -1).coerceIn(-1, SHUTTERS.size - 1)
-        if (!manual) { iso = 0; shutter = -1 }
+        shutter = prefs.getInt("shutter", Defaults.SHUTTER).coerceIn(-1, SHUTTERS.size - 1)
+        if (shutter < 0) iso = 0
         lockBox.isChecked = prefs.getBoolean("lock", false)
         aeCap = prefs.getBoolean("aeCap", true)
         lockBox.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("lock", on).apply(); applyExposure() }
@@ -293,7 +301,7 @@ class MainActivity : Activity() {
         scopeKind = prefs.getInt("scope", 0).coerceIn(0, Assist.SCOPES.size - 1)
         gridIndex = prefs.getInt("grid", 0).coerceIn(0, Assist.GRIDS.size - 1)
         spiralWay = prefs.getInt("spiral", 0).coerceIn(0, 3)
-        magnifier = prefs.getInt("magnifier", 0).coerceIn(0, Assist.MAGNIFIERS.size - 1)
+        magnifier = prefs.getInt("magnifier", Defaults.MAGNIFIER).coerceIn(0, Assist.MAGNIFIERS.size - 1)
         peaking = prefs.getInt("peaking", 0).coerceIn(0, Assist.PEAKING.size - 1)
         peakLevel = prefs.getInt("peakLevel", 1).coerceIn(0, Assist.PEAK_LEVELS.size - 1)
         hud.onAssist = {
@@ -339,8 +347,8 @@ class MainActivity : Activity() {
         }
         // the rotation lock: the controls held as they are (the stills' and frames' angle with them),
         // and the help's and the player's screens; let go, back to how the phone is held
-        if (prefs.getBoolean("turnLock", false)) {
-            val t = prefs.getInt("turnLocked", 0).takeIf { it in listOf(0, 90, -90) } ?: 0
+        if (prefs.getBoolean("turnLock", Defaults.TURN_LOCK)) {
+            val t = prefs.getInt("turnLocked", Defaults.TURN_LOCKED).takeIf { it in listOf(0, 90, -90) } ?: 0
             hud.turnLock.isChecked = true
             hud.turnTo(t)
             Native.setDeviceRotation(degreesOf(t))
@@ -404,10 +412,7 @@ class MainActivity : Activity() {
         shutterPill.items = listOf("auto") + SHUTTERS.map { it.first }
         shutterPill.onSelect = onSelect@{ pos ->
             val v = pos - 1
-            if (v != shutter) {
-                if (v < 0) setExposure(0, -1)
-                else setExposure(if (iso > 0) iso else isoChoices.minByOrNull { abs(ln(it.toDouble() / lastIso.coerceAtLeast(1))) } ?: 100, v)
-            }
+            if (v != shutter) setExposure(if (v < 0) 0 else iso, v)
         }
         // (under auto: its cap at the analog gain's top, on or off)
         isoPill.actions = { k -> if (k == 0) listOf(if (aeCap) "Cap ${modes.isoAnalog}: on" else "Cap ${modes.isoAnalog}: off") else emptyList() }
@@ -419,14 +424,14 @@ class MainActivity : Activity() {
         isoPill.onSelect = onSelect@{ pos ->
             val v = if (pos == 0) 0 else isoChoices.getOrNull(pos - 1) ?: return@onSelect
             if (v != iso) {
-                if (v == 0) setExposure(0, -1)
+                if (v == 0) setExposure(0, shutter)
                 else setExposure(v, if (shutter >= 0) shutter else nearestShutter(lastExposureNs))
             }
         }
 
         // Focus: the mode; the bar sets MF's distance (and shows AF's); a tap on the picture focuses
         // there (AF-C: keeps to it; AF-S: once, then holds), a double tap: AF-C on the whole frame
-        focusMode = prefs.getInt("focus", 0).coerceIn(0, 2)
+        focusMode = prefs.getInt("focus", Defaults.FOCUS).coerceIn(0, 2)
         mfDiopters = prefs.getFloat("focusD", 0f)
         focusChips.setSelection(focusMode)
         focusChips.onSelect = onSelect@{ pos -> if (pos != focusMode) setFocusMode(pos) }
@@ -763,7 +768,7 @@ class MainActivity : Activity() {
 
     private fun fillFps() {
         val choices = fpsChoices()
-        val saved = prefs.getInt("fps", 30)
+        val saved = prefs.getInt("fps", Defaults.FPS)
         fps = choices.lastOrNull { it <= saved } ?: choices.first()
         fpsPill.items = choices.map { "$it" }
         fpsPill.setSelection(choices.indexOf(fps))
@@ -796,7 +801,7 @@ class MainActivity : Activity() {
     // it goes straight back over). The camera's own AE knows no top; its compensation doesn't
     // hold it in the dark (the Pixel at 60 fps: ISO 1410 at -4 EV).
     private fun capAe(s: Status) {
-        if (!aeCap || manual || !s.open) { if (capHeld) releaseCap(); return }
+        if (!aeCap || manual || priority || !s.open) { if (capHeld) releaseCap(); return }
         val now = SystemClock.uptimeMillis()
         if (!capHeld) {
             if (lockBox.isChecked || s.exposureNs <= 0 || s.iso <= modes.isoAnalog * 1.02) { capOver = 0; return }
@@ -828,6 +833,39 @@ class MainActivity : Activity() {
         applyExposure()
     }
 
+    // The shutter's exposure: ISO ours, the frames kept at the level the camera's auto gave them.
+    // First auto (a second: metered), its ISO and exposure then made the shutter's; then, a few
+    // times a second, the ISO followed where the level's off by more than a sixth of a stop (most of
+    // the way at once, at most 2 stops: the frames come a few later), within the camera's range (to
+    // the analog gain's top with the cap on); held while AE-L is
+    private fun priorityStep(s: Status) {
+        if (!priority || !s.open) return
+        val now = SystemClock.uptimeMillis()
+        val ns = shutterNs()
+        val top = (if (aeCap) modes.isoAnalog else modes.isoMax).toDouble()
+        val lo = modes.isoMin.toDouble()
+        if (tvIso <= 0) {
+            if (tvSince == 0L) tvSince = now
+            if (now - tvSince < 1000 || s.iso <= 0 || s.exposureNs <= 0 || s.level <= 0) return
+            tvLevel = s.level.coerceIn(0.01, 0.3)
+            tvIso = (s.iso.toDouble() * s.exposureNs / ns).coerceIn(lo, maxOf(lo, top))
+            tvSince = now
+            applyExposure()
+            return
+        }
+        if (lockBox.isChecked || now - tvSince < 500 || s.level <= 0) return
+        val off = ln(tvLevel / s.level)
+        if (abs(off) < ln(2.0) / 6) return
+        val next = (tvIso * exp((off * 0.8).coerceIn(-2 * ln(2.0), 2 * ln(2.0)))).coerceIn(lo, maxOf(lo, top))
+        if (abs(ln(next / tvIso)) < 0.02) return
+        tvIso = next
+        tvSince = now
+        applyExposure()
+    }
+
+    // The shutter's exposure time (180°: half the frame's)
+    private fun shutterNs(): Long = SHUTTERS.getOrNull(shutter)?.second?.takeIf { it > 0 } ?: (1e9 / fps / 2).toLong()
+
     private fun nearestShutter(ns: Long): Int {
         if (ns <= 0) return 0
         val frame = 1e9 / fps
@@ -841,6 +879,11 @@ class MainActivity : Activity() {
     private fun setExposure(isoValue: Int, shutterIndex: Int) {
         iso = isoValue
         shutter = shutterIndex
+        // (the shutter's: metered by auto once; after, taken on from the exposure as it is)
+        tvIso = if (priority && tvLevel > 0 && seenIso > 0 && seenNs > 0)
+            (seenIso.toDouble() * seenNs / shutterNs()).coerceIn(modes.isoMin.toDouble(), maxOf(modes.isoMin, if (aeCap) modes.isoAnalog else modes.isoMax).toDouble())
+            else 0.0
+        tvSince = 0L
         prefs.edit().putInt("iso", iso).putInt("shutter", shutter).apply()
         showExposure()
         applyExposure()
@@ -856,9 +899,10 @@ class MainActivity : Activity() {
     }
 
     private fun applyExposure() {
-        val mode = if (manual) 2 else if (lockBox.isChecked) 1 else 0
+        val ours = priority && tvIso > 0   // (the shutter's, metered: ISO ours, AE off)
+        val mode = if (manual || ours) 2 else if (lockBox.isChecked) 1 else 0
         val ns = if (shutter >= 0) SHUTTERS[shutter].second else 0L
-        val isoValue = iso
+        val isoValue = if (ours) tvIso.roundToInt() else iso
         // (auto held at the analog top: ours, AE off, as locked or not)
         val held = capHeld && aeCap && !manual
         val m = if (held) 2 else mode
@@ -1807,8 +1851,10 @@ class MainActivity : Activity() {
 
     private fun showStatus() {
         val s = Status(Native.status())
-        if (s.open && !manual && s.iso > 0) { lastIso = s.iso; lastExposureNs = s.exposureNs }
+        if (s.open && !manual && s.iso > 0) lastExposureNs = s.exposureNs
+        if (s.open && s.iso > 0) { seenIso = s.iso; seenNs = s.exposureNs }
         capAe(s)
+        priorityStep(s)
         if (s.bits > 0) rawBits = s.bits
         // (auto's: a preset's, or Manual's before a white is set: auto runs then)
         if (s.wbKelvin > 0 && (wbIndex != WB_MANUAL || wbR <= 0 || wbB <= 0)) lastAutoKelvin = s.wbKelvin
