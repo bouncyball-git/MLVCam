@@ -570,7 +570,9 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         if (infoPanel != null) closeInfo() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
-    // --- showing and hiding the controls (playing: they fade after 3 s untouched) ---
+    // --- showing and hiding the controls (playing: they fade after HIDE_MS untouched) ---
+
+    private val HIDE_MS = 5000L
 
     private var shown = true
     private val fade = Runnable { if (Status(Native.playerStatus(playerId)).playing && !timeline.dragging) showControls(false) }
@@ -578,7 +580,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun poke() {
         if (!shown) showControls(true)
         ui.removeCallbacks(fade)
-        ui.postDelayed(fade, 3000)
+        ui.postDelayed(fade, HIDE_MS)
     }
 
     private fun toggleControls() {
@@ -732,7 +734,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             playButton.playing = s.playing
             val state = (if (s.playing) String.format(Locale.US, "playing %.1f fps", s.shownFps) else if (s.full) "paused · full size" else "paused") + zoomText()
             if (stateBalloon.text.toString() != state) stateBalloon.text = state
-            if (s.playing && shown && !ui.hasCallbacks(fade)) ui.postDelayed(fade, 3000)
+            if (s.playing && shown && !ui.hasCallbacks(fade)) ui.postDelayed(fade, HIDE_MS)
             if (!s.playing && !shown) showControls(true)
             ui.postDelayed(this, 50)
         }
