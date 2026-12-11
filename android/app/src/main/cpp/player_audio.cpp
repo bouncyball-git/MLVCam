@@ -5,6 +5,8 @@
 #include "player_audio.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <android/log.h>
 #include <cstring>
 #include <ctime>
@@ -138,8 +140,31 @@ aaudio_data_callback_result_t PlayerAudio::Callback(AAudioStream*, void* self, v
     const int64_t pos = a->readPos_.load(), have = std::clamp<int64_t>(a->writePos_.load() - pos, 0, frames);
     for (int64_t i = 0; i < have; ++i) std::memcpy(out + i * c, &a->ring_[size_t((pos + i) % kRing) * c], size_t(c) * 2);
     std::fill(out + have * c, out + int64_t(frames) * c, int16_t(0));   // (not there yet: silence, the clock goes on)
+    // (the peaks as recorded, for the meters; then the volume)
+    int top[2] = {0, 0};
+    for (int64_t i = 0; i < have; ++i)
+        for (int k = 0; k < c && k < 2; ++k) top[k] = std::max(top[k], std::abs(int(out[i * c + k])));
+    for (int k = 0; k < 2; ++k) {
+        int was = a->peak_[k].load();
+        while (top[k] > was && !a->peak_[k].compare_exchange_weak(was, top[k])) {}
+    }
+    const float v = a->volume_.load();
+    if (v < 0.999f) {
+        const int g = int(v * v * 32768.0f);   // (heard as loudness: the square)
+        for (int64_t i = 0; i < have * c; ++i) out[i] = int16_t((int(out[i]) * g) >> 15);
+    }
     a->readPos_.store(pos + frames);
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
+}
+
+int PlayerAudio::peaks(double db[2]) {
+    if (!stream_) return 0;
+    for (int k = 0; k < 2; ++k) {
+        const int p = peak_[k].exchange(0);
+        db[k] = p > 0 ? 20.0 * std::log10(p / 32768.0) : -100.0;
+    }
+    if (channels_ < 2) db[1] = db[0];
+    return channels_;
 }
 
 void PlayerAudio::start(int64_t from) {

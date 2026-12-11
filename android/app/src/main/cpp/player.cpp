@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <android/log.h>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <ctime>
 
@@ -33,6 +34,7 @@ Player::~Player() {
     cv_.notify_all();
     for (auto& t : workers_) t.join();
     if (presenter_.joinable()) presenter_.join();
+    if (scoper_.joinable()) scoper_.join();
     if (window_) ANativeWindow_release(window_);
 }
 
@@ -61,11 +63,13 @@ bool Player::open(const std::string& path, std::string* error, const std::functi
     play::pictureSize(l, info_.width, info_.height, &info_.pictureWidth, &info_.pictureHeight);
     play::fullPictureSize(l, info_.width, info_.height, &fullWidth_, &fullHeight_);
 
+    rotation_ = l.rotation;
     const int cores = int(std::thread::hardware_concurrency());
     const int n = std::clamp(cores - 2, 2, 6);
     ahead_ = 2 * n;
     for (int i = 0; i < n; ++i) workers_.emplace_back(&Player::Worker, this);
     presenter_ = std::thread(&Player::Presenter, this);
+    scoper_ = std::thread(&Player::ScopeLoop, this);
     LOGI("play %s: %dx%d %s, %d frames at %.3f fps, %d decoders", path.c_str(), info_.width, info_.height, info_.codec.c_str(),
          info_.frames, info_.fps, n);
     return true;
@@ -73,11 +77,11 @@ bool Player::open(const std::string& path, std::string* error, const std::functi
 
 void Player::Worker() {
     std::vector<uint16_t> raw;
-    const int rotation =
-        play::makeLook(reader_.camera(), reader_.frameMetaNearest(0), info_.width, info_.height, info_.bits).rotation;   // (one for all)
+    const int rotation = rotation_;   // (one for all)
     for (;;) {
         int index = -1;
         bool full = false;
+        uint64_t key = 0;
         {
             std::unique_lock<std::mutex> lk(mutex_);
             cv_.wait(lk, [&] {
@@ -97,6 +101,7 @@ void Player::Worker() {
                 return false;
             });
             if (quit_) return;
+            key = scopeKey_;
             if (full) {
                 fullBusy_ = true;
             } else {
@@ -117,6 +122,9 @@ void Player::Worker() {
             pic->height = info_.pictureHeight;
             pic->rgba.resize(size_t(pic->width) * pic->height);
             play::renderHalf(raw.data(), info_.width, info_.height, l, pic->rgba.data(), info_.pictureWidth);
+            pic->index = index;
+            pic->scopes = MakeScopes(raw, index, key);
+            pic->scopeKey = key;
         } else {
             LOGI("play: frame %d: %s", index, err.c_str());   // (an empty picture: skipped)
         }
@@ -141,6 +149,140 @@ void Player::Show(const std::shared_ptr<Picture>& p, std::unique_lock<std::mutex
         if (!p->rgba.empty()) last_ = p;
     }
     lk.lock();
+    Publish(*p);
+}
+
+uint64_t Player::ScopeKey(int what, float grey) {
+    if (what == 0) return 0;
+    return uint64_t(uint32_t(what)) << 32 | uint32_t(int(std::lround(grey * 100)) & 0xFFFF);
+}
+
+void Player::setScopes(int what, float grey) {
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        const uint64_t key = ScopeKey(what, grey);
+        if (key == scopeKey_) return;
+        scopeKey_ = key;
+        scopeTried_ = false;
+    }
+    cv_.notify_all();
+}
+
+int Player::takeScopes(int seen, const std::function<void(const scope::Result&)>& copy) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (!scopes_ || scopeSeq_ == seen || scopeShownKey_ != scopeKey_) return 0;
+    copy(*scopes_);
+    return scopeSeq_;
+}
+
+// (under mutex_) A picture shown: its scopes given out, made as now asked; else, paused, the
+// scopes' thread makes them
+void Player::Publish(const Picture& p) {
+    if (p.index < 0 || scopeKey_ == 0) return;
+    if (p.scopes && p.scopeKey == scopeKey_) {
+        scopes_ = p.scopes;
+        scopeFrame_ = p.index;
+        scopeShownKey_ = p.scopeKey;
+        ++scopeSeq_;
+    }
+    cv_.notify_all();
+}
+
+// A frame's scopes (as the camera's: the raw frame's 2x2 cells, a cell every few pixels, some
+// 250 thousand of them), its levels, white balance, colour matrix, lens shading and noise as its
+// look; the waveform across the picture as it's shown (turned upright)
+std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key) {
+    if (key == 0 || raw.size() < size_t(info_.width) * info_.height) return nullptr;
+    const PhoneFrame* meta = reader_.frameMetaNearest(uint32_t(index));
+    const play::Look l = play::makeLook(reader_.camera(), meta, info_.width, info_.height, info_.bits);
+    scope::Frame f;
+    f.pixels = raw.data();
+    f.stride = size_t(info_.width);
+    f.width = info_.width;
+    f.height = info_.height;
+    std::copy_n(l.black, 4, f.black);
+    // (the look's scale: the white balance over the range, green 1)
+    f.white = l.black[1] + 1.0f / std::max(1e-9f, l.scale[1]);
+    f.gain[0] = l.scale[0] * (f.white - l.black[0]);
+    f.gain[1] = 1;
+    f.gain[2] = l.scale[3] * (f.white - l.black[3]);
+    std::copy_n(l.matrix, 9, f.toSrgb);
+    // the shading map over the frame (the look's is over the sensor's active area: sampled at the
+    // frame's places, its corners on the frame's)
+    std::vector<float> shading;
+    if (!l.shading.empty() && l.mapWidth >= 2 && l.mapHeight >= 2) {
+        const int mw = l.mapWidth, mh = l.mapHeight;
+        const size_t n = size_t(mw) * mh;
+        shading.resize(4 * n);
+        const double cellsW = info_.width / 2, cellsH = info_.height / 2;
+        for (int j = 0; j < mh; ++j) {
+            const double my = std::clamp(l.mapY0 + double(j) / (mh - 1) * cellsH * l.mapDy, 0.0, double(mh - 1));
+            const int y0 = std::min(int(my), mh - 2);
+            const double ay = my - y0;
+            for (int i = 0; i < mw; ++i) {
+                const double mx = std::clamp(l.mapX0 + double(i) / (mw - 1) * cellsW * l.mapDx, 0.0, double(mw - 1));
+                const int x0 = std::min(int(mx), mw - 2);
+                const double ax = mx - x0;
+                for (int p = 0; p < 4; ++p) {
+                    const float* g = l.shading.data() + size_t(p) * n;
+                    const double top = g[size_t(y0) * mw + x0] * (1 - ax) + g[size_t(y0) * mw + x0 + 1] * ax;
+                    const double bottom = g[size_t(y0 + 1) * mw + x0] * (1 - ax) + g[size_t(y0 + 1) * mw + x0 + 1] * ax;
+                    shading[size_t(p) * n + size_t(j) * mw + i] = float(top * (1 - ay) + bottom * ay);
+                }
+            }
+        }
+        f.shading = shading.data();
+        f.mapW = mw;
+        f.mapH = mh;
+    }
+    // the read noise: the noise profile's at black (each CFA position's offset, its root; their mean)
+    if (meta && (meta->flags & PhoneFrame::kNoise)) {
+        double sum = 0;
+        for (int i = 0; i < 4; ++i) sum += std::sqrt(std::max(0.0, meta->noise[i * 2 + 1]));
+        f.noise = float(sum / 4);
+    }
+    scope::Settings s;
+    s.what = int(key >> 32);
+    s.grey = float(int16_t(key & 0xFFFF)) / 100.0f;
+    s.step = 4;
+    while (double(info_.width / s.step) * (info_.height / s.step) > 250000.0) s.step += 2;
+    // (the waveform's across: the picture's left to right, the frame turned by rotation_ clockwise)
+    switch (rotation_) {
+        case 90: s.axis = 1, s.reversed = true; break;
+        case 180: s.axis = 0, s.reversed = true; break;
+        case 270: s.axis = 1, s.reversed = false; break;
+        default: s.axis = 0, s.reversed = false; break;
+    }
+    auto out = std::make_shared<scope::Result>();
+    scope::Sample(f, s, *out);
+    return out;
+}
+
+// Paused, the scopes asked anew (or not made with the frame shown): the shown frame's made again
+void Player::ScopeLoop() {
+    std::vector<uint16_t> raw;
+    std::unique_lock<std::mutex> lk(mutex_);
+    for (;;) {
+        cv_.wait(lk, [&] {
+            return quit_ || (!playing_ && shown_ >= 0 && scopeKey_ != 0 && !scopeTried_ &&
+                             !(scopeFrame_ == shown_ && scopeShownKey_ == scopeKey_));
+        });
+        if (quit_) return;
+        const int frame = shown_;
+        const uint64_t key = scopeKey_;
+        scopeTried_ = true;
+        lk.unlock();
+        std::string err;
+        std::shared_ptr<const scope::Result> r;
+        if (reader_.readFrame(size_t(frame), raw, &err)) r = MakeScopes(raw, frame, key);
+        lk.lock();
+        if (r && shown_ == frame && scopeKey_ == key) {
+            scopes_ = r;
+            scopeFrame_ = frame;
+            scopeShownKey_ = key;
+            ++scopeSeq_;
+        }
+    }
 }
 
 void Player::Draw(const Picture& p) {
@@ -189,6 +331,7 @@ void Player::PresentWithSound(std::unique_lock<std::mutex>& lk) {
         Show(p, lk);
         fullShown_ = false;
         shown_ = frame;
+        scopeTried_ = false;   // (a new frame: its scopes, paused, if it came without)
         shownTimes_.push_back(now);
         if (shownTimes_.size() > 64) shownTimes_.erase(shownTimes_.begin());
         if (target_ != frame || quit_ || !playing_) return;   // (moved, paused or ended meanwhile)
@@ -232,6 +375,7 @@ void Player::Presenter() {
         Show(p, lk);
         fullShown_ = false;
         shown_ = frame;
+        scopeTried_ = false;   // (a new frame: its scopes, paused, if it came without)
         shownTimes_.push_back(now);
         if (shownTimes_.size() > 64) shownTimes_.erase(shownTimes_.begin());
         if (target_ != frame) continue;   // (a seek while it was drawn: that one next)

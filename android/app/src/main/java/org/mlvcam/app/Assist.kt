@@ -192,8 +192,9 @@ class AssistPanel(context: Context) : LinearLayout(context) {
 }
 
 // The scope: drawn from the raw frames' latest (Native.takeScopeData, polled ten times a second
-// while shown), as a picture on glass with its graticule
+// while shown; the player's, its own), as a picture on glass with its graticule
 class ScopeView(context: Context) : View(context) {
+    var source: (Int, IntArray, IntArray) -> Int = { seen, data, info -> Native.takeScopeData(seen, data, info) }
     var kind = 0               // (Assist.SCOPES' index; 0: none)
         set(v) { if (field == v) return; field = v; seen = 0; picture = null; requestLayout(); invalidate(); poll() }
     var grey = -3.5f           // (stops under the clip: the grey line)
@@ -237,7 +238,7 @@ class ScopeView(context: Context) : View(context) {
     private fun poll() {
         removeCallbacks(tick)
         if (kind == 0 || !isAttachedToWindow) return
-        val n = Native.takeScopeData(seen, data, info)
+        val n = source(seen, data, info)
         if (n != 0) {
             seen = n
             val want = Assist.SCOPE_WHAT[kind]

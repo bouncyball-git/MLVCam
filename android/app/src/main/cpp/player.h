@@ -7,12 +7,16 @@
 // (player_audio.h) the pictures follow its clock, each at its frame's capture time (one late is
 // skipped: the sound goes on); without, slower than the recording's rate when decoding can't keep
 // up (status: the rate shown), never out of order. Paused, the frame shown is made again at full
-// size (renderFull, on several threads) and shown so.
+// size (renderFull, on several threads) and shown so. Asked for (setScopes), each frame's scopes
+// (core/scope: the histogram, the waveform or parade, the vectorscope) from its raw values, as
+// the camera's: made by the decoder with its picture, given out as it's shown; paused, the frame
+// shown's made again when they're asked for anew (a thread of their own).
 #pragma once
 
 #include "mlv/mlv_reader.h"
 #include "play/render.h"
 #include "player_audio.h"
+#include "scope/scopes.h"
 
 #include <android/native_window.h>
 #include <atomic>
@@ -56,12 +60,28 @@ public:
     void seek(int frame);
     void step(int delta);
     Status status();
+    // The scopes asked for (scope::What, or'ed; 0: none) and middle grey (the vectorscope's)
+    void setScopes(int what, float grey);
+    // The shown frame's scopes, if newer than `seen`: copied by `copy`; their number, or 0
+    int takeScopes(int seen, const std::function<void(const scope::Result&)>& copy);
+    // The sound's: its volume (0..1, as heard), its peaks since the last call (channels, dBFS each)
+    void setVolume(float v) { audio_.setVolume(v); }
+    int peaks(double db[2]) { return sound_ ? audio_.peaks(db) : 0; }
 
 private:
     struct Picture {
         std::vector<uint32_t> rgba;
         int width = 0, height = 0;
+        int index = -1;                                // the frame's
+        std::shared_ptr<const scope::Result> scopes;   // (as asked when it was made: scopeKey)
+        uint64_t scopeKey = 0;
     };
+    // (what and grey, as one: a result's, the asked's)
+    static uint64_t ScopeKey(int what, float grey);
+    // A frame's scopes from its raw values (null: none asked)
+    std::shared_ptr<const scope::Result> MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key);
+    void ScopeLoop();
+    void Publish(const Picture& p);   // (under mutex_: a shown picture's scopes, if as asked)
     void MakeFull(int frame);   // (a worker's, mutex_ not held)
     void Worker();
     void Presenter();
@@ -78,7 +98,8 @@ private:
     std::vector<int64_t> frameUs_;     // each frame's capture time after the first's
     int64_t frameNs_ = 33'333'333;
     std::vector<std::thread> workers_;
-    std::thread presenter_;
+    std::thread presenter_, scoper_;
+    int rotation_ = 0;   // (the pictures': the first frame's)
 
     std::mutex mutex_;
     std::condition_variable cv_;
@@ -93,6 +114,12 @@ private:
     bool fullBusy_ = false, fullShown_ = false;
     std::shared_ptr<Picture> fullPicture_;
     int fullWidth_ = 0, fullHeight_ = 0;
+    // the scopes (under mutex_): asked (0: none), the latest given out (its frame, key, number)
+    uint64_t scopeKey_ = 0;
+    std::shared_ptr<const scope::Result> scopes_;
+    int scopeFrame_ = -1, scopeSeq_ = 0;
+    uint64_t scopeShownKey_ = 0;
+    bool scopeTried_ = false;   // (the shown frame's tried by the scopes' thread, the key as asked)
     // the window, drawn into under a lock of its own: its buffer waits on the display, and nothing
     // else waits on that (the UI's status and seeks, the decoders)
     std::mutex windowMutex_;

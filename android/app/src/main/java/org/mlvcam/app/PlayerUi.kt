@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // The player's controls, in the recorder's look (glass, thin rims, white marks): drawn icons on
-// glass discs, the play button, the timeline.
+// glass discs, the play button, the timeline, the volume.
 package org.mlvcam.app
 
 import android.content.Context
@@ -24,7 +24,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-enum class Glyph { CLOSE, START, BACK, FORWARD, END, LOOP, PREV, NEXT, INFO }
+enum class Glyph { CLOSE, START, BACK, FORWARD, END, LOOP, PREV, NEXT, INFO, SCOPE }
 
 // A round glass button with a drawn mark; `on`: a toggle's state (its mark green-dotted)
 class IconButton(context: Context, val glyph: Glyph, private val sizeDp: Float = 40f) : View(context) {
@@ -84,6 +84,15 @@ class IconButton(context: Context, val glyph: Glyph, private val sizeDp: Float =
                 // (an "i": its dot, its stem)
                 c.drawCircle(cx, cy - s * 0.78f, dp(1.7f), mark)
                 c.drawRoundRect(RectF(cx - dp(1.3f), cy - s * 0.32f, cx + dp(1.3f), cy + s), dp(1.2f), dp(1.2f), mark)
+            }
+            Glyph.SCOPE -> {
+                // (a histogram's look: bars of four heights on a base line)
+                val w = s * 0.42f
+                val hs = floatArrayOf(0.7f, 1.6f, 1.1f, 0.5f)
+                for (i in 0 until 4) {
+                    val x = cx - s + i * (2 * s / 4) + (2 * s / 4 - w) / 2
+                    c.drawRoundRect(RectF(x, cy + s - hs[i] * s, x + w, cy + s), dp(0.8f), dp(0.8f), mark)
+                }
             }
             Glyph.START -> { bar(cx - s); tri(cx - s + dp(1.5f), s * 0.9f, true); tri(cx - s * 0.1f, s * 0.9f, true) }
             Glyph.END -> { bar(cx + s); tri(cx + s - dp(1.5f) - s * 0.9f, s * 0.9f, false); tri(cx + s * 0.1f - s * 0.9f, s * 0.9f, false) }
@@ -261,6 +270,50 @@ class TimelineBar(context: Context) : View(context) {
     }
 
     private var e0 = false   // (the drag's first point: scrubbed to even where it already is)
+}
+
+// The volume: a thin track, the part up to the level bright, a handle; dragged or tapped along it
+// (0..1)
+class VolumeSlider(context: Context) : View(context) {
+    var value = 1f
+        set(v) { val c = v.coerceIn(0f, 1f); if (field != c) { field = c; invalidate() } }
+    var onChange: ((Float) -> Unit)? = null
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40FFFFFF }
+    private val filled = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT }
+    private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); setShadowLayer(dp(2f), 0f, dp(1f), 0x80000000.toInt()) }
+
+    init {
+        isClickable = true
+        contentDescription = "volume"
+    }
+
+    private val pad get() = dp(8f)
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        alpha = if (enabled) 1f else 0.35f
+    }
+
+    override fun onDraw(c: Canvas) {
+        val cy = height / 2f
+        val h = dp(3f)
+        val x = pad + (width - 2 * pad) * value
+        c.drawRoundRect(RectF(pad, cy - h / 2, width - pad, cy + h / 2), h, h, track)
+        c.drawRoundRect(RectF(pad, cy - h / 2, x, cy + h / 2), h, h, filled)
+        c.drawCircle(x, cy, dp(6.5f), handle)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!isEnabled) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> parent?.requestDisallowInterceptTouchEvent(true)
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {}
+            else -> return true
+        }
+        value = (e.x - pad) / (width - 2 * pad)
+        onChange?.invoke(value)
+        return true
+    }
 }
 
 // A file's information as a modal over the player: a card (the browser's look) with its name and

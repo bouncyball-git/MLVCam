@@ -6,9 +6,12 @@
 // Player; with its sound, in sync; paused, the frame at full size) or shows a still (MLVCam's own
 // developed as a paused frame; any other by Android's DNG decoder), in the recorder's look: the
 // file's balloons along the top (name, MLV version, frame, rate, codec, sound; the state: playing
-// or paused, the zoom), the timeline, timecode and transport along the bottom (loop; the
-// clip before, to the start, a frame back, play / pause, a frame on, to the end, the clip after,
-// the browser's order, among what it showed: All, Videos or Stills; ⓘ: the file's information as a modal; ✕). Fitted, a swipe left or right goes
+// or paused, the zoom), along the bottom as wide as the screen: the tools (loop; the scope:
+// histogram, waveform, parade or vectorscope of the frame shown, from its raw values, at the top
+// left, a tap on it the next; the sound: mute, its level, L and R, as recorded, the volume; ⓘ:
+// the file's information as a modal; ✕), the timecode, the timeline and the transport (the clip
+// before, to the start, a frame back, play / pause, a frame on, to the end, the clip after, the
+// browser's order, among what it showed: All, Videos or Stills). Fitted, a swipe left or right goes
 // to the clip after or before. Pinch to zoom, drag to look around, a double tap for fit or 1:1
 // (full-size pixels), a tap shows or hides the controls; playing, they fade after a while.
 package org.mlvcam.app
@@ -61,6 +64,16 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private lateinit var timeNow: TextView
     private lateinit var timeCount: TextView
     private lateinit var timeTotal: TextView
+    private lateinit var transport: LinearLayout
+    private val prefs by lazy { getSharedPreferences("mlvcam", MODE_PRIVATE) }
+    // the scope (Assist.SCOPES' index; 0: none), at the top left, and its button
+    private lateinit var scopeView: ScopeView
+    private val scopeButton by lazy { IconButton(this, Glyph.SCOPE, 30f).apply { isToggle = true; contentDescription = "scope" } }
+    private var scopeKind = 0
+    // the sound: mute, its meter, its volume (kept: the camera's prefs)
+    private val mute by lazy { MuteButton(this).apply { background = panelDrawable(this, 15f) } }
+    private val meter by lazy { LevelMeter(this) }
+    private val volume by lazy { VolumeSlider(this) }
     private var opened = false
     private var playerId = 0   // (the native player's, ours: closed by it)
     private var frames = 0
@@ -174,6 +187,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                     "${i[0].toInt()}×${i[1].toInt()}" to null, fpsText(fps) to null, codec to null,
                     (if (i[7] > 0) "sound" else "no sound") to (if (i[7] > 0) null else Look.DIM)))
                 frame.setAspect(i[4].toInt(), i[5].toInt())
+                setSound(i[7] > 0)
+                setScope(scopeKind)
                 fullWidth = 2 * i[4].toInt()
                 surface?.let { Native.playerSurface(playerId, it) }
                 Native.playerSeek(playerId, 0)
@@ -213,8 +228,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                 .maxOf { paint.measureText(it) }.toInt() + paddingLeft + paddingRight + 1
             minimumWidth = minWidth
         }
-        loop.setOnClickListener { loop.on = !loop.on; getSharedPreferences("mlvcam", MODE_PRIVATE).edit().putBoolean("playLoop", loop.on).apply(); poke() }
-        loop.on = getSharedPreferences("mlvcam", MODE_PRIVATE).getBoolean("playLoop", false)
+        loop.setOnClickListener { loop.on = !loop.on; prefs.edit().putBoolean("playLoop", loop.on).apply(); poke() }
+        loop.on = prefs.getBoolean("playLoop", false)
         root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         setBalloons(listOf(name to null))
     }
@@ -267,17 +282,22 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         next.isEnabled = false
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        transport = row
         fun gap(w: Float) = View(this).also { row.addView(it, LinearLayout.LayoutParams(dpi(w), 1)) }
         if (!isStill) {
+            bottom.addView(buildTools(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             val times = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dpi(10f), 0, dpi(10f), 0) }
             times.addView(timeNow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             times.addView(timeCount, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             times.addView(timeTotal, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             bottom.addView(times)
             bottom.addView(timeline)
-            gap(36f)   // (as wide as ✕ and its gap on the right: play in the middle)
-            row.addView(loop); gap(12f); row.addView(prev); gap(6f); row.addView(start); gap(4f); row.addView(back); gap(8f)
-            row.addView(playButton); gap(8f); row.addView(fwd); gap(4f); row.addView(end); gap(6f); row.addView(next); gap(12f); row.addView(info); gap(6f); row.addView(close)
+            // (the transport: evenly apart, play in the middle)
+            val items = listOf(prev, start, back, playButton, fwd, end, next)
+            items.forEachIndexed { i, v ->
+                if (i > 0) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                row.addView(v)
+            }
         } else {
             row.addView(prev); gap(24f); row.addView(next); gap(24f); row.addView(info); gap(6f); row.addView(close)
         }
@@ -285,13 +305,94 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
     }
 
-    // the bottom's controls centred, at most 560 dp wide, as low as the screen allows
+    // A recording's tools, a row over the times: loop and the scope; the sound (mute, its meter as
+    // wide as there's room, the volume); ⓘ and ✕
+    private fun buildTools(): View {
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(4f), 0, dpi(4f), dpi(10f))
+        }
+        fun gap(w: Float) = tools.addView(View(this), LinearLayout.LayoutParams(dpi(w), 1))
+        tools.addView(loop); gap(6f); tools.addView(scopeButton); gap(12f)
+        tools.addView(mute, LinearLayout.LayoutParams(dpi(30f), dpi(30f))); gap(8f)
+        tools.addView(meter, LinearLayout.LayoutParams(0, dpi(30f), 1f)); gap(6f)
+        tools.addView(volume, LinearLayout.LayoutParams(dpi(104f), dpi(30f))); gap(12f)
+        tools.addView(info); gap(6f); tools.addView(close)
+
+        scopeButton.setOnClickListener { setScope((scopeKind + 1) % Assist.SCOPES.size); poke() }
+        scopeView = ScopeView(this).apply {
+            source = { seen, data, info -> if (opened) Native.playerTakeScopes(playerId, seen, data, info) else 0 }
+            visibility = View.GONE
+            setOnClickListener { setScope(scopeKind % (Assist.SCOPES.size - 1) + 1) }   // (a tap on it: the next)
+        }
+        root.addView(scopeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        scopeKind = prefs.getInt("playScope", 0).coerceIn(0, Assist.SCOPES.size - 1)
+
+        meter.source = { if (opened) Native.playerPeaks(playerId) else doubleArrayOf(0.0, -100.0, -100.0) }
+        volume.value = prefs.getFloat("playVolume", 1f)
+        mute.isActivated = prefs.getBoolean("playMute", false)
+        volume.onChange = { v ->
+            if (mute.isActivated) mute.isActivated = false
+            sendVolume()
+            prefs.edit().putFloat("playVolume", v).putBoolean("playMute", false).apply()
+            poke()
+        }
+        mute.setOnClickListener {
+            mute.isActivated = !mute.isActivated
+            sendVolume()
+            prefs.edit().putBoolean("playMute", mute.isActivated).apply()
+            poke()
+        }
+        return tools
+    }
+
+    private fun sendVolume() {
+        if (opened) Native.playerVolume(playerId, if (mute.isActivated) 0f else volume.value)
+    }
+
+    // The sound's controls: dimmed and off with none
+    private fun setSound(on: Boolean) {
+        for (v in listOf(mute, meter, volume)) {
+            v.isEnabled = on
+            v.alpha = if (on) 1f else 0.35f
+        }
+        sendVolume()
+    }
+
+    // The scope shown (Assist.SCOPES' index; 0: none), kept; the player makes it of its frames
+    private fun setScope(kind: Int) {
+        scopeKind = kind
+        prefs.edit().putInt("playScope", kind).apply()
+        scopeButton.on = kind != 0
+        val grey = Assist.GREY_AT[prefs.getInt("grey", 1).coerceIn(0, Assist.GREY_AT.size - 1)]
+        scopeView.grey = grey
+        scopeView.kind = kind
+        scopeView.visibility = if (kind == 0) View.GONE else View.VISIBLE
+        if (opened) Native.playerScopes(playerId, Assist.SCOPE_WHAT[kind], grey)
+    }
+
+    // the bottom's controls as wide as the screen (the transport at most 460 dp, centred), as low
+    // as the screen allows; the scope under the top's balloons, at the left
     private var bottomInset = 0
     private var sideInset = 0
     private fun padBottom() {
-        val side = maxOf(sideInset + dpi(10f), (bottom.width - dpi(560f)) / 2)
+        val side = sideInset + dpi(10f)
         val b = bottomInset + dpi(4f)
         if (bottom.paddingLeft != side || bottom.paddingBottom != b) bottom.post { bottom.setPadding(side, dpi(16f), side, b) }
+        if (::transport.isInitialized && !isStill) {
+            val t = maxOf(0, (bottom.width - 2 * side - dpi(460f)) / 2)
+            if (transport.paddingLeft != t) transport.post { transport.setPadding(t, 0, t, 0) }
+        }
+        if (::scopeView.isInitialized) {
+            val lp = scopeView.layoutParams as FrameLayout.LayoutParams
+            val y = top.bottom + dpi(8f)
+            if (lp.topMargin != y || lp.leftMargin != side) scopeView.post {
+                lp.topMargin = y
+                lp.leftMargin = side
+                scopeView.layoutParams = lp
+            }
+        }
     }
 
     private fun playPause() {

@@ -507,6 +507,26 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeRawWindow(JNIEnv* env, jcl
     return n;
 }
 
+}  // extern "C"
+
+namespace {
+// A scope's result as takeScopeData gives it: head {what, cells, the noise floor in hundredths of
+// a stop}; out: the histogram and its clipped, or the waveform, or the vectorscope
+void PackScopes(const mlvcam::scope::Result& r, jint head[3], std::vector<jint>& out) {
+    head[0] = r.what, head[1] = jint(r.cells), head[2] = jint(std::lround(r.floor * 100));
+    if (!r.histogram.empty()) {
+        out.assign(r.histogram.begin(), r.histogram.end());
+        for (uint32_t c : r.clipped) out.push_back(jint(c));
+    } else if (!r.waveform.empty()) {
+        out.assign(r.waveform.begin(), r.waveform.end());
+    } else if (!r.vector.empty()) {
+        out.assign(r.vector.begin(), r.vector.end());
+    }
+}
+}  // namespace
+
+extern "C" {
+
 // The latest scope, if newer than `seen`: the histogram (3 x kBins, then the clipped R, G, B), the
 // waveform (kCols x kLevels: a column's levels, the bottom first; the parade, three of them) or
 // the vectorscope (kVec x kVec, Cr's top row first) into `data`; info: {what, cells, the noise
@@ -518,17 +538,7 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeScopeData(JNIEnv* env, jcl
     jint head[3] = {0, 0, 0};
     static std::vector<jint> out;
     out.clear();
-    const int n = gCamera->takeScopes(seen, [&](const mlvcam::scope::Result& r) {
-        head[0] = r.what, head[1] = jint(r.cells), head[2] = jint(std::lround(r.floor * 100));
-        if (!r.histogram.empty()) {
-            out.assign(r.histogram.begin(), r.histogram.end());
-            for (uint32_t c : r.clipped) out.push_back(jint(c));
-        } else if (!r.waveform.empty()) {
-            out.assign(r.waveform.begin(), r.waveform.end());
-        } else if (!r.vector.empty()) {
-            out.assign(r.vector.begin(), r.vector.end());
-        }
-    });
+    const int n = gCamera->takeScopes(seen, [&](const mlvcam::scope::Result& r) { PackScopes(r, head, out); });
     if (!n) return 0;
     env->SetIntArrayRegion(info, 0, std::min<jsize>(3, env->GetArrayLength(info)), head);
     if (!out.empty()) env->SetIntArrayRegion(data, 0, std::min(cap, jsize(out.size())), out.data());
@@ -1034,6 +1044,41 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerStatus(JNIEnv* e
     const jdouble v[5] = {double(s.frame), double(s.playing), s.shownFps, s.decodeMs, double(s.full)};
     jdoubleArray a = env->NewDoubleArray(5);
     env->SetDoubleArrayRegion(a, 0, 5, v);
+    return a;
+}
+
+// The scopes the player makes of its frames (scope::What, or'ed; 0: none) and middle grey
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerScopes(JNIEnv*, jclass, jint id, jint what, jfloat grey) {
+    if (auto p = PlayerOf(id)) p->setScopes(what, grey);
+}
+
+// The shown frame's scopes, as takeScopeData's; their number, or 0
+JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerTakeScopes(JNIEnv* env, jclass, jint id, jint seen, jintArray data, jintArray info) {
+    auto p = PlayerOf(id);
+    if (!p) return 0;
+    const jsize cap = env->GetArrayLength(data);
+    jint head[3] = {0, 0, 0};
+    std::vector<jint> out;
+    const int n = p->takeScopes(seen, [&](const mlvcam::scope::Result& r) { PackScopes(r, head, out); });
+    if (!n) return 0;
+    env->SetIntArrayRegion(info, 0, std::min<jsize>(3, env->GetArrayLength(info)), head);
+    if (!out.empty()) env->SetIntArrayRegion(data, 0, std::min(cap, jsize(out.size())), out.data());
+    return n;
+}
+
+// The sound's volume (0..1)
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerVolume(JNIEnv*, jclass, jint id, jfloat volume) {
+    if (auto p = PlayerOf(id)) p->setVolume(volume);
+}
+
+// The sound's peaks since the last call, as the recorder's meter takes them: {channels (0: none),
+// dBFS left, dBFS right}
+JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerPeaks(JNIEnv* env, jclass, jint id) {
+    double db[2] = {-100, -100};
+    const int channels = [&] { auto p = PlayerOf(id); return p ? p->peaks(db) : 0; }();
+    const jdouble v[3] = {double(channels), db[0], db[1]};
+    jdoubleArray a = env->NewDoubleArray(3);
+    env->SetDoubleArrayRegion(a, 0, 3, v);
     return a;
 }
 

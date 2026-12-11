@@ -90,6 +90,13 @@ object Native {
     @JvmStatic external fun playerStep(id: Int, delta: Int)
     // {frame shown, playing, frames shown a second, ms a frame's decoding, shown at full size}
     @JvmStatic external fun playerStatus(id: Int): DoubleArray
+    // the scopes made of the frames (Assist's HISTOGRAM..VECTOR, or'ed; 0: none), middle grey; the
+    // shown frame's, as takeScopeData's
+    @JvmStatic external fun playerScopes(id: Int, what: Int, grey: Float)
+    @JvmStatic external fun playerTakeScopes(id: Int, seen: Int, data: IntArray, info: IntArray): Int
+    // the sound: its volume (0..1); its peaks since the last call {channels (0: none), dBFS L, R}
+    @JvmStatic external fun playerVolume(id: Int, volume: Float)
+    @JvmStatic external fun playerPeaks(id: Int): DoubleArray
     @JvmStatic external fun soundMeter(): DoubleArray   // {channels, dB left, dB right}: peaks since the last call
     @JvmStatic external fun status(): DoubleArray
     @JvmStatic external fun lastStill(): String

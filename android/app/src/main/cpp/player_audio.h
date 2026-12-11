@@ -5,7 +5,8 @@
 // A recording's sound played back (AAudio), and the clock the player's pictures follow. The sound
 // is the AUDF blocks' PCM end to end, on the video's timeline: sample n at n / rate after the first
 // frame (doc/MLV-PHONE.md). A thread of its own reads it ahead into a ring; the stream's callback
-// takes it from there, silence where it isn't there yet (the clock goes on regardless).
+// takes it from there, silence where it isn't there yet (the clock goes on regardless); at the
+// volume set, its peaks (as recorded, before the volume) kept for the meters.
 #pragma once
 
 #include "mlv/mlv_reader.h"
@@ -30,6 +31,11 @@ public:
     // The sample heard now (the first until the stream says; -1: not playing)
     int64_t position() const;
     int rate() const { return rate_; }
+    int channels() const { return channels_; }
+    void setVolume(float v) { volume_.store(v < 0 ? 0.0f : v > 1 ? 1.0f : v); }
+    // The peaks heard since the last call: each channel's in dBFS (-100: silence) into db; the
+    // channels (0: none)
+    int peaks(double db[2]);
 
 private:
     static aaudio_data_callback_result_t Callback(AAudioStream* s, void* self, void* data, int32_t frames);
@@ -50,6 +56,8 @@ private:
     std::atomic<int64_t> readPos_{0}, writePos_{0};   // next to play, next to read in
     std::atomic<int64_t> base_{0}, startFrames_{0};   // the first sample, the stream's frames before it
     std::atomic<bool> playing_{false};
+    std::atomic<float> volume_{1.0f};
+    std::atomic<int> peak_[2] = {0, 0};   // (the largest magnitude since peaks() last took them)
     int64_t startNs_ = 0;   // (when it started: older timestamps are the last start's)
 
     std::thread feeder_;
