@@ -64,9 +64,10 @@ public:
     void setScopes(int what, float grey);
     // The shown frame's scopes, if newer than `seen`: copied by `copy`; their number, or 0
     int takeScopes(int seen, const std::function<void(const scope::Result&)>& copy);
-    // The sound's: its volume (0..1, as heard), its peaks since the last call (channels, dBFS each)
-    void setVolume(float v) { audio_.setVolume(v); }
-    int peaks(double db[2]) { return sound_ ? audio_.peaks(db) : 0; }
+    // The sound's: its volume (a gain, above 1 a boost; muted: none heard), its peaks since the
+    // last call after the volume (channels, dBFS each, any over full scale)
+    void setVolume(float gain, bool muted) { audio_.setVolume(gain, muted); }
+    int peaks(double db[2], bool clipped[2]) { return sound_ ? audio_.peaks(db, clipped) : 0; }
 
 private:
     struct Picture {

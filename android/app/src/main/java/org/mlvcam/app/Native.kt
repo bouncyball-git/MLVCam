@@ -94,8 +94,9 @@ object Native {
     // shown frame's, as takeScopeData's
     @JvmStatic external fun playerScopes(id: Int, what: Int, grey: Float)
     @JvmStatic external fun playerTakeScopes(id: Int, seen: Int, data: IntArray, info: IntArray): Int
-    // the sound: its volume (0..1); its peaks since the last call {channels (0: none), dBFS L, R}
-    @JvmStatic external fun playerVolume(id: Int, volume: Float)
+    // the sound: its volume (a gain: 1 as recorded, above 1 a boost) and mute; its peaks since the
+    // last call, after the volume {channels (0: none), dBFS L, R, L clipped (1), R clipped}
+    @JvmStatic external fun playerVolume(id: Int, gain: Float, muted: Boolean)
     @JvmStatic external fun playerPeaks(id: Int): DoubleArray
     @JvmStatic external fun soundMeter(): DoubleArray   // {channels, dB left, dB right}: peaks since the last call
     @JvmStatic external fun status(): DoubleArray

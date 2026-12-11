@@ -11,8 +11,8 @@
 // left (the clip before, to the start, a frame back, play / pause, a frame on, to the end, the clip
 // after, the browser's order, among what it showed: All, Videos or Stills), loop, the scope
 // (histogram, waveform, parade or vectorscope of the frame shown, from its raw values, at the top
-// left, a tap on it the next), ⓘ (the file's information as a modal), the sound (mute; its level
-// as recorded, L above and R below, the volume between them) and ✕, all centred. Fitted, a swipe left or right goes
+// left, a tap on it the next), ⓘ (the file's information as a modal), the sound (mute; KAAPlay's
+// meters, L above and R below, the fader in dB between them) and ✕, all centred. Fitted, a swipe left or right goes
 // to the clip after or before. Pinch to zoom, drag to look around, a double tap for fit or 1:1
 // (full-size pixels), a tap shows or hides the controls; playing, they fade after a while.
 package org.mlvcam.app
@@ -302,11 +302,11 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             }
             for (v in listOf(prev, start, back, playButton, fwd, end, next)) add(first, v, 0)
             add(first, loop, 1); add(first, scopeButton, 2); add(first, info, 2)
-            // the sound (mute; L, the volume, R), 200 dp; ✕
+            // the sound (mute; L, the volume, R), 150 dp; ✕
             soundLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             soundLine.addView(mute, LinearLayout.LayoutParams(dpi(28f), dpi(28f)))
             add(soundLine, sound, 2)
-            sound.layoutParams = LinearLayout.LayoutParams(dpi(200f), ViewGroup.LayoutParams.WRAP_CONTENT)
+            sound.layoutParams = LinearLayout.LayoutParams(dpi(150f), ViewGroup.LayoutParams.WRAP_CONTENT)
             add(soundLine, close, 1)
             controls = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dpi(4f), 0, dpi(4f), 0) }
             controls.addView(first)
@@ -333,9 +333,9 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         controls.orientation = if (oneLine) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         controls.getChildAt(0).layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         soundLine.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            if (oneLine) marginStart = dpi(28f) else topMargin = dpi(8f)
+            if (oneLine) marginStart = dpi(36f) else topMargin = dpi(8f)
         }
-        val sizes = if (oneLine) floatArrayOf(10f, 28f, 12f) else floatArrayOf(5f, 14f, 7f)
+        val sizes = if (oneLine) floatArrayOf(14f, 36f, 16f) else floatArrayOf(6f, 16f, 9f)
         for ((v, kind) in gaps) v.layoutParams = LinearLayout.LayoutParams(dpi(sizes[kind]), 1)
     }
 
@@ -351,27 +351,25 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         scopeKind = prefs.getInt("playScope", 0).coerceIn(0, Assist.SCOPES.size - 1)
 
         sound.source = { if (opened) Native.playerPeaks(playerId) else doubleArrayOf(0.0, -100.0, -100.0) }
-        sound.value = prefs.getFloat("playVolume", 1f)
-        mute.isActivated = prefs.getBoolean("playMute", false)
-        sound.muted = mute.isActivated
-        sound.onChange = { v ->
-            mute.isActivated = false
-            sound.muted = false
-            sendVolume()
-            prefs.edit().putFloat("playVolume", v).putBoolean("playMute", false).apply()
-            poke()
-        }
-        mute.setOnClickListener {
-            mute.isActivated = !mute.isActivated
-            sound.muted = mute.isActivated
-            sendVolume()
-            prefs.edit().putBoolean("playMute", mute.isActivated).apply()
-            poke()
-        }
+        setVolume(prefs.getFloat("playVolumeDb", 0f), prefs.getBoolean("playMute", false))
+        sound.onChange = { db -> setVolume(db, false); poke() }
+        // (unmuted at the fader's left end, off: to 0 dB)
+        mute.setOnClickListener { setVolume(if (sound.off) 0f else sound.db, !sound.muted); poke() }
+    }
+
+    // The volume (dB on the meters' scale, 0.5 dB steps; at the fader's left end, off) and mute: to
+    // the player, kept; the speaker struck while muted or off, one wave under -12 dB
+    private fun setVolume(db: Float, muted: Boolean) {
+        sound.db = db
+        sound.muted = muted
+        mute.isActivated = muted || sound.off
+        mute.low = sound.db < -12f
+        sendVolume()
+        prefs.edit().putFloat("playVolumeDb", sound.db).putBoolean("playMute", muted).apply()
     }
 
     private fun sendVolume() {
-        if (opened) Native.playerVolume(playerId, if (mute.isActivated) 0f else sound.value)
+        if (opened) Native.playerVolume(playerId, if (sound.off) 0f else Math.pow(10.0, sound.db / 20.0).toFloat(), sound.muted)
     }
 
     // The sound's controls: dimmed and off with none

@@ -6,7 +6,8 @@
 // is the AUDF blocks' PCM end to end, on the video's timeline: sample n at n / rate after the first
 // frame (doc/MLV-PHONE.md). A thread of its own reads it ahead into a ring; the stream's callback
 // takes it from there, silence where it isn't there yet (the clock goes on regardless); at the
-// volume set, its peaks (as recorded, before the volume) kept for the meters.
+// volume set (a gain: above 1 a boost, saturating), its peaks after the volume kept for the meters
+// (the clipped too), muted or not.
 #pragma once
 
 #include "mlv/mlv_reader.h"
@@ -32,10 +33,15 @@ public:
     int64_t position() const;
     int rate() const { return rate_; }
     int channels() const { return channels_; }
-    void setVolume(float v) { volume_.store(v < 0 ? 0.0f : v > 1 ? 1.0f : v); }
-    // The peaks heard since the last call: each channel's in dBFS (-100: silence) into db; the
-    // channels (0: none)
-    int peaks(double db[2]);
+    // `gain`: 1 as recorded, above 1 a boost (to 4); muted: nothing heard, the meters still measure
+    void setVolume(float gain, bool muted) {
+        volume_.store(gain < 0 ? 0.0f : gain > 4 ? 4.0f : gain);
+        muted_.store(muted);
+    }
+    // The peaks since the last call, after the volume: each channel's in dBFS (over 0 with a boost;
+    // -100: silence) into db, whether any sample went over full scale into clipped; the channels
+    // (0: none)
+    int peaks(double db[2], bool clipped[2]);
 
 private:
     static aaudio_data_callback_result_t Callback(AAudioStream* s, void* self, void* data, int32_t frames);
@@ -57,7 +63,11 @@ private:
     std::atomic<int64_t> base_{0}, startFrames_{0};   // the first sample, the stream's frames before it
     std::atomic<bool> playing_{false};
     std::atomic<float> volume_{1.0f};
-    std::atomic<int> peak_[2] = {0, 0};   // (the largest magnitude since peaks() last took them)
+    std::atomic<bool> muted_{false};
+    // (the largest magnitude since peaks() last took them, after the volume, of full scale as
+    // 1 << 20; whether one went over full scale)
+    std::atomic<int> peak_[2] = {0, 0};
+    std::atomic<bool> clip_[2] = {false, false};
     int64_t startNs_ = 0;   // (when it started: older timestamps are the last start's)
 
     std::thread feeder_;

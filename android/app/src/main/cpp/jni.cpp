@@ -1066,19 +1066,20 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerTakeScopes(JNIEnv* env, 
     return n;
 }
 
-// The sound's volume (0..1)
-JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerVolume(JNIEnv*, jclass, jint id, jfloat volume) {
-    if (auto p = PlayerOf(id)) p->setVolume(volume);
+// The sound's volume (a gain: 1 as recorded, above 1 a boost) and mute
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerVolume(JNIEnv*, jclass, jint id, jfloat gain, jboolean muted) {
+    if (auto p = PlayerOf(id)) p->setVolume(gain, muted);
 }
 
-// The sound's peaks since the last call, as the recorder's meter takes them: {channels (0: none),
-// dBFS left, dBFS right}
+// The sound's peaks since the last call, after the volume: {channels (0: none), dBFS left, dBFS
+// right, left clipped (1), right clipped}
 JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_playerPeaks(JNIEnv* env, jclass, jint id) {
     double db[2] = {-100, -100};
-    const int channels = [&] { auto p = PlayerOf(id); return p ? p->peaks(db) : 0; }();
-    const jdouble v[3] = {double(channels), db[0], db[1]};
-    jdoubleArray a = env->NewDoubleArray(3);
-    env->SetDoubleArrayRegion(a, 0, 3, v);
+    bool clipped[2] = {false, false};
+    const int channels = [&] { auto p = PlayerOf(id); return p ? p->peaks(db, clipped) : 0; }();
+    const jdouble v[5] = {double(channels), db[0], db[1], clipped[0] ? 1.0 : 0.0, clipped[1] ? 1.0 : 0.0};
+    jdoubleArray a = env->NewDoubleArray(5);
+    env->SetDoubleArrayRegion(a, 0, 5, v);
     return a;
 }
 

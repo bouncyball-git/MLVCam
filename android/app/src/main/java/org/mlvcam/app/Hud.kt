@@ -1017,7 +1017,10 @@ class InfoBalloon(context: Context, private val label: String = "Info") : View(c
     }
 }
 
+// The speaker: activated, struck through (muted); `low`, one wave (the player's volume low)
 class MuteButton(context: Context) : View(context) {
+    var low = false
+        set(v) { if (field != v) { field = v; invalidate() } }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.FILL }
     private val wave = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT; style = Paint.Style.STROKE; strokeWidth = dp(1.5f); strokeCap = Paint.Cap.ROUND }
     private val strike = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.REC; strokeWidth = dp(2f); strokeCap = Paint.Cap.ROUND }
@@ -1050,7 +1053,7 @@ class MuteButton(context: Context) : View(context) {
             val o = RectF(cx - u * 0.35f, cy - u * 0.6f, cx + u * 0.75f, cy + u * 0.6f)
             c.drawArc(o, -45f, 90f, false, wave)
             val o2 = RectF(cx - u * 0.55f, cy - u * 1.0f, cx + u * 1.05f, cy + u * 1.0f)
-            c.drawArc(o2, -45f, 90f, false, wave)
+            if (!low) c.drawArc(o2, -45f, 90f, false, wave)
         }
     }
 }

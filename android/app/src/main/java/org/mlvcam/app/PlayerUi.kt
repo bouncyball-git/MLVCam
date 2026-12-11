@@ -272,29 +272,42 @@ class TimelineBar(context: Context) : View(context) {
     private var e0 = false   // (the drag's first point: scrubbed to even where it already is)
 }
 
-// The sound: its level, L on top and R below (-60 to 0 dBFS, green, amber past -12, red past
-// -3, the peak held 1.5 s; as recorded, whatever the volume), and between them the volume, a
-// slider (0..1: dragged or tapped along). `source`: {channels (0: none), dB L, dB R}, the peaks
-// since its last call, read each screen frame while shown
+// The sound (KAAPlay's meters): each channel a row of 30 dots, 1.5 dB a dot from -36 dB, its level
+// after the volume: green up to -9 dB, then two dots each yellow (-9 to -6), amber (-6 to -3) and
+// orange (-3 to 0); over 0 dB (a boost can take it there) five hot dots, lit as far as the level
+// reaches (to +7.5 dB), and the last, the clip dot, lit by any sample over full scale and held a
+// moment; the peak held a moment too, a white dot. L above, R below, and between them the fader,
+// in dB on the meters' scale: its knob's centre at a level's place there, so 0 dB sits right under
+// the meters' 0 dB (a small mark the knob covers there); to about +8.5 dB, in 0.5 dB steps; dragged
+// or tapped along; a double tap on the knob puts it back to 0 dB; at its left end, off. Muted, it's
+// shown at its left end. `source`: {channels (0: none), dB L, dB R, L clipped, R clipped}, the
+// peaks since its last call, read each screen frame while shown
 class SoundStrip(context: Context) : View(context) {
+    companion object {
+        const val DOTS = 30
+        const val ZERO = 24          // (dots under 0 dB)
+        const val STEP = 1.5f        // (dB a dot)
+        const val FLOOR = -ZERO * STEP
+        private const val CLIP_HOLD_NS = 1_500_000_000L
+        private val COLOURS = intArrayOf(0xFF4CD97B.toInt(), 0xFFFFD60A.toInt(), 0xFFFFB21F.toInt(), 0xFFFF8A1F.toInt(), 0xFFFF4D2E.toInt(), 0xFFFF1F1F.toInt())
+    }
     var source: (() -> DoubleArray)? = null
-    var value = 1f
-        set(v) { val c = v.coerceIn(0f, 1f); if (field != c) { field = c; invalidate() } }
-    var onChange: ((Float) -> Unit)? = null
+    // the volume in dB (the fader's ends: minDb, off, and maxDb), muted
+    var db = 0f
+        set(v) { val c = ((v * 2).roundToInt() / 2f).coerceIn(minDb, maxDb); if (field != c) { field = c; invalidate() } }
     var muted = false
         set(v) { if (field != v) { field = v; invalidate() } }
+    var onChange: ((Float) -> Unit)? = null
     private var channels = 2
-    private val level = doubleArrayOf(-60.0, -60.0)
-    private val hold = doubleArrayOf(-60.0, -60.0)
-    private val holdUntil = longArrayOf(0, 0)
+    private val lit = FloatArray(2)
+    private val peaks = FloatArray(2)    // (the held peak, in dots)
+    private val clippedAt = LongArray(2)
     private var lastNs = 0L
-    private val bar = Paint()
-    private val trackPaint = Paint().apply { color = 0x26FFFFFF }
-    private val mark = Paint().apply { color = 0x40000000 }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; textSize = dp(8f); typeface = Look.SANS; textAlign = Paint.Align.CENTER }
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40FFFFFF }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x47FFFFFF }
     private val filled = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT }
-    private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); setShadowLayer(dp(2f), 0f, dp(1f), 0x80000000.toInt()) }
+    private val zeroMark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM }
+    private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT }
     private val tick = object : Runnable {
         override fun run() {
             step()
@@ -307,8 +320,14 @@ class SoundStrip(context: Context) : View(context) {
         contentDescription = "volume"
     }
 
+    private val knobR get() = dp(4.5f)
+    // (the fader's ends: the knob's centre within the strip)
+    val minDb get() = if (width > 0) FLOOR + DOTS * STEP * knobR / width else -35f
+    val maxDb get() = if (width > 0) FLOOR + DOTS * STEP * (width - knobR) / width else 8.5f
+    val off get() = db <= minDb + 0.01f
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dpi(34f))
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dpi(30f))
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
@@ -329,61 +348,93 @@ class SoundStrip(context: Context) : View(context) {
     private fun step() {
         val v = source?.invoke() ?: return
         val now = System.nanoTime()
-        val dt = if (lastNs == 0L) 0.0 else (now - lastNs) / 1e9
+        val frames = if (lastNs == 0L) 1f else ((now - lastNs) / 16_666_667f).coerceIn(0f, 10f)
         lastNs = now
         if (v[0] > 0) channels = v[0].toInt()
         for (c in 0..1) {
-            val peak = if (v[0] > 0) v[1 + c].coerceIn(-60.0, 0.0) else -60.0
-            level[c] = maxOf(peak, level[c] - 24 * dt)
-            if (peak >= hold[c] || now > holdUntil[c]) {
-                if (peak >= hold[c]) holdUntil[c] = now + 1_500_000_000L
-                hold[c] = if (peak >= hold[c]) peak else maxOf(level[c], hold[c] - 24 * dt)
-            }
+            val d = if (v[0] > 0) v[1 + c] else -100.0
+            if (v.size > 3 + c && v[3 + c] > 0) clippedAt[c] = now
+            // (the dots the level lights: one right on a dot's top edge lights up to that edge)
+            lit[c] = kotlin.math.ceil((d - FLOOR) / STEP - 0.01).toFloat().coerceIn(0f, (DOTS - 1).toFloat())
+            peaks[c] = maxOf(lit[c], peaks[c] - 0.05f * frames)
         }
         invalidate()
     }
 
-    private val lx get() = dp(9f)              // (the channels' letters)
-    private val x0 get() = lx + dp(3f)
-    private val x1 get() = width - dp(7f)      // (the handle's room at the right)
+    private fun xOf(db: Float) = (db - FLOOR) / (DOTS * STEP) * width
 
     override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
         val h = height.toFloat()
-        val bh = dp(4f)
-        fun x(db: Double) = (x0 + (x1 - x0) * ((db + 60) / 60).coerceIn(0.0, 1.0)).toFloat()
-        // the meters, L at the top, R at the bottom (one sound: both the same)
+        val r = dp(1.5f)          // (a dot's: 3 dp)
+        val gap = dp(4f)
+        val faderH = dp(9f)
+        val top = (h - (2 * r * 2 + 2 * gap + faderH)) / 2
+        val pitch = w / DOTS
+        val now = System.nanoTime()
         for (k in 0..1) {
-            val y = if (k == 0) dp(2f) else h - dp(2f) - bh
             val ch = if (channels >= 2) k else 0
-            c.drawRect(x0, y, x1, y + bh, trackPaint)
-            val d = level[ch]
-            bar.color = if (d > -3) Look.REC else if (d > -12) Look.WARN else Look.GOOD
-            c.drawRect(x0, y, x(d), y + bh, bar)
-            for (db in listOf(-6.0, -12.0, -20.0, -40.0)) c.drawRect(x(db) - dp(0.5f), y, x(db) + dp(0.5f), y + bh, mark)
-            bar.color = if (hold[ch] > -3) Look.REC else Look.TEXT
-            if (hold[ch] > -59) c.drawRect(x(hold[ch]) - dp(1f), y, x(hold[ch]) + dp(1f), y + bh, bar)
-            c.drawText(if (channels < 2) "♪" else if (k == 0) "L" else "R", lx / 2, y + bh / 2 + label.textSize / 3, label)
+            val cy = if (k == 0) top + r else top + 2 * r + 2 * gap + faderH + r
+            val n = lit[ch].toInt()
+            val peakDot = kotlin.math.ceil(peaks[ch]).toInt() - 1
+            for (i in 0 until DOTS) {
+                dot.color = when {
+                    i == DOTS - 1 -> if (now - clippedAt[ch] < CLIP_HOLD_NS) COLOURS[5] else 0x2EFFFFFF
+                    i < n -> {
+                        val under = ZERO - i   // (dots from 0 dB down: 1 and 2 -3 dB's, 3 and 4 -6's, 5 and 6 -9's)
+                        when { under <= 0 -> COLOURS[4]; under <= 2 -> COLOURS[3]; under <= 4 -> COLOURS[2]; under <= 6 -> COLOURS[1]; else -> COLOURS[0] }
+                    }
+                    i == peakDot && i < ZERO -> 0xFFFFFFFF.toInt()
+                    else -> 0x2EFFFFFF
+                }
+                c.drawCircle((i + 0.5f) * pitch, cy, r, dot)
+            }
         }
-        // the volume between them
-        val cy = h / 2
-        val th = dp(3f)
-        val hx = x0 + (x1 - x0) * value
-        c.drawRoundRect(RectF(x0, cy - th / 2, x1, cy + th / 2), th, th, track)
-        filled.alpha = if (muted) 0x59 else 0xF2
-        c.drawRoundRect(RectF(x0, cy - th / 2, hx, cy + th / 2), th, th, filled)
-        handle.alpha = if (muted) 0x99 else 0xFF
-        c.drawCircle(hx, cy, dp(6.5f), handle)
+        // the fader: its 0 dB mark, the track (bright up to the knob), the knob
+        val fy = top + 2 * r + gap + faderH / 2
+        val zx = w * ZERO / DOTS
+        c.drawRect(zx - dp(0.5f), fy - faderH / 2, zx + dp(0.5f), fy + faderH / 2, zeroMark)
+        val shown = if (muted) minDb else db
+        val kx = xOf(shown).coerceIn(knobR, w - knobR)
+        val th = dp(4f)
+        c.drawRoundRect(RectF(0f, fy - th / 2, w, fy + th / 2), th / 2, th / 2, track)
+        c.drawRoundRect(RectF(0f, fy - th / 2, kx, fy + th / 2), th / 2, th / 2, filled)
+        c.drawCircle(kx, fy, knobR, knob)
     }
+
+    private var downX = 0f
+    private var lastUpNs = 0L
+    private var moved = false
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!isEnabled) return false
+        val kx = xOf(if (muted) minDb else db)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> parent?.requestDisallowInterceptTouchEvent(true)
-            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {}
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                downX = e.x
+                moved = false
+                // (a double tap on the knob: back to 0 dB)
+                if (System.nanoTime() - lastUpNs < 300_000_000L && kotlin.math.abs(e.x - kx) < dp(14f)) {
+                    lastUpNs = 0L
+                    db = 0f
+                    onChange?.invoke(db)
+                    moved = true
+                    return true
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!moved && kotlin.math.abs(e.x - downX) < dp(3f)) return true
+                moved = true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (moved) return true
+                lastUpNs = System.nanoTime()
+            }
             else -> return true
         }
-        value = (e.x - x0) / (x1 - x0)
-        onChange?.invoke(value)
+        db = FLOOR + DOTS * STEP * e.x / width
+        onChange?.invoke(db)
         return true
     }
 }
