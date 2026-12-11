@@ -66,7 +66,8 @@ Lantern's tools, and stills as **DNG**, which open in any raw developer.
 - Scopes from the raw frames: histogram, waveform, RGB parade and vectorscope, with the noise
   floor marked; they float, so you can drag them anywhere.
 - Focus peaking in red, green, yellow or white, at three levels.
-- A magnifier from the raw frame itself (demosaiced on the GPU), or Android's own zoom.
+- A magnifier from the raw frame itself (demosaiced on the GPU and developed as the player does,
+  in wide colour on a wide-colour screen), or Android's own zoom.
 - Grids: thirds, golden, diagonal, safe areas, golden spiral.
 
 ### Sound

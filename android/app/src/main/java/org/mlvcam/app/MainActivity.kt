@@ -196,6 +196,7 @@ class MainActivity : Activity() {
         application.registerActivityLifecycleCallbacks(appGone)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.main)
+        Screens.show(window, recorderScreen)
         prefs = getSharedPreferences("mlvcam", Context.MODE_PRIVATE)
         preview = findViewById(R.id.preview)
         overlay = findViewById(R.id.overlay)
@@ -592,7 +593,7 @@ class MainActivity : Activity() {
         hud.onFilesClosed = {
             filesBack?.let { if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it as android.window.OnBackInvokedCallback) }
             filesBack = null
-            Screens.show(window, SCREEN_SRGB)
+            Screens.show(window, recorderScreen)
             openIfReady()   // (the camera back: off while browsing)
         }
         orientation = object : OrientationEventListener(this) {
@@ -1789,6 +1790,10 @@ class MainActivity : Activity() {
             }.start()
         }
     }
+
+    // The recorder's screen: wide colour (Display P3) where the screen has it; no HDR (the
+    // preview's Android's, SDR); the browser's own while it's open
+    private val recorderScreen by lazy { if (Screens.kind(this) != SCREEN_SRGB) SCREEN_P3 else SCREEN_SRGB }
 
     private var filesBack: Any? = null   // (Back closing the browser: API 33's callback)
 

@@ -12,7 +12,10 @@
 // processed stream): a texture of the raw frame's cells, sampled where the stream's picture is
 // (both the sensor's way; the stream a centred part of the raw frame, as CropOverlay's cover()).
 // Focus peaking over it all, from the stream itself: its luminance's edges (a Sobel filter), the
-// strong ones marked in a colour.
+// strong ones marked in a colour. Colour managed: on a wide-colour screen the surface is Display
+// P3's (the stream, sRGB's, brought to it; the marks too), and the magnifier develops the raw
+// window as the player develops a frame for that screen (middle grey placed, the highlights
+// rolled into white), wide colours and all.
 package org.mlvcam.app
 
 import android.content.Context
@@ -98,6 +101,16 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
     private var magX = 0.5f
     private var magY = 0.5f
     private var magExposure = 2f
+    // (the player's shoulder for that exposure (setDisplay's): straight to the knee, then easing so
+    // the clip lands on white)
+    private var magKnee = 1f
+    private var magTop = 1f
+    private var magA = 1f
+    private var magSpan = 1f
+    // the screen wide-colour: the surface Display P3's, if EGL can tag it (setUp)
+    private val wide = Screens.kind(context) != SCREEN_SRGB
+    private var p3 = false
+    private val magMatrixGl = FloatArray(9)
     private var rawTex = 0
     private var rawSeen = 0
     private var rawTexW = 0
@@ -164,7 +177,20 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         mag = factor
         magX = x
         magY = y
-        magExposure = 0.18f / Math.pow(2.0, grey.toDouble()).toFloat()
+        val k = 0.18 / Math.pow(2.0, grey.toDouble().coerceIn(-8.0, -1.0))
+        magExposure = k.toFloat()
+        magTop = k.toFloat()
+        if (k <= 1) {
+            magKnee = magTop
+            magA = 1f
+            magSpan = 1f
+        } else {
+            val knee = minOf(0.6, k * 0.5)
+            val a = 1 / (1 - knee)
+            magKnee = knee.toFloat()
+            magA = a.toFloat()
+            magSpan = (1 - Math.exp(-a * (k - knee))).toFloat()
+        }
         if (factor <= 1) rawShown = false
         draw()
     }
@@ -209,7 +235,13 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         gl.post {
             dropWindow()
             if (display == EGL14.EGL_NO_DISPLAY || !s.isValid) return@post
-            window = EGL14.eglCreateWindowSurface(display, config, s, intArrayOf(EGL14.EGL_NONE), 0)
+            // (Display P3's, its values as they are: the shader makes them P3's; else as ever, sRGB's)
+            if (p3) {
+                window = EGL14.eglCreateWindowSurface(display, config, s,
+                    intArrayOf(EGL_GL_COLORSPACE_KHR, EGL_GL_COLORSPACE_DISPLAY_P3_PASSTHROUGH_EXT, EGL14.EGL_NONE), 0)
+                if (window == EGL14.EGL_NO_SURFACE) p3 = false
+            }
+            if (!p3) window = EGL14.eglCreateWindowSurface(display, config, s, intArrayOf(EGL14.EGL_NONE), 0)
             windowW = width
             windowH = height
             draw()
@@ -243,6 +275,7 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
             EGL14.EGL_NONE), 0, configs, 0, 1, n, 0)
         config = configs[0]
+        p3 = wide && (EGL14.eglQueryString(display, EGL14.EGL_EXTENSIONS) ?: "").split(' ').contains("EGL_EXT_gl_colorspace_display_p3_passthrough")
         eglContext = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
         // (a surface of nothing: the context current with no window yet)
         pbuffer = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
@@ -430,8 +463,16 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
         if (raw) {
             GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uRawSize"), rawW.toFloat(), rawH.toFloat())
             GLES20.glUniform4f(GLES20.glGetUniformLocation(program, "uWin"), rawInfo[2].toFloat(), rawInfo[3].toFloat(), rawTexW.toFloat(), rawTexH.toFloat())
-            GLES20.glUniformMatrix3fv(GLES20.glGetUniformLocation(program, "uMat"), 1, false, rawMatrixGl, 0)
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uExposure"), magExposure)
+            // (camera RGB to the screen's: sRGB's, then P3's; grey placed)
+            for (i in 0 until 9) {
+                val col = i / 3
+                val row = i % 3
+                var v = 0f
+                for (j in 0 until 3) v += (if (p3) SRGB_TO_P3[row * 3 + j] else if (row == j) 1f else 0f) * rawMatrixGl[col * 3 + j]
+                magMatrixGl[i] = v * magExposure
+            }
+            GLES20.glUniformMatrix3fv(GLES20.glGetUniformLocation(program, "uMat"), 1, false, magMatrixGl, 0)
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(program, "uShoulder"), magKnee, magTop, magA, magSpan)
         }
         if (on != 0) {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uZebra"), zebraAt)
@@ -447,6 +488,7 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uPeakAt"), peakAt)
         }
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uImage"), 0)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uP3"), if (p3) 1f else 0f)
         val aPos = GLES20.glGetAttribLocation(program, "aPos")
         val aUv = GLES20.glGetAttribLocation(program, "aUv")
         vertices.position(0)
@@ -495,13 +537,23 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
             uniform float uRawOn;
             uniform vec2 uRawSize;      // (the raw frame's)
             uniform vec4 uWin;          // (the window's place in it, its size; R at its corner)
-            uniform mat3 uMat;          // (white-balanced camera RGB to linear sRGB)
-            uniform float uExposure;
+            uniform mat3 uMat;          // (white-balanced camera RGB to the screen's linear, grey placed)
+            uniform vec4 uShoulder;     // (knee, top (the clip), its ease's rate and span: the player's)
+            uniform float uP3;          // (the surface Display P3's)
             uniform float uPeak;        // (focus peaking: 1 on)
             uniform vec2 uTexel;        // (the stream's texel)
             uniform vec3 uPeakRgb;
             uniform float uPeakAt;
             varying vec2 vUv;
+            // sRGB's curve, both ways; sRGB's colours to the screen's (P3's: linear sRGB to linear P3,
+            // the same curve)
+            vec3 decode(vec3 v) { return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }
+            vec3 encode(vec3 v) {
+                v = clamp(v, 0.0, 1.0);
+                return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v));
+            }
+            const mat3 kToP3 = mat3(0.8224621, 0.0331941, 0.0170827, 0.1775380, 0.9668058, 0.0723974, 0.0, 0.0, 0.9105199);
+            vec3 screen(vec3 v) { return uP3 > 0.5 ? encode(kToP3 * decode(v)) : v; }
             float Y(vec2 at) { return dot(texture2D(uImage, at).rgb, vec3(0.2126, 0.7152, 0.0722)); }
             // the stream's edge here: its luminance's Sobel gradient
             float edge(vec2 at) {
@@ -515,7 +567,7 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
             }
             // the picture so far, focus peaking over it
             vec4 peaked(vec4 c) {
-                if (uPeak > 0.5 && edge(vUv) >= uPeakAt) c.rgb = uPeakRgb;
+                if (uPeak > 0.5 && edge(vUv) >= uPeakAt) c.rgb = screen(uPeakRgb);
                 return c;
             }
             // a value of the window (1: the clip, times its white balance gain)
@@ -544,12 +596,20 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
                 else if (k.x > 0.5 && k.y > 0.5) c = vec3(opposite, atRB, C);   // B
                 else if (k.y < 0.5) c = vec3(alongRow, C, alongCol);            // G on R's row
                 else c = vec3(alongCol, C, alongRow);                           // G on B's row
-                vec3 s = clamp(uMat * (max(c, 0.0) * uExposure), 0.0, 1.0);
-                rgb = pow(s, vec3(1.0 / 2.2));
+                // (as the player's: each at most the clip, to the screen's colours, the shoulder on
+                // the brightest (the hue kept), sRGB's curve)
+                vec3 s = max(uMat * clamp(c, 0.0, 1.0), 0.0);
+                float mx = max(s.r, max(s.g, s.b));
+                if (mx > uShoulder.x) {
+                    float knee = uShoulder.x;
+                    s *= mx >= uShoulder.y ? 1.0 / mx : (knee + (1.0 - knee) * (1.0 - exp(-uShoulder.z * (mx - knee))) / uShoulder.w) / mx;
+                }
+                rgb = encode(s);
                 return true;
             }
             void main() {
                 vec4 c = texture2D(uImage, vUv);
+                c.rgb = screen(c.rgb);
                 if (uRawOn > 0.5) {
                     vec3 r;
                     if (rawAt(vUv, r)) c = vec4(r, 1.0);
@@ -560,7 +620,7 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
                 if (uAid < 1.5) {
                     // zebras: diagonal stripes, white from the level asked, red where clipped
                     float k = mod((gl_FragCoord.x + gl_FragCoord.y) / uDensity, 6.0);
-                    if ((clipped || o.g >= uZebra) && k < 2.0) c.rgb = clipped ? vec3(1.0, 0.15, 0.1) : vec3(1.0);
+                    if ((clipped || o.g >= uZebra) && k < 2.0) c.rgb = clipped ? screen(vec3(1.0, 0.15, 0.1)) : vec3(1.0);
                     gl_FragColor = peaked(c);
                     return;
                 }
@@ -568,15 +628,21 @@ class PreviewView(context: Context, attrs: AttributeSet? = null) : SurfaceView(c
                 float st = o.r * 12.0 - 12.0;
                 float rel = st - uGrey;
                 vec3 v = vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)) * 0.85);
-                if (clipped) v = vec3(1.0, 0.0, 0.0);
-                else if (st > -1.0) v = vec3(1.0, 0.92, 0.0);
-                else if (rel > 0.5 && rel < 1.5) v = vec3(1.0, 0.55, 0.75);
-                else if (rel > -0.5 && rel < 0.5) v = vec3(0.25, 0.85, 0.25);
-                else if (st < -9.0) v = vec3(0.55, 0.1, 0.8);
-                else if (st < -8.0) v = vec3(0.15, 0.35, 1.0);
+                if (clipped) v = screen(vec3(1.0, 0.0, 0.0));
+                else if (st > -1.0) v = screen(vec3(1.0, 0.92, 0.0));
+                else if (rel > 0.5 && rel < 1.5) v = screen(vec3(1.0, 0.55, 0.75));
+                else if (rel > -0.5 && rel < 0.5) v = screen(vec3(0.25, 0.85, 0.25));
+                else if (st < -9.0) v = screen(vec3(0.55, 0.1, 0.8));
+                else if (st < -8.0) v = screen(vec3(0.15, 0.35, 1.0));
                 gl_FragColor = peaked(vec4(v, 1.0));
             }"""))
         GLES20.glLinkProgram(p)
         return p
     }
 }
+
+// (EGL_KHR_gl_colorspace's and EGL_EXT_gl_colorspace_display_p3_passthrough's)
+private const val EGL_GL_COLORSPACE_KHR = 0x309D
+private const val EGL_GL_COLORSPACE_DISPLAY_P3_PASSTHROUGH_EXT = 0x3490
+// linear sRGB to linear Display P3 (row by row; core/play's)
+private val SRGB_TO_P3 = floatArrayOf(0.8224621f, 0.1775380f, 0f, 0.0331941f, 0.9668058f, 0f, 0.0170827f, 0.0723974f, 0.9105199f)
