@@ -365,6 +365,26 @@ int main() {
         const int top = c10(out[0], 1);
         CHECK(top > 767 && top < 1023);
         std::printf("hlg clip: %d of 1023\n", top);
+
+        // the finished look: grey where it was, the shadows darker (contrast), the clip at the top
+        for (play::Display d : {play::Display::Sdr, play::Display::Hlg}) {
+            const bool ten = play::tenBits(d);
+            play::Look plain = play::makeLook(cam, &f, W, H, 10), done = plain;
+            play::setDisplay(plain, d, -3.5f);
+            play::setDisplay(done, d, -3.5f, true);
+            std::vector<uint32_t> a(out.size()), b(out.size());
+            auto at = [&](const std::vector<uint32_t>& v) { return ten ? c10(v[0], 1) : C(v[0], 1); };
+            play::renderHalf(Grey(greyAt).data(), W, H, plain, a.data(), W / 2);
+            play::renderHalf(Grey(greyAt).data(), W, H, done, b.data(), W / 2);
+            CHECK(std::abs(at(a) - at(b)) <= (ten ? 8 : 2));
+            play::renderHalf(Grey(greyAt / 8).data(), W, H, plain, a.data(), W / 2);
+            play::renderHalf(Grey(greyAt / 8).data(), W, H, done, b.data(), W / 2);
+            CHECK(at(b) < at(a));
+            const int shadow = at(b), plainShadow = at(a);
+            play::renderHalf(clipped.data(), W, H, done, b.data(), W / 2);
+            CHECK(at(b) >= (ten ? 1000 : 254));
+            std::printf("finished %s: shadow %d (plain %d), clip %d\n", ten ? "hlg" : "sdr", shadow, plainShadow, at(b));
+        }
     }
 
     if (failures) {

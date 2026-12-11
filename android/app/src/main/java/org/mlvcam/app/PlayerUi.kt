@@ -24,7 +24,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-enum class Glyph { CLOSE, START, BACK, FORWARD, END, LOOP, PREV, NEXT, INFO, SCOPE }
+enum class Glyph { CLOSE, START, BACK, FORWARD, END, LOOP, PREV, NEXT, INFO, SCOPE, LOOK }
 
 // A round glass button with a drawn mark; `on`: a toggle's state (its mark green-dotted)
 class IconButton(context: Context, val glyph: Glyph, private val sizeDp: Float = 40f) : View(context) {
@@ -93,6 +93,11 @@ class IconButton(context: Context, val glyph: Glyph, private val sizeDp: Float =
                     val x = cx - s + i * (2 * s / 4) + (2 * s / 4 - w) / 2
                     c.drawRoundRect(RectF(x, cy + s - hs[i] * s, x + w, cy + s), dp(0.8f), dp(0.8f), mark)
                 }
+            }
+            Glyph.LOOK -> {
+                // (contrast's mark: a circle, its right half filled)
+                c.drawCircle(cx, cy, s, stroke)
+                c.drawArc(RectF(cx - s, cy - s, cx + s, cy + s), -90f, 180f, true, mark)
             }
             Glyph.START -> { bar(cx - s); tri(cx - s + dp(1.5f), s * 0.9f, true); tri(cx - s * 0.1f, s * 0.9f, true) }
             Glyph.END -> { bar(cx + s); tri(cx + s - dp(1.5f) - s * 0.9f, s * 0.9f, false); tri(cx + s * 0.1f - s * 0.9f, s * 0.9f, false) }

@@ -56,6 +56,8 @@ public:
     // The screen the pictures are made for (before open: every picture made for it), middle grey's
     // stops under the clip (the recordings' exposure: Assist's setting)
     void setDisplay(play::Display d, float greyStops) { display_ = d, greyStops_ = greyStops; }
+    // The finished look (contrast, saturation) or the data's own; the pictures made again
+    void setFinished(bool on);
     const Info& info() const { return info_; }
     // (null: none; the last picture shown again on a new one; the player keeps the reference)
     void setWindow(ANativeWindow* window);
@@ -82,12 +84,12 @@ private:
         uint64_t scopeKey = 0;
     };
     // (what and grey, as one: a result's, the asked's)
-    static uint64_t ScopeKey(int what, float grey);
+    uint64_t ScopeKey(int what, float grey) const;   // (the look's bit: finished_)
     // A frame's scopes from its raw values (null: none asked)
     std::shared_ptr<const scope::Result> MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key);
     void ScopeLoop();
     void Publish(const Picture& p);   // (under mutex_: a shown picture's scopes, if as asked)
-    void MakeFull(int frame);   // (a worker's, mutex_ not held)
+    void MakeFull(int frame, int gen);   // (a worker's, mutex_ not held; gen: the look's it's made with)
     void Worker();
     void Presenter();
     void Show(const std::shared_ptr<Picture>& p, std::unique_lock<std::mutex>& lk);   // (lets mutex_ go meanwhile)
@@ -108,6 +110,8 @@ private:
     int rotation_ = 0;   // (the pictures': the first frame's)
     play::Display display_ = play::Display::Srgb;
     float greyStops_ = -3.5f;
+    std::atomic<bool> finished_{false};
+    int lookGen_ = 0;   // (mutex_: pictures of an older look not kept)
 
     std::mutex mutex_;
     std::condition_variable cv_;

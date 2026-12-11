@@ -99,6 +99,7 @@ object Native {
     // the sound: its volume (a gain: 1 as recorded, above 1 a boost) and mute; its peaks since the
     // last call, after the volume {channels (0: none), dBFS L, R, L clipped (1), R clipped}
     @JvmStatic external fun playerVolume(id: Int, gain: Float, muted: Boolean)
+    @JvmStatic external fun playerLook(id: Int, finished: Boolean)   // contrast and saturation added, or the data's own
     @JvmStatic external fun playerPeaks(id: Int): DoubleArray
     @JvmStatic external fun soundMeter(): DoubleArray   // {channels, dB left, dB right}: peaks since the last call
     @JvmStatic external fun status(): DoubleArray

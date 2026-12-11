@@ -26,6 +26,9 @@ namespace mlvcam::play {
 //          clip some 2.6 stops over that white, no shoulder: the screen's own tone mapping to its
 //          headroom), 10 bits
 enum class Display { Srgb, Sdr, P3, Hlg };
+
+// The finished look's: contrast (the brightest channel's power round grey), saturation
+constexpr float kLookContrast = 1.25f, kLookSaturation = 1.2f;
 inline bool tenBits(Display d) { return d == Display::P3 || d == Display::Hlg; }
 
 // How a frame is turned into a picture: from the recording's camera and the frame's metadata
@@ -43,11 +46,17 @@ struct Look {
     Display display = Display::Srgb;
     float knee = 1, top = 1;
     std::vector<float> shoulder;
+    // a finished look (setDisplay's `finished`): the colours more saturated (about their luminance
+    // in the screen's colours, its weights here), and the brightest channel's contrast (round
+    // grey: a power of its ratio to grey) folded into the gains, from 0 (knee 0)
+    float saturation = 1;
+    float luma[3] = {0, 0, 0};
 };
 
 // The look for a screen: `greyStops` middle grey under the clip (the camera's exposure: Assist's
-// setting, -3.5 its default)
-void setDisplay(Look& look, Display display, float greyStops);
+// setting, -3.5 its default); `finished`: contrast and saturation added (a look: the data's own
+// without)
+void setDisplay(Look& look, Display display, float greyStops, bool finished = false);
 
 // `width`, `height`: the frame's (stored); `bits`: its white when the metadata has none
 Look makeLook(const PhoneCamera& camera, const PhoneFrame* frame, int width, int height, int bits);

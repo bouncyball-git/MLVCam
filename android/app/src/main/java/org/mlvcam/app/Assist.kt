@@ -228,8 +228,8 @@ class ScopeView(context: Context) : View(context) {
 
     // (its size: the vectorscope square, the others wide)
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val h = dpi(104f)
-        setMeasuredDimension(if (kind == 4) h else dpi(176f), h)
+        // (every scope the histogram's size: the vectorscope's round in the middle of it)
+        setMeasuredDimension(dpi(176f), dpi(104f))
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); poll() }

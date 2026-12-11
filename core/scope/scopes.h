@@ -65,6 +65,9 @@ struct Settings {
     bool reversed = false;  // (right to left, bottom to top)
     float grey = -3.5f;     // middle grey, stops under the clip: the vectorscope's picture
                             // developed with it at 18% (its colours as bright as a picture's)
+    // the vectorscope's picture with a look (the player's): saturation about the luminance, then
+    // contrast round grey (a power of the brightest channel's ratio to it); 1: none
+    float saturation = 1, contrast = 1;
 };
 
 struct Result {

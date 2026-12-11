@@ -61,6 +61,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     // (a recording's buttons compact: one line in landscape; a still's as they were)
     private val small get() = if (isStill) 30f else 28f
     private val loop by lazy { IconButton(this, Glyph.LOOP, small).apply { isToggle = true } }
+    // the look: the data's own (off), or finished: contrast and saturation added (on; kept)
+    private val lookButton by lazy { IconButton(this, Glyph.LOOK, small).apply { isToggle = true; contentDescription = "look" } }
     private val info by lazy { IconButton(this, Glyph.INFO, small).apply { setOnClickListener { openInfo() } } }
     // (✕: the last of the transport, after ⓘ)
     private val close by lazy { IconButton(this, Glyph.CLOSE, small).apply { setOnClickListener { finish() }; contentDescription = "close" } }
@@ -204,6 +206,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             val grey = Assist.GREY_AT[prefs.getInt("grey", 1).coerceIn(0, Assist.GREY_AT.size - 1)]
             val id = if (path != null) Native.playerOpen(path, null, screen, grey)
                 else Native.playerOpen(name, Drive(contentResolver, tree!!).reader(), screen, grey)
+            if (id != 0 && prefs.getBoolean("playLook", false)) Native.playerLook(id, true)   // (at once: its first pictures with it)
             val ok = id != 0
             val e = if (ok) "" else Native.lastError()
             ui.post {
@@ -274,6 +277,13 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         }
         loop.setOnClickListener { loop.on = !loop.on; prefs.edit().putBoolean("playLoop", loop.on).apply(); poke() }
         loop.on = prefs.getBoolean("playLoop", false)
+        lookButton.on = prefs.getBoolean("playLook", false)
+        lookButton.setOnClickListener {
+            lookButton.on = !lookButton.on
+            prefs.edit().putBoolean("playLook", lookButton.on).apply()
+            if (opened) Native.playerLook(playerId, lookButton.on)
+            poke()
+        }
         root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         setBalloons(listOf(name to null))
     }
@@ -339,7 +349,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                 line.addView(v)
             }
             for (v in listOf(prev, start, back, playButton, fwd, end, next)) add(first, v, 0)
-            add(first, loop, 1); add(first, scopeButton, 2); add(first, info, 2)
+            add(first, loop, 1); add(first, scopeButton, 2); add(first, lookButton, 2); add(first, info, 2)
             // the sound (mute; L, the volume, R), 150 dp; ✕
             soundLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             soundLine.addView(mute, LinearLayout.LayoutParams(dpi(28f), dpi(28f)))
@@ -371,10 +381,10 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun arrange(oneLine: Boolean, room: Float) {
         val sizes = if (oneLine) floatArrayOf(14f, 36f, 16f) else floatArrayOf(6f, 16f, 9f)
         val (t, g, k) = Triple(sizes[0], sizes[1], sizes[2])
-        // (the buttons and the strip; the gaps: six in the transport, the groups' three, the tools' three)
-        val fixed = 10 * small + 44f + 28f + 150f
-        val (need, spaces) = if (oneLine) fixed to 6 * t + 3 * g + 3 * k
-            else (9 * small + 44f) to 6 * t + g + 2 * k   // (the first line, the wider)
+        // (the buttons and the strip; the gaps: six in the transport, the groups' three, the tools' four)
+        val fixed = 11 * small + 44f + 28f + 150f
+        val (need, spaces) = if (oneLine) fixed to 6 * t + 3 * g + 4 * k
+            else (10 * small + 44f) to 6 * t + g + 3 * k   // (the first line, the wider)
         val scale = ((room - need) / spaces).coerceIn(0f, 1f)
         if (wide == oneLine && kotlin.math.abs(scale - gapScale) < 0.01f) return
         wide = oneLine

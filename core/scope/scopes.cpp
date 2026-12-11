@@ -317,6 +317,19 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
                 float sr = m[0] * cr + m[1] * cg + m[2] * cb;
                 float sg = m[3] * cr + m[4] * cg + m[5] * cb;
                 float sb = m[6] * cr + m[7] * cg + m[8] * cb;
+                if (s.saturation != 1) {   // (the look's, as the picture has it)
+                    const float y = 0.2126f * sr + 0.7152f * sg + 0.0722f * sb;
+                    sr = std::max(0.0f, y + (sr - y) * s.saturation);
+                    sg = std::max(0.0f, y + (sg - y) * s.saturation);
+                    sb = std::max(0.0f, y + (sb - y) * s.saturation);
+                }
+                if (s.contrast != 1) {
+                    const float mx = std::max(sr, std::max(sg, sb));
+                    if (mx > 0) {
+                        const float k = 0.18f * std::pow(mx / 0.18f, s.contrast) / mx;
+                        sr *= k, sg *= k, sb *= k;
+                    }
+                }
                 // (brought past white: all three down together, its hue and saturation kept, as a
                 // picture's highlights roll off, not each channel clipped: that bends to yellow)
                 const float top = std::max(sr, std::max(sg, sb));

@@ -1072,6 +1072,11 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerTakeScopes(JNIEnv* env, 
 }
 
 // The sound's volume (a gain: 1 as recorded, above 1 a boost) and mute
+// The finished look (contrast, saturation) on or off
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerLook(JNIEnv*, jclass, jint id, jboolean finished) {
+    if (auto p = PlayerOf(id)) p->setFinished(finished);
+}
+
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerVolume(JNIEnv*, jclass, jint id, jfloat gain, jboolean muted) {
     if (auto p = PlayerOf(id)) p->setVolume(gain, muted);
 }
