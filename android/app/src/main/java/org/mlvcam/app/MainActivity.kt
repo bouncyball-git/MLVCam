@@ -1348,11 +1348,19 @@ class MainActivity : Activity() {
     // --- the recording's frame ---
 
     // {width, height, x, y} of the recording in the raw frame, for the format chosen (null: no camera)
+    // (the camera busy a moment (another thread on it: auto's updates, a setting): the last answer
+    // for the same crop, so the status bar's size and codec don't blink out and a REC tap isn't lost)
+    private var areaFor: List<Int>? = null
+    private var areaLast: IntArray? = null
+
     private fun recordArea(): IntArray? {
         val f = format ?: return null
-        val a = if (f.free) Native.recordArea(freeCrop[0], freeCrop[1], freeCrop[2], freeCrop[3], 1)
-            else Native.recordArea(f.cropWidth, f.cropHeight, 0, 0, 1)
-        return if (a[4] == 0) null else a
+        val args = if (f.free) listOf(freeCrop[0], freeCrop[1], freeCrop[2], freeCrop[3]) else listOf(f.cropWidth, f.cropHeight, 0, 0)
+        val a = Native.recordArea(args[0], args[1], args[2], args[3], 1)
+        if (a[4] < 0) return if (areaFor == args) areaLast else null
+        areaFor = args
+        areaLast = if (a[4] == 0) null else a
+        return areaLast
     }
 
     // --- white balance ---

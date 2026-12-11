@@ -20,7 +20,8 @@ object Native {
     @JvmStatic external fun startRecording(path: String, cropWidth: Int, cropHeight: Int, shiftX: Int, shiftY: Int, bin: Int, codec: Int, nativeMeta: Boolean,
                                            ringMb: Int, splitBytes: Long, opener: FileOpener?): Boolean
     // {width, height, x, y, bin} of a recording of this crop (0: as large as it goes), its centre moved
-    // (raw pixels; kept inside the frame) and binning; bin 0: no camera
+    // (raw pixels; kept inside the frame) and binning; bin 0: no camera, -1: the camera busy a
+    // moment (ask again)
     @JvmStatic external fun recordArea(cropWidth: Int, cropHeight: Int, shiftX: Int, shiftY: Int, bin: Int): IntArray
     @JvmStatic external fun stopRecording(): Boolean
     // (opener: the files made through it, by the path's names: a USB drive's)

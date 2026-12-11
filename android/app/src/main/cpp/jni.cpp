@@ -316,8 +316,10 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_recordArea(JNIEnv* env, j
     mlvcam::app::Camera::Area a;
     a.bin = 0;
     {
+        // (the camera busy a moment, its lock held: said so, -1, not "no camera")
         std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
-        if (lk.owns_lock() && gCamera) a = gCamera->recordArea(cropWidth, cropHeight, bin, shiftX, shiftY);
+        if (!lk.owns_lock()) a.bin = -1;
+        else if (gCamera) a = gCamera->recordArea(cropWidth, cropHeight, bin, shiftX, shiftY);
     }
     const jint v[5] = {a.outWidth, a.outHeight, a.x, a.y, a.bin};
     jintArray r = env->NewIntArray(5);
