@@ -978,7 +978,8 @@ class PlayBalloon(context: Context) : View(context) {
 }
 
 // The info balloon: "Info" on glass, as the status's balloons say theirs (a tap: the info panel at
-// the screen's centre, the rate, the free space, the focus's distance, the details); lit while the
+// the screen's centre, or where it was dragged to, the rate, the free space, the focus's distance,
+// the details); lit while the
 // panel's open, amber when the panel has a warning (little space left). The help's after it: the
 // same, saying "Help", and "Rotate" (the rotation lock's: lit while locked)
 class InfoBalloon(context: Context, private val label: String = "Info") : View(context) {
@@ -1413,6 +1414,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         background = panelDrawable(this, 13f, 0xB3000000.toInt())   // (as Assist's panel: ~70%, legible over the picture)
         setOnClickListener { toggleInfo() }
     }
+    // (the info panel dragged: where from the centre, the layer's way; kept while the app runs,
+    // within the margins whichever way it's turned)
+    private var detailsDx = 0f
+    private var detailsDy = 0f
     // (the help, its balloon after Info's; the info panel closed as it opens)
     var onHelp: (() -> Unit)? = null
     private var detailsOpen = false
@@ -1510,6 +1515,41 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         bottomRow.fixedWidth = { v -> bottomWidths[v] ?: 0 }
         bottomRow.gapDp = 3f
         infoBalloon.setOnClickListener { toggleInfo() }
+        // the info panel floats: dragged anywhere (in its own coordinates: the layer's, turned or
+        // not), a tap closes it
+        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var dragging = false
+        details.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.x
+                    downY = e.y
+                    dragging = false
+                    v.isPressed = true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!dragging && kotlin.math.hypot(e.x - downX, e.y - downY) > slop) {
+                        dragging = true
+                        v.isPressed = false
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (dragging) {
+                        // (the view moves with the finger: its point under it stays where it was taken)
+                        detailsDx += e.x - downX
+                        detailsDy += e.y - downY
+                        requestLayout()
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.isPressed = false
+                    if (!dragging) v.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> v.isPressed = false
+            }
+            true
+        }
         rotateBalloon.setOnClickListener { v ->
             val x = (bottomRow.left + v.left).toFloat()
             val y = (bottomRow.top + v.top).toFloat()
@@ -2078,7 +2118,14 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             statusBottom + gap + alerts.measuredHeight
         } else statusBottom
         // (the info panel: centred on the screen)
-        if (details.visibility == VISIBLE) place(details, (w - details.measuredWidth) / 2, (h - details.measuredHeight) / 2)
+        if (details.visibility == VISIBLE) {
+            // (where it was dragged to, within the margins; the offset kept as it lies)
+            val x = ((w - details.measuredWidth) / 2 + detailsDx).coerceIn(left.toFloat(), max(left, right - details.measuredWidth).toFloat())
+            val y = ((h - details.measuredHeight) / 2 + detailsDy).coerceIn(top.toFloat(), max(top, bottom - details.measuredHeight).toFloat())
+            detailsDx = x - (w - details.measuredWidth) / 2
+            detailsDy = y - (h - details.measuredHeight) / 2
+            place(details, x.toInt(), y.toInt())
+        }
 
         // the arch: between the bars, open to the edge (right; portrait: bottom); the record and
         // still buttons in a line across its opening, the pair centred on its centre (by what shows
