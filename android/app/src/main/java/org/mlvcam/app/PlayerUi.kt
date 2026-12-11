@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // The player's controls, in the recorder's look (glass, thin rims, white marks): drawn icons on
-// glass discs, the play button, the timeline, the volume.
+// glass discs, the play button, the timeline, the sound's meters and volume.
 package org.mlvcam.app
 
 import android.content.Context
@@ -272,35 +272,107 @@ class TimelineBar(context: Context) : View(context) {
     private var e0 = false   // (the drag's first point: scrubbed to even where it already is)
 }
 
-// The volume: a thin track, the part up to the level bright, a handle; dragged or tapped along it
-// (0..1)
-class VolumeSlider(context: Context) : View(context) {
+// The sound: its level, L on top and R below (-60 to 0 dBFS, green, amber past -12, red past
+// -3, the peak held 1.5 s; as recorded, whatever the volume), and between them the volume, a
+// slider (0..1: dragged or tapped along). `source`: {channels (0: none), dB L, dB R}, the peaks
+// since its last call, read each screen frame while shown
+class SoundStrip(context: Context) : View(context) {
+    var source: (() -> DoubleArray)? = null
     var value = 1f
         set(v) { val c = v.coerceIn(0f, 1f); if (field != c) { field = c; invalidate() } }
     var onChange: ((Float) -> Unit)? = null
+    var muted = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private var channels = 2
+    private val level = doubleArrayOf(-60.0, -60.0)
+    private val hold = doubleArrayOf(-60.0, -60.0)
+    private val holdUntil = longArrayOf(0, 0)
+    private var lastNs = 0L
+    private val bar = Paint()
+    private val trackPaint = Paint().apply { color = 0x26FFFFFF }
+    private val mark = Paint().apply { color = 0x40000000 }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.DIM; textSize = dp(8f); typeface = Look.SANS; textAlign = Paint.Align.CENTER }
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40FFFFFF }
     private val filled = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.TEXT }
     private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); setShadowLayer(dp(2f), 0f, dp(1f), 0x80000000.toInt()) }
+    private val tick = object : Runnable {
+        override fun run() {
+            step()
+            if (isShown) postOnAnimation(this)
+        }
+    }
 
     init {
         isClickable = true
         contentDescription = "volume"
     }
 
-    private val pad get() = dp(8f)
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dpi(34f))
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        removeCallbacks(tick)
+        if (isShown) postOnAnimation(tick)
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(tick)
+        super.onDetachedFromWindow()
+    }
 
     override fun setEnabled(enabled: Boolean) {
         super.setEnabled(enabled)
         alpha = if (enabled) 1f else 0.35f
     }
 
+    private fun step() {
+        val v = source?.invoke() ?: return
+        val now = System.nanoTime()
+        val dt = if (lastNs == 0L) 0.0 else (now - lastNs) / 1e9
+        lastNs = now
+        if (v[0] > 0) channels = v[0].toInt()
+        for (c in 0..1) {
+            val peak = if (v[0] > 0) v[1 + c].coerceIn(-60.0, 0.0) else -60.0
+            level[c] = maxOf(peak, level[c] - 24 * dt)
+            if (peak >= hold[c] || now > holdUntil[c]) {
+                if (peak >= hold[c]) holdUntil[c] = now + 1_500_000_000L
+                hold[c] = if (peak >= hold[c]) peak else maxOf(level[c], hold[c] - 24 * dt)
+            }
+        }
+        invalidate()
+    }
+
+    private val lx get() = dp(9f)              // (the channels' letters)
+    private val x0 get() = lx + dp(3f)
+    private val x1 get() = width - dp(7f)      // (the handle's room at the right)
+
     override fun onDraw(c: Canvas) {
-        val cy = height / 2f
-        val h = dp(3f)
-        val x = pad + (width - 2 * pad) * value
-        c.drawRoundRect(RectF(pad, cy - h / 2, width - pad, cy + h / 2), h, h, track)
-        c.drawRoundRect(RectF(pad, cy - h / 2, x, cy + h / 2), h, h, filled)
-        c.drawCircle(x, cy, dp(6.5f), handle)
+        val h = height.toFloat()
+        val bh = dp(4f)
+        fun x(db: Double) = (x0 + (x1 - x0) * ((db + 60) / 60).coerceIn(0.0, 1.0)).toFloat()
+        // the meters, L at the top, R at the bottom (one sound: both the same)
+        for (k in 0..1) {
+            val y = if (k == 0) dp(2f) else h - dp(2f) - bh
+            val ch = if (channels >= 2) k else 0
+            c.drawRect(x0, y, x1, y + bh, trackPaint)
+            val d = level[ch]
+            bar.color = if (d > -3) Look.REC else if (d > -12) Look.WARN else Look.GOOD
+            c.drawRect(x0, y, x(d), y + bh, bar)
+            for (db in listOf(-6.0, -12.0, -20.0, -40.0)) c.drawRect(x(db) - dp(0.5f), y, x(db) + dp(0.5f), y + bh, mark)
+            bar.color = if (hold[ch] > -3) Look.REC else Look.TEXT
+            if (hold[ch] > -59) c.drawRect(x(hold[ch]) - dp(1f), y, x(hold[ch]) + dp(1f), y + bh, bar)
+            c.drawText(if (channels < 2) "♪" else if (k == 0) "L" else "R", lx / 2, y + bh / 2 + label.textSize / 3, label)
+        }
+        // the volume between them
+        val cy = h / 2
+        val th = dp(3f)
+        val hx = x0 + (x1 - x0) * value
+        c.drawRoundRect(RectF(x0, cy - th / 2, x1, cy + th / 2), th, th, track)
+        filled.alpha = if (muted) 0x59 else 0xF2
+        c.drawRoundRect(RectF(x0, cy - th / 2, hx, cy + th / 2), th, th, filled)
+        handle.alpha = if (muted) 0x99 else 0xFF
+        c.drawCircle(hx, cy, dp(6.5f), handle)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -310,7 +382,7 @@ class VolumeSlider(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {}
             else -> return true
         }
-        value = (e.x - pad) / (width - 2 * pad)
+        value = (e.x - x0) / (x1 - x0)
         onChange?.invoke(value)
         return true
     }
