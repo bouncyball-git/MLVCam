@@ -572,6 +572,16 @@ class MainActivity : Activity() {
         hud.filesPanel.onPlay = { item, filter -> startActivity(Library.playIntent(this, item, filter)) }
         // the help (Info's link): the camera idle meanwhile, as for the browser; not while recording
         // (leaving the camera's screen would stop it)
+        // Exit: not while recording (a stray tap won't end a take); what's still saving finished
+        // first; then the camera, the microphone and the files closed as ever, the app out of the
+        // recent ones and its process ended (nothing kept in memory)
+        hud.onExit = {
+            when {
+                recording -> hud.message("stop recording first")
+                exiting -> { exiting = false; hud.showExiting(false); hud.message("exit: cancelled") }
+                else -> { exiting = true; hud.showExiting(true); exitWhenSaved(true) }
+            }
+        }
         hud.onHelp = {
             if (recording) hud.message("not while recording")
             else {
@@ -723,6 +733,12 @@ class MainActivity : Activity() {
         worker.shutdown()
         preview.release()
         super.onDestroy()
+        // (Exit: once the worker has closed the camera, the files and the microphone, the process
+        // ended: nothing of the app left in memory)
+        if (exitingNow) Thread {
+            runCatching { worker.awaitTermination(5, TimeUnit.SECONDS) }
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }.start()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
@@ -1855,8 +1871,26 @@ class MainActivity : Activity() {
 
     // --- the figures ---
 
+    // (Exit asked: the app goes once nothing's being saved; meanwhile it says so, a second tap
+    // cancels)
+    private var exiting = false
+    private var exitingNow = false
+
+    private fun exitWhenSaved(asked: Boolean = false) {
+        if (!exiting || exitingNow) return
+        val s = Status(Native.status())
+        if (recording) { exiting = false; hud.showExiting(false); return }
+        if (s.saving > 0 || s.stillsPending > 0 || savingCount.get() > 0) {
+            if (asked) hud.message("exit: when the saving is done (tap again: stay)")
+            return
+        }
+        exitingNow = true
+        finishAndRemoveTask()
+    }
+
     private val statusTick = object : Runnable {
         override fun run() {
+            if (exiting) exitWhenSaved()
             showStatus()
             ui.postDelayed(this, 250)
         }

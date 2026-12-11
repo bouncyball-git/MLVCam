@@ -1438,6 +1438,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
     private val infoBalloon = InfoBalloon(context)
     private val helpBalloon = InfoBalloon(context, "Help")
     private val rotateBalloon = InfoBalloon(context, "Rotate")   // (the rotation lock's: lit while locked)
+    // Exit: the app closed cleanly and gone from memory (lit while it waits for the saving)
+    private val exitBalloon = InfoBalloon(context, "Exit")
+    var onExit: (() -> Unit)? = null
+    fun showExiting(on: Boolean) { exitBalloon.isActivated = on }
     private val soundBalloon = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -1556,6 +1560,8 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         bottomRow.addView(rotateBalloon)
         bottomRow.addView(soundBalloon)
         bottomRow.addView(play)
+        bottomRow.addView(exitBalloon)
+        exitBalloon.setOnClickListener { onExit?.invoke() }
         bottomRow.fixedWidth = { v -> bottomWidths[v] ?: 0 }
         bottomRow.gapDp = 3f
         infoBalloon.setOnClickListener { toggleInfo() }
@@ -2076,15 +2082,15 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         val soundOwn = dpi(30f) + dpi(12f)   // (the mute button, the balloon's padding)
         val meterMin = dpi(if (landscape) 74f else 16f)
         val segs = lastBottom
-        val n = bottomRow.childCount - 5
+        val n = bottomRow.childCount - 6
         var scale = 1f
         var long = soundOwn + meterMin
         var soundLong = long
         if (segs.size == 3 && n == 3) {
             fun widest(texts: List<String>) = texts.maxOf { basePaint.measureText(it) }
             val stateText = widest(segs[0].samples + segs[0].text)
-            // (the middle ones, MLV, Assist, Info, Help and Rotate: one width, the widest's)
-            val shortText = max(max(widest(segs[1].samples + segs[1].text), widest(segs[2].samples + segs[2].text)), widest(listOf("Info", "Help", "Rotate")))
+            // (the middle ones, MLV, Assist, Info, Help, Rotate and Exit: one width, the widest's)
+            val shortText = max(max(widest(segs[1].samples + segs[1].text), widest(segs[2].samples + segs[2].text)), widest(listOf("Info", "Help", "Rotate", "Exit")))
             val soundNeed = soundOwn + meterMin
             var short: Int
             // (the text smaller until the two long ones fit: as wide as each other where there's room,
@@ -2094,17 +2100,19 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 short = kotlin.math.ceil(shortText * scale + pad).toInt()
                 val stateNeed = kotlin.math.ceil(stateText * scale + pad).toInt()
                 if (rows) {
-                    // (a row: a long one and three the middle's width)
+                    // (the first row: the state and three the middle's width; the second: Help,
+                    // Rotate, the sound, play and Exit, the sound the rest)
                     val rest = inner - 3 * short - 3 * gap
-                    if (rest >= max(stateNeed, soundNeed) || scale <= 0.701f) {
+                    val soundRest = rest - short - gap
+                    if ((rest >= stateNeed && soundRest >= soundNeed) || scale <= 0.701f) {
                         long = rest
-                        soundLong = rest
+                        soundLong = soundRest
                         break
                     }
                     scale -= 0.025f
                     continue
                 }
-                val free = inner - 5 * short - play.measuredWidthOr(dpi(34f)) - 7 * gap   // (the two long ones')
+                val free = inner - 6 * short - play.measuredWidthOr(dpi(34f)) - 8 * gap   // (the two long ones')
                 if (free >= stateNeed + soundNeed || scale <= 0.701f) {
                     val half = free / 2
                     if (half >= max(stateNeed, soundNeed)) {
@@ -2126,10 +2134,10 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 if (t.paddingLeft != pad) t.setPadding(pad, 0, pad, 0)
                 bottomWidths[t] = if (k == 0) long else short
             }
-            for (v in listOf(infoBalloon, helpBalloon, rotateBalloon)) bottomWidths[v] = short
+            for (v in listOf(infoBalloon, helpBalloon, rotateBalloon, exitBalloon)) bottomWidths[v] = short
             if (rows) bottomWidths[play] = short
         }
-        for (v in listOf(infoBalloon, helpBalloon, rotateBalloon)) v.scale = scale
+        for (v in listOf(infoBalloon, helpBalloon, rotateBalloon, exitBalloon)) v.scale = scale
         bottomWidths[soundBalloon] = soundLong
     }
 
