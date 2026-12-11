@@ -781,6 +781,28 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillOpen(JNIEnv* env, jc
 // A still stillOpen read, let go
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_stillClose(JNIEnv*, jclass, jint id) { TakeStill(id); }
 
+// The still's scopes (its raw data, as a clip's): `what` (scope's), middle grey `greyStops` under
+// the clip; `look`: the picture's values with the look (as stillRender's: on an SDR screen), else
+// the raw's. Into `data` and `info` as playerTakeScopes; false: no still
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillScopes(JNIEnv* env, jclass, jint id, jint what, jfloat greyStops, jboolean look,
+                                                                  jfloat exposure, jfloat contrast, jfloat saturation, jfloat vibrance,
+                                                                  jintArray data, jintArray info) {
+    OpenStill o = FindStill(id);
+    if (!o.still) return JNI_FALSE;
+    const mlvcam::dng::RawStill* s = o.still.get();
+    mlvcam::play::Adjust a;
+    a.exposure = exposure, a.contrast = contrast, a.saturation = saturation, a.vibrance = vibrance;
+    auto r = mlvcam::app::RawScopes(s->raw.data(), s->width, s->height, o.look, &s->frame, s->rotation, what, greyStops, look ? &a : nullptr,
+                                    mlvcam::play::Display::Sdr);
+    if (!r) return JNI_FALSE;
+    jint head[kScopeHead] = {};
+    std::vector<jint> out;
+    PackScopes(*r, head, out);
+    env->SetIntArrayRegion(info, 0, std::min<jsize>(kScopeHead, env->GetArrayLength(info)), head);
+    if (!out.empty()) env->SetIntArrayRegion(data, 0, std::min(env->GetArrayLength(data), jsize(out.size())), out.data());
+    return JNI_TRUE;
+}
+
 // The still stillOpen read (its id), made into `bitmap` (ARGB_8888, its size), on four threads, as
 // the player's frames on an SDR screen: middle grey `greyStops` under the clip, and a look over the
 // data (exposure in stops; contrast, saturation 1 and vibrance 0: none). Kept for another, till

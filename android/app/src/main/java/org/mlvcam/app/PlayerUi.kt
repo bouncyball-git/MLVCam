@@ -549,7 +549,7 @@ class CentreTrack(context: Context) : android.graphics.drawable.Drawable() {
 }
 
 // The look over the data (the player's: every clip's and still's alike): exposure (in tenths of a
-// stop), contrast, vibrance, saturation (-100 .. 100); all 0: the data's own. A small card that
+// stop), contrast, vibrance, saturation (-128 .. 128); all 0: the data's own. A small card that
 // floats: dragged anywhere by any of it but its sliders and buttons (`onDrag` each step's offset);
 // a tap on a value puts it back to 0, Reset all.
 class LookPanel(context: Context, values: IntArray) : LinearLayout(context) {
@@ -557,7 +557,7 @@ class LookPanel(context: Context, values: IntArray) : LinearLayout(context) {
     var onClose: (() -> Unit)? = null
     var onDrag: ((Float, Float) -> Unit)? = null
     private val values = values.copyOf()
-    private val ranges = listOf("Exposure" to 30, "Contrast" to 100, "Vibrance" to 100, "Saturation" to 100)
+    private val ranges = listOf("Exposure" to 30, "Contrast" to 128, "Vibrance" to 128, "Saturation" to 128)
     private val rows = ranges.map { (name, _) -> sliderRow(context, name, 68f) }
 
     private fun shown(i: Int) = values[i].let { v ->

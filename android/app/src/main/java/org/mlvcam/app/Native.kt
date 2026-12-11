@@ -86,6 +86,10 @@ object Native {
     @JvmStatic external fun stillRender(id: Int, bitmap: android.graphics.Bitmap, greyStops: Float, exposure: Float, contrast: Float,
                                         saturation: Float, vibrance: Float): Boolean
     @JvmStatic external fun stillClose(id: Int)
+    // the still's scopes (`what`: scope's; `look`: the picture's values with the look, else the
+    // raw's) into data and info as playerTakeScopes; false: none
+    @JvmStatic external fun stillScopes(id: Int, what: Int, greyStops: Float, look: Boolean, exposure: Float, contrast: Float,
+                                        saturation: Float, vibrance: Float, data: IntArray, info: IntArray): Boolean
     // A recording's or a still's information: lines "#Section" and "label\tvalue"
     @JvmStatic external fun fileInfo(path: String, opener: FileOpener?): String
     @JvmStatic external fun playerText(id: Int): String   // codec, camera and MLVI's version ("v2.0"), a line each

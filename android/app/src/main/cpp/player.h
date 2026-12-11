@@ -32,6 +32,12 @@
 
 namespace mlvcam::app {
 
+// A raw frame's scopes, a clip's or a still's: `l` its look (makeLook's), `meta` its metadata, the
+// picture turned by `rotation`; `what` (scope::What), `grey` (stops under the clip); `adjust`: the
+// picture's values (Look: the look's, for `display`), null: the raw's
+std::shared_ptr<const scope::Result> RawScopes(const uint16_t* raw, int width, int height, const play::Look& l, const PhoneFrame* meta,
+                                               int rotation, int what, float grey, const play::Adjust* adjust, play::Display display);
+
 class Player {
 public:
     struct Info {

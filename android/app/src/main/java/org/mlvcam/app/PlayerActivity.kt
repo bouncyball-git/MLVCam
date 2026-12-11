@@ -65,18 +65,25 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private val lookButton by lazy { IconButton(this, Glyph.LOOK, small).apply { isToggle = true; contentDescription = "look" } }
 
     // --- the look over the data: global (every clip's and still's), kept; the sliders' values:
-    // exposure in tenths of a stop, contrast, vibrance, saturation -100 .. 100; all 0 the data's own ---
+    // exposure in tenths of a stop, contrast, vibrance, saturation -128 .. 128; all 0 the data's own ---
 
-    private val lookKeys = arrayOf("lookExposure", "lookContrast", "lookVibrance", "lookSaturation")
+    // (the clips' look and the stills' apart)
+    private val lookKeys by lazy {
+        val keys = arrayOf("lookExposure", "lookContrast", "lookVibrance", "lookSaturation")
+        if (isStill) Array(4) { "still" + keys[it].replaceFirstChar { c -> c.uppercase() } } else keys
+    }
     private val look by lazy { IntArray(4) { prefs.getInt(lookKeys[it], 0) } }
     private var lookPanel: LookPanel? = null
     private var lookBack: Any? = null   // (the OnBackInvokedCallback while it's open, API 33+)
     // (middle grey where the camera put it: Assist's setting, as the scopes)
     private val greyStops by lazy { Assist.GREY_AT[prefs.getInt("grey", 1).coerceIn(0, Assist.GREY_AT.size - 1)] }
 
-    // (the native look: exposure in stops; contrast a power, ±100 twice or half; saturation 1 ± 1;
-    // vibrance ± 1)
-    private fun lookArgs() = floatArrayOf(look[0] / 10f, Math.pow(2.0, look[1] / 100.0).toFloat(), 1 + look[3] / 100f, look[2] / 100f)
+    // (the native look: exposure in stops; contrast a power, each 100 twice or half (128: 2.4 or
+    // 0.41); saturation and vibrance +1 each 100 up (128: +1.28), down to none (-1) at -128)
+    private fun lookArgs(): FloatArray {
+        fun more(v: Int) = if (v >= 0) v / 100f else v / 128f
+        return floatArrayOf(look[0] / 10f, Math.pow(2.0, look[1] / 100.0).toFloat(), 1 + more(look[3]), more(look[2]))
+    }
 
     private fun applyLook(id: Int) {
         val a = lookArgs()
@@ -89,6 +96,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         lookButton.on = look.any { it != 0 }
         if (opened) applyLook(playerId)
         renderStill()
+        makeStillScope()
     }
 
     private fun openLook() {
@@ -144,6 +152,34 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         lookTy = lookTy.coerceIn(minY, maxY)
         v.translationX = lookTx
         v.translationY = lookTy
+    }
+
+    // our still's scopes (as a clip's, of its raw data), made again as the scope or the look changes;
+    // the scope view takes the latest
+    private var stillScopeSeq = 0
+    private val stillScopeData by lazy { IntArray(3 * Assist.COLS * Assist.LEVELS) }
+    private val stillScopeInfo = IntArray(5)
+    private var stillScopeBusy = false
+    private var stillScopeAgain = false
+
+    private fun makeStillScope() {
+        val id = stillId
+        if (id == 0 || scopeKind == 0 || !::scopeView.isInitialized) return
+        if (stillScopeBusy) { stillScopeAgain = true; return }
+        stillScopeBusy = true
+        val what = Assist.SCOPE_WHAT[scopeKind]
+        val look = scopeView.look
+        val a = lookArgs()
+        Thread {
+            val d = IntArray(stillScopeData.size)
+            val info = IntArray(5)
+            val ok = Native.stillScopes(id, what, greyStops, look, a[0], a[1], a[2], a[3], d, info)
+            ui.post {
+                stillScopeBusy = false
+                if (ok) { d.copyInto(stillScopeData); info.copyInto(stillScopeInfo); ++stillScopeSeq }
+                if (stillScopeAgain) { stillScopeAgain = false; makeStillScope() }
+            }
+        }.start()
     }
 
     // our still, kept to be made again as the look changes
@@ -463,8 +499,11 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         } else {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             fun gap(w: Float) = View(this).also { row.addView(it, LinearLayout.LayoutParams(dpi(w), 1)) }
-            row.addView(prev); gap(24f); row.addView(next); gap(24f); row.addView(lookButton); gap(6f); row.addView(info); gap(6f); row.addView(close)
+            row.addView(prev); gap(24f); row.addView(next); gap(24f); row.addView(scopeButton); gap(6f); row.addView(lookButton); gap(6f)
+            row.addView(info); gap(6f); row.addView(close)
             bottom.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            setupScope()
+            setScope(scopeKind)
         }
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
     }
@@ -497,9 +536,29 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
 
     // A recording's tools: the scope (its view at the top left) and the sound
     private fun setupTools() {
+        setupScope()
+        sound.source = { if (opened) Native.playerPeaks(playerId) else doubleArrayOf(0.0, -100.0, -100.0) }
+        setVolume(prefs.getFloat("playVolumeDb", 0f), prefs.getBoolean("playMute", false))
+        sound.onChange = { db -> setVolume(db, false); poke() }
+        // (unmuted at the fader's left end, off: to 0 dB)
+        mute.setOnClickListener { setVolume(if (sound.off) 0f else sound.db, !sound.muted); poke() }
+    }
+
+    // The scope, its button and its floating view (a clip's from the player, a still's made here)
+    private fun setupScope() {
         scopeButton.setOnClickListener { setScope((scopeKind + 1) % Assist.SCOPES.size); poke() }
         scopeView = ScopeView(this).apply {
-            source = { seen, data, info -> if (opened) Native.playerTakeScopes(playerId, seen, data, info) else 0 }
+            source = { seen, data, info ->
+                when {
+                    isStill -> if (stillScopeSeq != 0 && stillScopeSeq != seen) {
+                        stillScopeData.copyInto(data, 0, 0, minOf(data.size, stillScopeData.size))
+                        stillScopeInfo.copyInto(info, 0, 0, minOf(info.size, stillScopeInfo.size))
+                        stillScopeSeq
+                    } else 0
+                    opened -> Native.playerTakeScopes(playerId, seen, data, info)
+                    else -> 0
+                }
+            }
             visibility = View.GONE
             setOnClickListener { setScope(scopeKind % (Assist.SCOPES.size - 1) + 1) }   // (a tap on it: the next)
         }
@@ -536,12 +595,6 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         // (its size changes with the scope: kept within the margins)
         scopeView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeScope() }
         scopeKind = prefs.getInt("playScope", 0).coerceIn(0, Assist.SCOPES.size - 1)
-
-        sound.source = { if (opened) Native.playerPeaks(playerId) else doubleArrayOf(0.0, -100.0, -100.0) }
-        setVolume(prefs.getFloat("playVolumeDb", 0f), prefs.getBoolean("playMute", false))
-        sound.onChange = { db -> setVolume(db, false); poke() }
-        // (unmuted at the fader's left end, off: to 0 dB)
-        mute.setOnClickListener { setVolume(if (sound.off) 0f else sound.db, !sound.muted); poke() }
     }
 
     // The volume (dB on the meters' scale, 0.5 dB steps; at the fader's left end, off) and mute: to
@@ -580,6 +633,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         scopeView.kind = kind
         scopeView.visibility = if (kind == 0) View.GONE else View.VISIBLE
         if (opened) Native.playerScopes(playerId, Assist.SCOPE_WHAT[kind], grey, scopeView.look)
+        if (isStill) makeStillScope()
     }
 
     // the bottom's controls as wide as the screen, in one line where there's room (else two), as
@@ -858,8 +912,9 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                 if (ours != null && !isDestroyed) {   // (kept: the look made again on it)
                     stillId = size!![2]; stillBitmap = ours; stillImage = image
                     if (look.any { it != 0 } && !a.contentEquals(lookArgs())) renderStill()
+                    makeStillScope()
                 } else if (ours != null) Native.stillClose(size!![2])
-                if (ours == null) lookButton.isEnabled = false   // (Android's rendering: no look on it)
+                if (ours == null) { lookButton.isEnabled = false; scopeButton.isEnabled = false }   // (Android's rendering: no look, no raw)
                 frame.setAspect(upright.width, upright.height)
                 image.setImageBitmap(upright)
                 setBalloons(listOf(name to null, "DNG still" to null, "${upright.width}×${upright.height}" to null) +

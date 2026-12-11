@@ -221,15 +221,19 @@ void Player::Publish(const Picture& p) {
 // A frame's scopes (as the camera's: the raw frame's 2x2 cells, a cell every few pixels, some
 // 250 thousand of them), its levels, white balance, colour matrix, lens shading and noise as its
 // look; the waveform across the picture as it's shown (turned upright)
-std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key) {
-    if (key == 0 || raw.size() < size_t(info_.width) * info_.height) return nullptr;
-    const PhoneFrame* meta = reader_.frameMetaNearest(uint32_t(index));
-    play::Look l = play::makeLook(reader_.camera(), meta, info_.width, info_.height, info_.bits);
+// A raw frame's scopes, a clip's or a still's (as the camera's: its 2x2 cells, a cell every few
+// pixels, some 250 thousand of them): `l` its look (makeLook's: levels, white balance, colour
+// matrix, lens shading), `meta` its metadata (the noise); the waveform across the picture as it's
+// shown (turned by `rotation`). `adjust`: the picture's values (Look: the look's for `display`,
+// grey `grey` stops under the clip); null: the raw's
+std::shared_ptr<const scope::Result> RawScopes(const uint16_t* raw, int width, int height, const play::Look& l, const PhoneFrame* meta,
+                                               int rotation, int what, float grey, const play::Adjust* adjust, play::Display display) {
+    if (what == 0 || !raw) return nullptr;
     scope::Frame f;
-    f.pixels = raw.data();
-    f.stride = size_t(info_.width);
-    f.width = info_.width;
-    f.height = info_.height;
+    f.pixels = raw;
+    f.stride = size_t(width);
+    f.width = width;
+    f.height = height;
     std::copy_n(l.black, 4, f.black);
     // (the look's scale: the white balance over the range, green 1)
     f.white = l.black[1] + 1.0f / std::max(1e-9f, l.scale[1]);
@@ -244,7 +248,7 @@ std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16
         const int mw = l.mapWidth, mh = l.mapHeight;
         const size_t n = size_t(mw) * mh;
         shading.resize(4 * n);
-        const double cellsW = info_.width / 2, cellsH = info_.height / 2;
+        const double cellsW = width / 2, cellsH = height / 2;
         for (int j = 0; j < mh; ++j) {
             const double my = std::clamp(l.mapY0 + double(j) / (mh - 1) * cellsH * l.mapDy, 0.0, double(mh - 1));
             const int y0 = std::min(int(my), mh - 2);
@@ -272,8 +276,8 @@ std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16
         f.noise = float(sum / 4);
     }
     scope::Settings s;
-    s.what = int((key & ~kScopeLook) >> 32);
-    s.grey = float(int16_t(key & 0xFFFF)) / 100.0f;
+    s.what = what;
+    s.grey = grey;
     // Look: the picture's values (the screen's encoding, the look's), the vectorscope with the look;
     // RAW: the data's
     struct Picture : scope::Develop {
@@ -282,22 +286,18 @@ std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16
         void operator()(float rgb[3]) const override { d(rgb); }
     };
     std::unique_ptr<Picture> develop;
-    if (key & kScopeLook) {
-        play::Adjust a;
-        {
-            std::lock_guard<std::mutex> lk(mutex_);
-            a = look_;
-        }
+    if (adjust) {
+        const play::Adjust& a = *adjust;
         s.saturation = a.saturation, s.vibrance = a.vibrance, s.contrast = a.contrast, s.exposure = a.exposure;
         play::Look shown = l;
-        play::setDisplay(shown, display_, greyStops_, a);
+        play::setDisplay(shown, display, grey, a);
         develop = std::make_unique<Picture>(shown);
         s.develop = develop.get();
     }
     s.step = 4;
-    while (double(info_.width / s.step) * (info_.height / s.step) > 250000.0) s.step += 2;
-    // (the waveform's across: the picture's left to right, the frame turned by rotation_ clockwise)
-    switch (rotation_) {
+    while (double(width / s.step) * (height / s.step) > 250000.0) s.step += 2;
+    // (the waveform's across: the picture's left to right, the frame turned by `rotation` clockwise)
+    switch (rotation) {
         case 90: s.axis = 1, s.reversed = true; break;
         case 180: s.axis = 0, s.reversed = true; break;
         case 270: s.axis = 1, s.reversed = false; break;
@@ -306,6 +306,20 @@ std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16
     auto out = std::make_shared<scope::Result>();
     scope::Sample(f, s, *out);
     return out;
+}
+
+// A frame's scopes, as asked (`key`)
+std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key) {
+    if (key == 0 || raw.size() < size_t(info_.width) * info_.height) return nullptr;
+    const PhoneFrame* meta = reader_.frameMetaNearest(uint32_t(index));
+    const play::Look l = play::makeLook(reader_.camera(), meta, info_.width, info_.height, info_.bits);
+    play::Adjust a;
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        a = look_;
+    }
+    return RawScopes(raw.data(), info_.width, info_.height, l, meta, rotation_, int((key & ~kScopeLook) >> 32),
+                     float(int16_t(key & 0xFFFF)) / 100.0f, (key & kScopeLook) ? &a : nullptr, display_);
 }
 
 // Paused, the scopes asked anew (or not made with the frame shown): the shown frame's made again
