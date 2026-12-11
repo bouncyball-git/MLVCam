@@ -163,7 +163,7 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     auto part = [](uint32_t r, int at) { return float((r >> (2 + 10 * at)) & 1023) * (1.0f / 1024.0f) - 0.5f; };
     // (the vectorscope's: balanced, to sRGB, of the range, middle grey brought to 18%; a block of
     // kBlock x kBlock cells averaged: one cell's a pixel a channel, its colour mostly noise)
-    const float inv = 0.18f / std::exp2(s.grey) / range;
+    const float inv = 0.18f / std::exp2(s.grey) * std::exp2(s.exposure) / range;
     const int blocksW = vs ? cw / kBlock : 0;
     std::vector<float> acc(size_t(blocksW) * 4);   // (R, G, B, any clipped)
     // the shading map's gains at each cell: its columns' places once, each row's map lerped once
@@ -317,11 +317,17 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
                 float sr = m[0] * cr + m[1] * cg + m[2] * cb;
                 float sg = m[3] * cr + m[4] * cg + m[5] * cb;
                 float sb = m[6] * cr + m[7] * cg + m[8] * cb;
-                if (s.saturation != 1) {   // (the look's, as the picture has it)
+                if (s.saturation != 1 || s.vibrance != 0) {   // (the look's, as the picture has it)
+                    float k = s.saturation;
+                    if (s.vibrance != 0) {
+                        const float mx = std::max(sr, std::max(sg, sb)), mn = std::min(sr, std::min(sg, sb));
+                        const float have = mx > 0 ? std::clamp((mx - mn) / mx, 0.0f, 1.0f) : 0;
+                        k *= 1 + s.vibrance * (1 - have) * (1 - have);
+                    }
                     const float y = 0.2126f * sr + 0.7152f * sg + 0.0722f * sb;
-                    sr = std::max(0.0f, y + (sr - y) * s.saturation);
-                    sg = std::max(0.0f, y + (sg - y) * s.saturation);
-                    sb = std::max(0.0f, y + (sb - y) * s.saturation);
+                    sr = std::max(0.0f, y + (sr - y) * k);
+                    sg = std::max(0.0f, y + (sg - y) * k);
+                    sb = std::max(0.0f, y + (sb - y) * k);
                 }
                 if (s.contrast != 1) {
                     const float mx = std::max(sr, std::max(sg, sb));

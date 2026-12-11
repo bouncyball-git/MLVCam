@@ -86,6 +86,7 @@ void Player::Worker() {
         bool full = false;
         uint64_t key = 0;
         int gen = 0;
+        play::Adjust adjust;
         {
             std::unique_lock<std::mutex> lk(mutex_);
             cv_.wait(lk, [&] {
@@ -107,6 +108,7 @@ void Player::Worker() {
             if (quit_) return;
             key = scopeKey_;
             gen = lookGen_;
+            adjust = look_;
             if (full) {
                 fullBusy_ = true;
             } else {
@@ -114,7 +116,7 @@ void Player::Worker() {
             }
         }
         if (full) {
-            MakeFull(index, gen);
+            MakeFull(index, gen, adjust);
             continue;
         }
         const int64_t t0 = Now();
@@ -123,7 +125,7 @@ void Player::Worker() {
         if (reader_.readFrame(size_t(index), raw, &err)) {
             play::Look l = play::makeLook(reader_.camera(), reader_.frameMetaNearest(uint32_t(index)), info_.width, info_.height, info_.bits);
             l.rotation = rotation;
-            play::setDisplay(l, display_, greyStops_, finished_);
+            play::setDisplay(l, display_, greyStops_, adjust);
             pic->display = display_;
             pic->width = info_.pictureWidth;
             pic->height = info_.pictureHeight;
@@ -159,10 +161,10 @@ void Player::Show(const std::shared_ptr<Picture>& p, std::unique_lock<std::mutex
     Publish(*p);
 }
 
-// (what, the look's bit (16), grey's hundredths)
+// (what, the look's generation (16 bits), grey's hundredths)
 uint64_t Player::ScopeKey(int what, float grey) const {
     if (what == 0) return 0;
-    return uint64_t(uint32_t(what)) << 32 | (finished_ ? 1u << 16 : 0u) | uint32_t(int(std::lround(grey * 100)) & 0xFFFF);
+    return uint64_t(uint32_t(what)) << 32 | uint64_t(uint32_t(lookGen_) & 0xFFFF) << 16 | uint32_t(int(std::lround(grey * 100)) & 0xFFFF);
 }
 
 void Player::setScopes(int what, float grey) {
@@ -252,7 +254,10 @@ std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16
     scope::Settings s;
     s.what = int(key >> 32);
     s.grey = float(int16_t(key & 0xFFFF)) / 100.0f;
-    if (key & (1u << 16)) s.saturation = play::kLookSaturation, s.contrast = play::kLookContrast;   // (the look: the vectorscope's too)
+    {   // (the look: the vectorscope's too)
+        std::lock_guard<std::mutex> lk(mutex_);
+        s.saturation = look_.saturation, s.vibrance = look_.vibrance, s.contrast = look_.contrast, s.exposure = look_.exposure;
+    }
     s.step = 4;
     while (double(info_.width / s.step) * (info_.height / s.step) > 250000.0) s.step += 2;
     // (the waveform's across: the picture's left to right, the frame turned by rotation_ clockwise)
@@ -458,14 +463,16 @@ void Player::seek(int frame) {
     cv_.notify_all();
 }
 
-void Player::setFinished(bool on) {
+void Player::setLook(const play::Adjust& a) {
     {
         std::lock_guard<std::mutex> lk(mutex_);
-        if (finished_ == on) return;
-        finished_ = on;
+        if (a.exposure == look_.exposure && a.contrast == look_.contrast && a.saturation == look_.saturation &&
+            a.vibrance == look_.vibrance)
+            return;
+        look_ = a;
         ++lookGen_;
-        if (scopeKey_) {   // (the scopes asked for with the look's bit: made again)
-            scopeKey_ = (scopeKey_ & ~uint64_t(1u << 16)) | (on ? uint64_t(1u << 16) : 0);
+        if (scopeKey_) {   // (the scopes asked for with the look's generation: made again)
+            scopeKey_ = (scopeKey_ & ~(uint64_t(0xFFFF) << 16)) | uint64_t(uint32_t(lookGen_) & 0xFFFF) << 16;
             scopeTried_ = false;
         }
         // (the pictures made again: those ready, the paused one at full size; the shown frame
@@ -493,7 +500,7 @@ void Player::step(int delta) {
 }
 
 // The paused frame at full size: decoded again, its picture made on four threads (rows apart)
-void Player::MakeFull(int frame, int gen) {
+void Player::MakeFull(int frame, int gen, const play::Adjust& adjust) {
     std::vector<uint16_t> raw;
     std::string err;
     auto pic = std::make_shared<Picture>();
@@ -501,7 +508,7 @@ void Player::MakeFull(int frame, int gen) {
     if (reader_.readFrame(size_t(frame), raw, &err)) {
         play::Look l = play::makeLook(reader_.camera(), reader_.frameMetaNearest(uint32_t(frame)), info_.width, info_.height, info_.bits);
         l.rotation = play::makeLook(reader_.camera(), reader_.frameMetaNearest(0), info_.width, info_.height, info_.bits).rotation;
-        play::setDisplay(l, display_, greyStops_, finished_);
+        play::setDisplay(l, display_, greyStops_, adjust);
         pic->display = display_;
         pic->width = fullWidth_;
         pic->height = fullHeight_;

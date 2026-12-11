@@ -524,3 +524,81 @@ class InfoPanel(context: Context) : FrameLayout(context) {
         }
     }
 }
+
+// The look over the data (the player's: every clip's and still's alike): exposure (in tenths of a
+// stop), contrast, vibrance, saturation (-100 .. 100); all 0: the data's own. A small card over the
+// controls, the picture seen past it; a tap on a value puts it back to 0, Reset all; a tap outside
+// closes it.
+class LookPanel(context: Context, values: IntArray) : FrameLayout(context) {
+    var onChange: ((IntArray) -> Unit)? = null
+    var onClose: (() -> Unit)? = null
+    var bottomRoom = 0   // (the controls' height: the card just above them)
+        set(v) { if (field != v) { field = v; requestLayout() } }
+    private val values = values.copyOf()
+    private val ranges = listOf("Exposure" to 30, "Contrast" to 100, "Vibrance" to 100, "Saturation" to 100)
+    private val rows = ranges.map { (name, _) -> sliderRow(context, name, 68f) }
+    private val card = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        background = panelDrawable(this, 14f, 0xD9101214.toInt())
+        setPadding(dpi(14f), dpi(6f), dpi(8f), dpi(6f))
+        isClickable = true   // (a tap on it isn't outside)
+    }
+
+    private fun shown(i: Int) = values[i].let { v ->
+        if (i == 0) String.format(Locale.US, if (v == 0) "0 EV" else "%+.1f EV", v / 10f) else if (v == 0) "0" else String.format(Locale.US, "%+d", v)
+    }
+
+    private fun set(i: Int, v: Int, bar: Boolean) {
+        values[i] = v
+        rows[i].second.text = shown(i)
+        if (bar) rows[i].third.progress = v + ranges[i].second
+    }
+
+    init {
+        setOnClickListener { onClose?.invoke() }
+        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(TextView(context).apply {
+            text = "Look"; textSize = 13f; typeface = Look.SANS_BOLD; setTextColor(Look.TEXT)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(TextView(context).apply {
+            text = "Reset"; textSize = 12f; typeface = Look.SANS_BOLD; setTextColor(Look.TEXT)
+            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
+            setOnClickListener {
+                if (this@LookPanel.values.any { it != 0 }) {
+                    for (i in ranges.indices) set(i, 0, true)
+                    onChange?.invoke(this@LookPanel.values.copyOf())
+                }
+            }
+        })
+        head.addView(IconButton(context, Glyph.CLOSE, 26f).apply { setOnClickListener { onClose?.invoke() } })
+        card.addView(head)
+        for ((i, row) in rows.withIndex()) {
+            val (line, value, bar) = row
+            val span = ranges[i].second
+            bar.max = 2 * span
+            set(i, values[i].coerceIn(-span, span), true)
+            bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: android.widget.SeekBar, p: Int, user: Boolean) {
+                    if (!user || p - span == this@LookPanel.values[i]) return
+                    set(i, p - span, false)
+                    onChange?.invoke(this@LookPanel.values.copyOf())
+                }
+                override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+            })
+            value.setOnClickListener {
+                if (this@LookPanel.values[i] != 0) { set(i, 0, true); onChange?.invoke(this@LookPanel.values.copyOf()) }
+            }
+            card.addView(line)
+        }
+        addView(card, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // (the card: at most 340 dp wide; its bottom over the controls)
+        val lp = card.layoutParams as LayoutParams
+        lp.width = minOf(MeasureSpec.getSize(widthMeasureSpec) - dpi(24f), dpi(340f))
+        lp.bottomMargin = bottomRoom + dpi(8f)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}

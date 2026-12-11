@@ -519,7 +519,7 @@ class PullPanel(context: Context) : LinearLayout(context) {
 fun Context.dpx(v: Float) = (v * resources.displayMetrics.density).roundToInt()
 
 // A panel's line: its name, its value, its slider
-fun sliderRow(context: Context, name: String): Triple<LinearLayout, TextView, android.widget.SeekBar> {
+fun sliderRow(context: Context, name: String, labelDp: Float = 58f): Triple<LinearLayout, TextView, android.widget.SeekBar> {
     fun label(t: String, w: Float) = TextView(context).apply {
         text = t
         textSize = 11.5f
@@ -538,7 +538,7 @@ fun sliderRow(context: Context, name: String): Triple<LinearLayout, TextView, an
     val line = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        addView(label(name, 58f))
+        addView(label(name, labelDp))
         addView(bar)
         addView(value)
     }

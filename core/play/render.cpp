@@ -106,11 +106,17 @@ public:
     explicit Encoder(const Look& l)
         : t_(Encoding(l.display)), ten_(tenBits(l.display)), knee_(l.knee), top_(l.top), g_(l.shoulder.data()),
           per_(l.shoulder.size() > 1 ? float(l.shoulder.size() - 1) / (l.top - l.knee) : 0), sat_(l.saturation),
-          y_{l.luma[0], l.luma[1], l.luma[2]} {}
+          vib_(l.vibrance), y_{l.luma[0], l.luma[1], l.luma[2]} {}
     uint32_t operator()(float r, float g, float b) const {
-        if (sat_ != 1) {   // (about the luminance: a grey stays grey)
+        if (sat_ != 1 || vib_ != 0) {   // (about the luminance: a grey stays grey)
+            float k = sat_;
+            if (vib_ != 0) {   // (the more the less saturated: its saturation (max - min) / max)
+                const float mx = std::max(r, std::max(g, b)), mn = std::min(r, std::min(g, b));
+                const float have = mx > 0 ? std::clamp((mx - mn) / mx, 0.0f, 1.0f) : 0;
+                k *= 1 + vib_ * (1 - have) * (1 - have);
+            }
             const float y = y_[0] * r + y_[1] * g + y_[2] * b;
-            r = y + (r - y) * sat_, g = y + (g - y) * sat_, b = y + (b - y) * sat_;
+            r = y + (r - y) * k, g = y + (g - y) * k, b = y + (b - y) * k;
         }
         r = r > 0 ? r : 0, g = g > 0 ? g : 0, b = b > 0 ? b : 0;   // (NaN: 0)
         const float mx = std::max(r, std::max(g, b));
@@ -135,23 +141,23 @@ private:
     float knee_, top_;
     const float* g_;
     float per_;
-    float sat_;
+    float sat_, vib_;
     float y_[3];
 };
 
-constexpr double kContrast = kLookContrast, kSaturation = kLookSaturation;
-
 }  // namespace
 
-void setDisplay(Look& l, Display d, float greyStops, bool finished) {
+void setDisplay(Look& l, Display d, float greyStops, const Adjust& adjust) {
     l.display = d;
     l.knee = l.top = 1;
     l.shoulder.clear();
     l.saturation = 1;
+    l.vibrance = 0;
     if (d == Display::Srgb) return;
     // grey (a share of the clip) to the screen's: 18% (HLG: of its reference white, signal 75%)
     const double grey = std::pow(2.0, std::clamp(double(greyStops), -8.0, -1.0));
-    const double k = (d == Display::Hlg ? 0.18 * HlgInverse(0.75) : 0.18) / grey;
+    // (the look's exposure: all of it brighter or darker, the contrast and the shoulder after)
+    const double k = (d == Display::Hlg ? 0.18 * HlgInverse(0.75) : 0.18) / grey * std::exp2(std::clamp(double(adjust.exposure), -5.0, 5.0));
     const double* to = d == Display::P3 ? kSrgbToP3 : d == Display::Hlg ? kSrgbTo2020 : kIdentity;
     double m[9];
     for (int i = 0; i < 9; ++i) m[i] = l.matrix[i];
@@ -162,11 +168,13 @@ void setDisplay(Look& l, Display d, float greyStops, bool finished) {
     const int yi = d == Display::P3 ? 1 : d == Display::Hlg ? 2 : 0;
     std::copy_n(kY[yi], 3, l.luma);
     const double g = d == Display::Hlg ? 0.18 * HlgInverse(0.75) : 0.18;   // (grey, the screen's)
-    if (finished) {
+    if (!adjust.neutral()) {
         // the gains from 0 to the clip (past it: all at the top): the contrast, then (SDR) the
         // shoulder from 0.6 to its new top; HLG's cut at 1
-        l.saturation = float(kSaturation);
-        const double top = g * std::pow(k / g, kContrast);   // (the clip, contrasted)
+        const double contrast = std::clamp(double(adjust.contrast), 0.3, 3.0);
+        l.saturation = std::clamp(adjust.saturation, 0.0f, 3.0f);
+        l.vibrance = std::clamp(adjust.vibrance, -1.0f, 2.0f);
+        const double top = g * std::pow(k / g, contrast);   // (the clip, contrasted)
         const double knee = d == Display::Hlg || top <= 1 ? 1e9 : std::min(0.6, top * 0.5);
         const double a = 1 / (1 - std::min(knee, 0.99)), span = 1 - std::exp(-a * (top - knee));
         l.knee = 0;
@@ -175,7 +183,7 @@ void setDisplay(Look& l, Display d, float greyStops, bool finished) {
         const int n = int(l.shoulder.size()) - 1;
         for (int i = 0; i <= n; ++i) {
             const double v = std::max(k * i / n, 1e-6);
-            double c = g * std::pow(v / g, kContrast);
+            double c = g * std::pow(v / g, contrast);
             if (c > knee) c = knee + (1 - knee) * (1 - std::exp(-a * (c - knee))) / span;
             l.shoulder[size_t(i)] = float(std::min(c, 1.0) / v);
         }

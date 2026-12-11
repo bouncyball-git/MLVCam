@@ -705,12 +705,18 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_mlvThumb(JNIEnv* env, jcl
 
 namespace {
 struct OpenStill {
-    std::unique_ptr<mlvcam::dng::RawStill> still;
+    std::shared_ptr<const mlvcam::dng::RawStill> still;   // (shared: a render on while it's closed)
     mlvcam::play::Look look;
 };
 std::mutex gStillMutex;
 std::map<int, OpenStill> gStills;
 int gStillId = 0;
+
+OpenStill FindStill(int id) {
+    std::lock_guard<std::mutex> lk(gStillMutex);
+    auto it = gStills.find(id);
+    return it == gStills.end() ? OpenStill{} : it->second;
+}
 
 OpenStill TakeStill(int id) {
     std::lock_guard<std::mutex> lk(gStillMutex);
@@ -769,16 +775,22 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillOpen(JNIEnv* env, jc
     return a;
 }
 
-// A still stillOpen read, let go unrendered (no bitmap for it)
+// A still stillOpen read, let go
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_stillClose(JNIEnv*, jclass, jint id) { TakeStill(id); }
 
-// The still stillOpen read (its id), made into `bitmap` (ARGB_8888, its size), on four threads;
-// then let go
-JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, jclass, jint id, jobject bitmap) {
-    OpenStill o = TakeStill(id);
+// The still stillOpen read (its id), made into `bitmap` (ARGB_8888, its size), on four threads, as
+// the player's frames on an SDR screen: middle grey `greyStops` under the clip, and a look over the
+// data (exposure in stops; contrast, saturation 1 and vibrance 0: none). Kept for another, till
+// stillClose.
+JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, jclass, jint id, jobject bitmap, jfloat greyStops,
+                                                                  jfloat exposure, jfloat contrast, jfloat saturation, jfloat vibrance) {
+    OpenStill o = FindStill(id);
     if (!o.still) return Fail("no still read");
     const mlvcam::dng::RawStill* s = o.still.get();
-    const mlvcam::play::Look& look = o.look;
+    mlvcam::play::Look look = o.look;
+    mlvcam::play::Adjust a;
+    a.exposure = exposure, a.contrast = contrast, a.saturation = saturation, a.vibrance = vibrance;
+    mlvcam::play::setDisplay(look, mlvcam::play::Display::Sdr, greyStops, a);
     int w = 0, h = 0;
     mlvcam::play::fullPictureSize(look, s->width, s->height, &w, &h);
     AndroidBitmapInfo info{};
@@ -1072,9 +1084,12 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerTakeScopes(JNIEnv* env, 
 }
 
 // The sound's volume (a gain: 1 as recorded, above 1 a boost) and mute
-// The finished look (contrast, saturation) on or off
-JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerLook(JNIEnv*, jclass, jint id, jboolean finished) {
-    if (auto p = PlayerOf(id)) p->setFinished(finished);
+// A look over the data: exposure (stops), contrast, saturation (1: none), vibrance (0: none)
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerLook(JNIEnv*, jclass, jint id, jfloat exposure, jfloat contrast, jfloat saturation,
+                                                            jfloat vibrance) {
+    mlvcam::play::Adjust a;
+    a.exposure = exposure, a.contrast = contrast, a.saturation = saturation, a.vibrance = vibrance;
+    if (auto p = PlayerOf(id)) p->setLook(a);
 }
 
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerVolume(JNIEnv*, jclass, jint id, jfloat gain, jboolean muted) {

@@ -27,8 +27,14 @@ namespace mlvcam::play {
 //          headroom), 10 bits
 enum class Display { Srgb, Sdr, P3, Hlg };
 
-// The finished look's: contrast (the brightest channel's power round grey), saturation
-constexpr float kLookContrast = 1.25f, kLookSaturation = 1.2f;
+// A look over the data (the player's): exposure, contrast (the brightest channel's power round middle
+// grey: 1 none, over 1 more), saturation (about the luminance: 1 none), vibrance (more saturation
+// the less a colour has: 0 none; the strong ones kept from the gamut's edge)
+struct Adjust {
+    float exposure = 0;   // stops: the whole picture brighter (over 0) or darker, before the rest
+    float contrast = 1, saturation = 1, vibrance = 0;
+    bool neutral() const { return exposure == 0 && contrast == 1 && saturation == 1 && vibrance == 0; }
+};
 inline bool tenBits(Display d) { return d == Display::P3 || d == Display::Hlg; }
 
 // How a frame is turned into a picture: from the recording's camera and the frame's metadata
@@ -46,17 +52,15 @@ struct Look {
     Display display = Display::Srgb;
     float knee = 1, top = 1;
     std::vector<float> shoulder;
-    // a finished look (setDisplay's `finished`): the colours more saturated (about their luminance
-    // in the screen's colours, its weights here), and the brightest channel's contrast (round
-    // grey: a power of its ratio to grey) folded into the gains, from 0 (knee 0)
-    float saturation = 1;
+    // an Adjust (setDisplay's): saturation and vibrance about the luminance (in the screen's
+    // colours, its weights here); the contrast folded into the gains, from 0 (knee 0)
+    float saturation = 1, vibrance = 0;
     float luma[3] = {0, 0, 0};
 };
 
 // The look for a screen: `greyStops` middle grey under the clip (the camera's exposure: Assist's
-// setting, -3.5 its default); `finished`: contrast and saturation added (a look: the data's own
-// without)
-void setDisplay(Look& look, Display display, float greyStops, bool finished = false);
+// setting, -3.5 its default); `adjust`: a look over the data (neutral: the data's own)
+void setDisplay(Look& look, Display display, float greyStops, const Adjust& adjust = {});
 
 // `width`, `height`: the frame's (stored); `bits`: its white when the metadata has none
 Look makeLook(const PhoneCamera& camera, const PhoneFrame* frame, int width, int height, int bits);

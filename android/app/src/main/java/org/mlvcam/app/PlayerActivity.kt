@@ -61,8 +61,88 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     // (a recording's buttons compact: one line in landscape; a still's as they were)
     private val small get() = if (isStill) 30f else 28f
     private val loop by lazy { IconButton(this, Glyph.LOOP, small).apply { isToggle = true } }
-    // the look: the data's own (off), or finished: contrast and saturation added (on; kept)
+    // the look: its panel (lit while any of it isn't 0)
     private val lookButton by lazy { IconButton(this, Glyph.LOOK, small).apply { isToggle = true; contentDescription = "look" } }
+
+    // --- the look over the data: global (every clip's and still's), kept; the sliders' values:
+    // exposure in tenths of a stop, contrast, vibrance, saturation -100 .. 100; all 0 the data's own ---
+
+    private val lookKeys = arrayOf("lookExposure", "lookContrast", "lookVibrance", "lookSaturation")
+    private val look by lazy { IntArray(4) { prefs.getInt(lookKeys[it], 0) } }
+    private var lookPanel: LookPanel? = null
+    private var lookBack: Any? = null   // (the OnBackInvokedCallback while it's open, API 33+)
+    // (middle grey where the camera put it: Assist's setting, as the scopes)
+    private val greyStops by lazy { Assist.GREY_AT[prefs.getInt("grey", 1).coerceIn(0, Assist.GREY_AT.size - 1)] }
+
+    // (the native look: exposure in stops; contrast a power, ±100 twice or half; saturation 1 ± 1;
+    // vibrance ± 1)
+    private fun lookArgs() = floatArrayOf(look[0] / 10f, Math.pow(2.0, look[1] / 100.0).toFloat(), 1 + look[3] / 100f, look[2] / 100f)
+
+    private fun applyLook(id: Int) {
+        val a = lookArgs()
+        Native.playerLook(id, a[0], a[1], a[2], a[3])
+    }
+
+    private fun lookChanged(v: IntArray) {
+        v.copyInto(look)
+        prefs.edit().apply { for (i in 0 until 4) putInt(lookKeys[i], look[i]) }.apply()
+        lookButton.on = look.any { it != 0 }
+        if (opened) applyLook(playerId)
+        renderStill()
+    }
+
+    private fun openLook() {
+        if (lookPanel != null) return
+        val panel = LookPanel(this, look).apply {
+            bottomRoom = this@PlayerActivity.bottom.height
+            onChange = { lookChanged(it) }
+            onClose = { closeLook() }
+        }
+        lookPanel = panel
+        lookButton.on = true
+        root.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        panel.alpha = 0f
+        panel.animate().alpha(1f).setDuration(150).start()
+        ui.removeCallbacks(fade)   // (the controls stay while it's open)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val cb = android.window.OnBackInvokedCallback { closeLook() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, cb)
+            lookBack = cb
+        }
+    }
+
+    private fun closeLook() {
+        val panel = lookPanel ?: return
+        lookPanel = null
+        if (Build.VERSION.SDK_INT >= 33) (lookBack as? android.window.OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        lookBack = null
+        lookButton.on = look.any { it != 0 }
+        panel.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(panel) }.start()
+        poke()
+    }
+
+    // our still, kept to be made again as the look changes
+    private var stillId = 0
+    private var stillBitmap: android.graphics.Bitmap? = null
+    private var stillImage: ImageView? = null
+    private var stillBusy = false
+    private var stillAgain = false
+
+    private fun renderStill() {
+        val id = stillId
+        val b = stillBitmap ?: return
+        if (stillBusy) { stillAgain = true; return }   // (the latest after this one)
+        stillBusy = true
+        val a = lookArgs()
+        Thread {
+            Native.stillRender(id, b, greyStops, a[0], a[1], a[2], a[3])
+            ui.post {
+                stillBusy = false
+                stillImage?.invalidate()
+                if (stillAgain) { stillAgain = false; renderStill() }
+            }
+        }.start()
+    }
     private val info by lazy { IconButton(this, Glyph.INFO, small).apply { setOnClickListener { openInfo() } } }
     // (✕: the last of the transport, after ⓘ)
     private val close by lazy { IconButton(this, Glyph.CLOSE, small).apply { setOnClickListener { finish() }; contentDescription = "close" } }
@@ -202,11 +282,9 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         }
 
         Thread {
-            // (middle grey where the camera put it: Assist's setting, as the scopes)
-            val grey = Assist.GREY_AT[prefs.getInt("grey", 1).coerceIn(0, Assist.GREY_AT.size - 1)]
-            val id = if (path != null) Native.playerOpen(path, null, screen, grey)
-                else Native.playerOpen(name, Drive(contentResolver, tree!!).reader(), screen, grey)
-            if (id != 0 && prefs.getBoolean("playLook", false)) Native.playerLook(id, true)   // (at once: its first pictures with it)
+            val id = if (path != null) Native.playerOpen(path, null, screen, greyStops)
+                else Native.playerOpen(name, Drive(contentResolver, tree!!).reader(), screen, greyStops)
+            if (id != 0) applyLook(id)   // (at once: its first pictures with it)
             val ok = id != 0
             val e = if (ok) "" else Native.lastError()
             ui.post {
@@ -277,13 +355,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         }
         loop.setOnClickListener { loop.on = !loop.on; prefs.edit().putBoolean("playLoop", loop.on).apply(); poke() }
         loop.on = prefs.getBoolean("playLoop", false)
-        lookButton.on = prefs.getBoolean("playLook", false)
-        lookButton.setOnClickListener {
-            lookButton.on = !lookButton.on
-            prefs.edit().putBoolean("playLook", lookButton.on).apply()
-            if (opened) Native.playerLook(playerId, lookButton.on)
-            poke()
-        }
+        lookButton.on = look.any { it != 0 }
+        lookButton.setOnClickListener { if (lookPanel != null) closeLook() else openLook() }
         root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         setBalloons(listOf(name to null))
     }
@@ -667,7 +740,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
 
     @Deprecated("Back: the info first")
     override fun onBackPressed() {
-        if (infoPanel != null) closeInfo() else @Suppress("DEPRECATION") super.onBackPressed()
+        if (lookPanel != null) closeLook() else if (infoPanel != null) closeInfo() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     // --- showing and hiding the controls (playing: they fade after HIDE_MS untouched) ---
@@ -675,7 +748,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private val HIDE_MS = 5000L
 
     private var shown = true
-    private val fade = Runnable { if (Status(Native.playerStatus(playerId)).playing && !timeline.dragging) showControls(false) }
+    private val fade = Runnable { if (Status(Native.playerStatus(playerId)).playing && !timeline.dragging && lookPanel == null) showControls(false) }
 
     private fun poke() {
         if (!shown) showControls(true)
@@ -732,20 +805,25 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             true
         }
         val tree = intent.getStringExtra("tree")?.let { Uri.parse(it) }
+        val a = lookArgs()
         Thread {
             val t0 = System.nanoTime()
             val size = Native.stillOpen(path ?: name, if (path == null && tree != null) Drive(contentResolver, tree).reader() else null)
             val ours = size?.let { s ->
                 // (no memory for it: Android's decoder, smaller)
                 val b = runCatching { android.graphics.Bitmap.createBitmap(s[0], s[1], android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull()
-                if (b == null) Native.stillClose(s[2])
-                if (b != null && Native.stillRender(s[2], b)) b else null
+                if (b != null && Native.stillRender(s[2], b, greyStops, a[0], a[1], a[2], a[3])) b
+                else { Native.stillClose(s[2]); null }
             }
             if (ours == null) android.util.Log.i("MLVCam", "still $name: Android's decoder (${Native.lastError()})")
             val upright = ours ?: androidStill(name, path, doc) ?: return@Thread
             android.util.Log.i("MLVCam", String.format(Locale.US, "still %s: %dx%d in %.0f ms (%s)", name, upright.width, upright.height,
                 (System.nanoTime() - t0) / 1e6, if (ours != null) "ours" else "Android's"))
             ui.post {
+                if (ours != null && !isDestroyed) {   // (kept: the look made again on it)
+                    stillId = size!![2]; stillBitmap = ours; stillImage = image
+                    if (look.any { it != 0 } && !a.contentEquals(lookArgs())) renderStill()
+                } else if (ours != null) Native.stillClose(size!![2])
                 frame.setAspect(upright.width, upright.height)
                 image.setImageBitmap(upright)
                 setBalloons(listOf(name to null, "DNG still" to null, "${upright.width}×${upright.height}" to null) +
@@ -882,6 +960,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         ui.removeCallbacks(tick)
         ui.removeCallbacks(fade)
         if (opened) Native.playerClose(playerId)
+        if (stillId != 0) Native.stillClose(stillId)
         super.onDestroy()
     }
 }

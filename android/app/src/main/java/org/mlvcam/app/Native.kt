@@ -79,9 +79,12 @@ object Native {
     @JvmStatic external fun playerInfo(id: Int): DoubleArray
     // MLVCam's own DNG still, developed as the player's frames (null: not one of ours, or
     // unreadable): {width, height} of its picture at full size, upright, its id; then stillRender
-    // (the id) into a bitmap of that size (ARGB_8888), or stillClose. `opener`: a drive's.
+    // (the id) into a bitmap of that size (ARGB_8888), as often as the look changes (middle grey
+    // `greyStops` under the clip; the look's exposure, contrast, saturation, vibrance as
+    // playerLook's); stillClose when done. `opener`: a drive's.
     @JvmStatic external fun stillOpen(path: String, opener: FileOpener?): IntArray?
-    @JvmStatic external fun stillRender(id: Int, bitmap: android.graphics.Bitmap): Boolean
+    @JvmStatic external fun stillRender(id: Int, bitmap: android.graphics.Bitmap, greyStops: Float, exposure: Float, contrast: Float,
+                                        saturation: Float, vibrance: Float): Boolean
     @JvmStatic external fun stillClose(id: Int)
     // A recording's or a still's information: lines "#Section" and "label\tvalue"
     @JvmStatic external fun fileInfo(path: String, opener: FileOpener?): String
@@ -99,7 +102,8 @@ object Native {
     // the sound: its volume (a gain: 1 as recorded, above 1 a boost) and mute; its peaks since the
     // last call, after the volume {channels (0: none), dBFS L, R, L clipped (1), R clipped}
     @JvmStatic external fun playerVolume(id: Int, gain: Float, muted: Boolean)
-    @JvmStatic external fun playerLook(id: Int, finished: Boolean)   // contrast and saturation added, or the data's own
+    // a look over the data: exposure (stops), contrast, saturation (1: none), vibrance (0: none)
+    @JvmStatic external fun playerLook(id: Int, exposure: Float, contrast: Float, saturation: Float, vibrance: Float)
     @JvmStatic external fun playerPeaks(id: Int): DoubleArray
     @JvmStatic external fun soundMeter(): DoubleArray   // {channels, dB left, dB right}: peaks since the last call
     @JvmStatic external fun status(): DoubleArray
