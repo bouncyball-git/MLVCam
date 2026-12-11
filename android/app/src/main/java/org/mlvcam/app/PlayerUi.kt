@@ -388,29 +388,38 @@ class SoundStrip(context: Context) : View(context) {
     }
 }
 
-// A file's information as a modal over the player: a card (the browser's look) with its name and
-// ✕, then sections of label and value (`setText`: lines "#Section" and "label\tvalue"); a tap
-// outside the card, ✕ or Back closes it
+// A file's information as a modal over the player: a compact card (the browser's look, 85% opaque:
+// the picture seen through it, not dimmed around it) with its name and ✕, then sections of label
+// and value (`setText`: lines "#Section" and "label\tvalue"), as tall as they are (scrolled past 85%
+// of the screen); a tap outside the card, ✕ or Back closes it
 class InfoPanel(context: Context) : FrameLayout(context) {
     var onClose: (() -> Unit)? = null
+    private val regular = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+    private val medium = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
     private val title = TextView(context).apply {
-        setTextColor(Look.TEXT); textSize = 16f; typeface = Look.SANS_BOLD; isSingleLine = true
+        setTextColor(Look.TEXT); textSize = 13f; typeface = medium; isSingleLine = true
         ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
     }
     private val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private val card = LinearLayout(context).apply {
+    private var maxCardH = Int.MAX_VALUE
+    // (as tall as its rows, at most maxCardH: the rows' scroll takes what's over)
+    private val card = object : LinearLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val h = min(MeasureSpec.getSize(heightMeasureSpec), maxCardH)
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST))
+        }
+    }.apply {
         orientation = LinearLayout.VERTICAL
-        background = panelDrawable(this, 16f, 0xE6101214.toInt())
-        setPadding(dpi(18f), dpi(12f), dpi(12f), dpi(14f))
+        background = panelDrawable(this, 14f, 0xD9101214.toInt())
+        setPadding(dpi(14f), dpi(8f), dpi(8f), dpi(10f))
         isClickable = true   // (a tap on it isn't outside)
     }
 
     init {
-        setBackgroundColor(0x99000000.toInt())
         setOnClickListener { onClose?.invoke() }
         val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(IconButton(context, Glyph.CLOSE, 32f).apply { setOnClickListener { onClose?.invoke() } })
+        head.addView(IconButton(context, Glyph.CLOSE, 26f).apply { setOnClickListener { onClose?.invoke() } })
         card.addView(head)
         card.addView(ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(rows) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -418,12 +427,12 @@ class InfoPanel(context: Context) : FrameLayout(context) {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // (the card: at most 480 dp wide, 90 % of the height; its rows scroll)
+        // (the card: at most 340 dp wide, 85 % of the height)
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         val lp = card.layoutParams as LayoutParams
-        lp.width = minOf(w - dpi(24f), dpi(480f))
-        lp.height = (h * 0.9f).toInt().coerceAtMost(h - dpi(24f))
+        lp.width = minOf(w - dpi(24f), dpi(340f))
+        maxCardH = (h * 0.85f).toInt().coerceAtMost(h - dpi(24f))
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
@@ -436,18 +445,18 @@ class InfoPanel(context: Context) : FrameLayout(context) {
             if (raw.startsWith("#")) {
                 rows.addView(TextView(context).apply {
                     this.text = raw.substring(1).uppercase(Locale.US)
-                    setTextColor(Look.DIM); textSize = 10.5f; typeface = Look.SANS_BOLD; letterSpacing = 0.08f
-                    setPadding(0, dpi(14f), 0, dpi(4f))
+                    setTextColor(Look.DIM); textSize = 9f; typeface = medium; letterSpacing = 0.1f
+                    setPadding(0, dpi(9f), 0, dpi(2f))
                 })
                 continue
             }
             val (k, v) = raw.split("\t", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(3f), 0, dpi(3f)) }
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(1.5f), 0, dpi(1.5f)) }
             row.addView(TextView(context).apply {
-                this.text = k; setTextColor(Look.DIM); textSize = 13f; typeface = Look.SANS
-            }, LinearLayout.LayoutParams(dpi(128f), ViewGroup.LayoutParams.WRAP_CONTENT))
+                this.text = k; setTextColor(Look.DIM); textSize = 11f; typeface = regular
+            }, LinearLayout.LayoutParams(dpi(104f), ViewGroup.LayoutParams.WRAP_CONTENT))
             row.addView(TextView(context).apply {
-                this.text = v; setTextColor(Look.TEXT); textSize = 13f; typeface = Look.SANS; fontFeatureSettings = "tnum"
+                this.text = v; setTextColor(Look.TEXT); textSize = 11f; typeface = regular; fontFeatureSettings = "tnum"
                 setTextIsSelectable(true)
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             rows.addView(row)
