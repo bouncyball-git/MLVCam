@@ -903,16 +903,31 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     // full size: a fraction of Android's time), any other by Android's DNG decoder, scaled to the
     // screen (a file, or a drive's document)
     private fun showStill(name: String, path: String?, doc: Uri?) {
-        val image = ImageView(this)
+        // (zoomed as a clip: pinch, drag to look around, a double tap for fit or 1:1; its matrix the
+        // picture fitted, then the zoom)
+        val image = ImageView(this).apply { scaleType = ImageView.ScaleType.MATRIX }
+        stillView = image
         frame.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        image.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyZoom() }
+        val scaler = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(d: ScaleGestureDetector): Boolean { zoomTo(scale * d.scaleFactor, d.focusX, d.focusY); return true }
+        })
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean { toggleControls(); return true }
-            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float) = swipeScroll(e1, e2)
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                zoomTo(if (scale > 1.05f) 1f else oneToOne(), e.x, e.y)
+                return true
+            }
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+                if (swipeScroll(e1, e2)) return true   // (fitted: to the file before or after)
+                tx -= dx; ty -= dy; applyZoom(); return true
+            }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float) = swipeFling(vx, vy)
         })
         image.setOnTouchListener { _, e ->
-            gestures.onTouchEvent(e)
+            scaler.onTouchEvent(e)
+            if (!scaler.isInProgress) gestures.onTouchEvent(e)
             swipeTouch(e)
             true
         }
@@ -939,7 +954,9 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
                 } else if (ours != null) Native.stillClose(size!![2])
                 if (ours == null) { lookButton.isEnabled = false; scopeButton.isEnabled = false }   // (Android's rendering: no look, no raw)
                 frame.setAspect(upright.width, upright.height)
+                fullWidth = upright.width   // (1:1: its pixels)
                 image.setImageBitmap(upright)
+                applyZoom()
                 setBalloons(listOf(name to null, "DNG still" to null, "${upright.width}×${upright.height}" to null) +
                     (if (ours == null) listOf("Android's rendering" to Look.DIM) else emptyList()))
             }
@@ -980,7 +997,11 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         val full = v.size > 4 && v[4] != 0.0
     }
 
-    private fun oneToOne() = maxOf(2f, fullWidth.toFloat() / maxOf(1, view.width))
+    // (the view zoomed: the clip's, or the still's image)
+    private var stillView: ImageView? = null
+    private fun zoomed(): View? = if (isStill) stillView else if (::view.isInitialized) view else null
+
+    private fun oneToOne() = maxOf(2f, fullWidth.toFloat() / maxOf(1, zoomed()?.width ?: 1))
     private fun maxScale() = maxOf(4f, 4 * oneToOne())
 
     // to `s` (clamped), the point (fx, fy) of the view staying where it is
@@ -993,10 +1014,22 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun applyZoom() {
-        val w = view.width.toFloat()
-        val h = view.height.toFloat()
+        val v = zoomed() ?: return
+        val w = v.width.toFloat()
+        val h = v.height.toFloat()
         tx = tx.coerceIn(w - w * scale, 0f)
         ty = ty.coerceIn(h - h * scale, 0f)
+        if (v is ImageView) {
+            // (the still: its picture fitted to the view, then zoomed)
+            val d = v.drawable ?: return
+            if (w <= 0f || d.intrinsicWidth <= 0 || d.intrinsicHeight <= 0) return
+            zoom.setScale(w / d.intrinsicWidth, h / d.intrinsicHeight)
+            zoom.postScale(scale, scale)
+            zoom.postTranslate(tx, ty)
+            v.imageMatrix = zoom
+            v.invalidate()
+            return
+        }
         zoom.setScale(scale, scale)
         zoom.postTranslate(tx, ty)
         view.setTransform(zoom)
