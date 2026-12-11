@@ -1100,7 +1100,9 @@ class MuteButton(context: Context) : View(context) {
 }
 
 // A row of balloons (the bars' parts, each its own), centred or from the left, in as many lines as
-// it needs
+// it needs; or, given `maxLines`, in at most those: laid out wider than it's given (its measured
+// width then), the whole of it shrunk by `fit` to the width given (scaleX and scaleY, placed by
+// its parent: place()), each balloon as it was, smaller
 class Balloons(context: Context, private val centred: Boolean) : ViewGroup(context) {
     var gapDp = 4f   // (between balloons and lines; the status bar's tighter)
     private val gap get() = dpi(gapDp)
@@ -1108,21 +1110,21 @@ class Balloons(context: Context, private val centred: Boolean) : ViewGroup(conte
     var fixedWidth: ((View) -> Int)? = null
     // (a balloon that starts a line of its own, whatever fits: the status bar's second row)
     var breakAt: View? = null
+    var maxLines = 0   // (0: any)
+    var fit = 1f
+        private set
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = MeasureSpec.getSize(widthMeasureSpec)
-        val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+    // (the lines at width `w`: their count, the height of them all)
+    private fun lines(w: Int, height: IntArray? = null): Int {
         var x = 0
         var lines = 0
         var lineH = 0
-        var height = 0
+        var h = 0
         for (k in 0 until childCount) {
             val v = getChildAt(k)
             if (v.visibility == GONE) continue
-            val fw = fixedWidth?.invoke(v) ?: 0
-            v.measure(if (fw > 0) MeasureSpec.makeMeasureSpec(fw, MeasureSpec.EXACTLY) else any, any)
             if (lines == 0 || (x > 0 && (x + v.measuredWidth > w || v === breakAt))) {
-                if (lines > 0) height += lineH + gap
+                if (lines > 0) h += lineH + gap
                 lines++
                 x = 0
                 lineH = 0
@@ -1130,8 +1132,57 @@ class Balloons(context: Context, private val centred: Boolean) : ViewGroup(conte
             x += v.measuredWidth + gap
             lineH = max(lineH, v.measuredHeight)
         }
-        height += lineH
-        setMeasuredDimension(w, height)
+        height?.set(0, h + lineH)
+        return lines
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val given = MeasureSpec.getSize(widthMeasureSpec)
+        val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        var total = 0
+        for (k in 0 until childCount) {
+            val v = getChildAt(k)
+            if (v.visibility == GONE) continue
+            val fw = fixedWidth?.invoke(v) ?: 0
+            v.measure(if (fw > 0) MeasureSpec.makeMeasureSpec(fw, MeasureSpec.EXACTLY) else any, any)
+            total += v.measuredWidth + gap
+        }
+        // (more lines than it may have: the narrowest width that has no more, found by halves)
+        var w = given
+        if (maxLines > 0 && given > 0 && lines(given) > maxLines) {
+            var lo = given
+            var hi = max(given, total)
+            while (hi - lo > 1) {
+                val mid = (lo + hi) / 2
+                if (lines(mid) > maxLines) lo = mid else hi = mid
+            }
+            w = hi
+        }
+        fit = if (given > 0) min(1f, given.toFloat() / w) else 1f
+        val height = IntArray(1)
+        lines(w, height)
+        setMeasuredDimension(w, height[0])
+    }
+
+    // Placed by its parent: its width given at (x, y), its top there (`fromBottom`: its bottom
+    // at y), shrunk by `fit` about that edge's middle; how tall it shows
+    fun place(x: Int, y: Int, given: Int, fromBottom: Boolean = false): Int {
+        val l = x + (given - measuredWidth) / 2
+        val t = if (fromBottom) y - measuredHeight else y
+        layout(l, t, l + measuredWidth, t + measuredHeight)
+        pivotX = measuredWidth / 2f
+        pivotY = if (fromBottom) measuredHeight.toFloat() else 0f
+        scaleX = fit
+        scaleY = fit
+        return kotlin.math.ceil(measuredHeight * fit).toInt()
+    }
+
+    // A balloon's place in the parent's coordinates, as it shows (shrunk or not)
+    fun rectOf(v: View): RectF {
+        val r = RectF(v.left.toFloat(), v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat())
+        matrix.mapRect(r)
+        r.offset(left.toFloat(), top.toFloat())
+        return r
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -1570,9 +1621,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         floating(details) { dx, dy -> detailsDx += dx; detailsDy += dy }
         floating(scope) { dx, dy -> scopeDx += dx; scopeDy += dy }
         rotateBalloon.setOnClickListener { v ->
-            val x = (bottomRow.left + v.left).toFloat()
-            val y = (bottomRow.top + v.top).toFloat()
-            open("turn", RectF(x, y, x + v.width, y + v.height))
+            open("turn", bottomRow.rectOf(v))
         }
         helpBalloon.setOnClickListener {
             if (detailsOpen) toggleInfo()
@@ -1643,11 +1692,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 setPadding(pad, 0, pad, 0)
                 minHeight = dpi(30f)
                 minimumHeight = dpi(30f)
-                setOnClickListener { v ->
-                    val x = (row.left + v.left).toFloat()
-                    val y = (row.top + v.top).toFloat()
-                    open(v.tag as String?, RectF(x, y, x + v.width, y + v.height))
-                }
+                setOnClickListener { v -> open(v.tag as String?, row.rectOf(v)) }
             }, row.childCount - tail)
         }
         var changed = false
@@ -2078,6 +2123,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         val rows = !landscape
         bottomRow.gapDp = if (rows) 4f else 3f
         bottomRow.breakAt = if (rows) helpBalloon else null
+        // (the bars' lines: one in landscape, two in portrait; more needed, the bar shrunk instead)
+        bottomRow.maxLines = if (rows) 2 else 1
+        topRow.maxLines = if (rows) 2 else 1
         val gap = dpi(bottomRow.gapDp)
         val soundOwn = dpi(30f) + dpi(12f)   // (the mute button, the balloon's padding)
         val meterMin = dpi(if (landscape) 74f else 16f)
@@ -2102,11 +2150,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
                 if (rows) {
                     // (the first row: the state and three the middle's width; the second: Help,
                     // Rotate, the sound, play and Exit, the sound the rest)
-                    val rest = inner - 3 * short - 3 * gap
-                    val soundRest = rest - short - gap
-                    if ((rest >= stateNeed && soundRest >= soundNeed) || scale <= 0.701f) {
-                        long = rest
-                        soundLong = soundRest
+                    // (no room at the text's smallest: the rows as wide as they need, both the same,
+                    // the bar shrunk as a whole)
+                    val rowW = max(inner, max(stateNeed + 3 * short + 3 * gap, soundNeed + 4 * short + 4 * gap))
+                    if (rowW == inner || scale <= 0.701f) {
+                        long = rowW - 3 * short - 3 * gap
+                        soundLong = rowW - 4 * short - 4 * gap
                         break
                     }
                     scale -= 0.025f
@@ -2168,10 +2217,9 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         }
 
         // the settings along the top, the status along the bottom, both centred
-        place(topRow, left, top)
-        val statusBottom = top + topRow.measuredHeight
-        val infoTop = bottom - bottomRow.measuredHeight
-        place(bottomRow, left, infoTop)
+        // (each in its lines, shrunk as a whole where they'd need more: see Balloons)
+        val statusBottom = top + topRow.place(left, top, right - left)
+        val infoTop = bottom - bottomRow.place(left, bottom, right - left, fromBottom = true)
         val alertsBottom = if (alerts.visibility == VISIBLE) {
             place(alerts, left, statusBottom + gap)
             statusBottom + gap + alerts.measuredHeight
