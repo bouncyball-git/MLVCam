@@ -102,6 +102,8 @@ class Pill(context: Context, val label: String) : TextView(context) {
         }
     var selection = -1
         private set
+    // (choices marked amber in the drop-down: the formats, rates and codecs faster than the storage)
+    var warned: Set<Int> = emptySet()
     var onSelect: ((Int) -> Unit)? = null
     var opener: ((Pill) -> Unit)? = null
     // things to do with a choice (none: an empty list), shown under its drop-down while that
@@ -396,6 +398,10 @@ class RecordButton(context: Context) : View(context) {
         color = 0xD9FFFFFF.toInt(); textSize = dp(15f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER; letterSpacing = 0.06f
     }
 
+    // (recording, the buffer over half full: the storage behind; the glow and the ring amber)
+    var warn = false
+        set(v) { if (v != field) { field = v; invalidate() } }
+
     init {
         isClickable = true
         contentDescription = "record"
@@ -424,13 +430,14 @@ class RecordButton(context: Context) : View(context) {
             // (the glow breathing: 1.6 s a breath)
             val t = (System.nanoTime() / 1_000_000L % 1600L) / 1600.0
             glow.alpha = (150 + 105 * (0.5 + 0.5 * sin(t * 2 * Math.PI))).toInt()
+            glow.colorFilter = if (warn) android.graphics.PorterDuffColorFilter(Look.WARN, android.graphics.PorterDuff.Mode.SRC_IN) else null
             c.drawCircle(cx, cy, r, glow)
         }
         c.drawCircle(cx, cy, r * 0.8f, ring)
         c.drawCircle(cx, cy, r * 0.8f, rim)
         if (isActivated) {
             c.drawCircle(cx, cy, d, disc)
-            line.color = 0xFFFF7A70.toInt()
+            line.color = if (warn) Look.WARN else 0xFFFF7A70.toInt()
             c.drawCircle(cx, cy, d - dp(3f), line)
             val s = d * 0.36f
             c.drawRoundRect(RectF(cx - s, cy - s, cx + s, cy + s), dp(3f), dp(3f), white)
@@ -928,6 +935,10 @@ class StillButton(context: Context) : View(context) {
         color = 0xFF000000.toInt(); textSize = dp(11f); typeface = Look.SANS_BOLD; textAlign = Paint.Align.CENTER
     }
 
+    // (as many stills on their way to the storage as it holds: the ring amber; another waits)
+    var warn = false
+        set(v) { if (v != field) { field = v; invalidate() } }
+
     init {
         isClickable = true
         contentDescription = "still"
@@ -938,6 +949,7 @@ class StillButton(context: Context) : View(context) {
         val cy = height / 2f
         val r = min(width, height) / 2f * (if (isPressed) 0.94f else 1f)
         disc.color = if (isPressed) 0xFFCCCCCC.toInt() else 0xFFEEEEEE.toInt()
+        ring.color = if (warn) Look.WARN else 0xFF888888.toInt()
         c.drawCircle(cx, cy, r - ring.strokeWidth / 2, disc)
         c.drawCircle(cx, cy, r - ring.strokeWidth / 2, ring)
         c.drawText("Still", cx, cy + text.textSize / 3, text)
@@ -1213,6 +1225,7 @@ class Seg(val text: String, val key: String? = null, val color: Int? = null, val
 class Wheel(context: Context) : View(context) {
     var done: (() -> Unit)? = null
     private var items: List<String> = emptyList()
+    private var warned: Set<Int> = emptySet()
     private var selection = 0
     private var chosen: ((Int) -> Unit)? = null
     var onCentre: ((Int) -> Unit)? = null
@@ -1235,8 +1248,9 @@ class Wheel(context: Context) : View(context) {
         setShadowLayer(dp(3f), 0f, dp(0.5f), 0xE6000000.toInt())   // (legible on the picture)
     }
 
-    fun set(items: List<String>, selection: Int, chosen: (Int) -> Unit, minWidth: Float) {
+    fun set(items: List<String>, selection: Int, chosen: (Int) -> Unit, minWidth: Float, warned: Set<Int> = emptySet()) {
         this.items = items
+        this.warned = warned
         this.selection = selection.coerceIn(0, max(0, items.size - 1))
         this.chosen = chosen
         minW = minWidth
@@ -1283,7 +1297,7 @@ class Wheel(context: Context) : View(context) {
             val centre = kotlin.math.abs(y - by) < rowH / 2
             text.typeface = if (centre) Look.SANS_BOLD else Look.SANS
             text.textSize = dp(14f) * (if (centre) 1f else 1 - 0.2f * d)
-            text.color = 0xFFFFFFFF.toInt()
+            text.color = if (k in warned) Look.WARN else 0xFFFFFFFF.toInt()
             text.alpha = if (centre) 255 else (255 * (1 - 0.6f * d)).toInt().coerceIn(0, 255)
             c.drawText(items[k], w / 2, y + text.textSize / 3, text)
         }
@@ -1631,7 +1645,7 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
             p != null -> {
                 if (!p.isEnabled) { message("${p.label.lowercase()}: not now"); return }
                 if (p.items.isEmpty()) return
-                openPicker(p.label, p.items, p.selection, anchor, p.actions, { p.onAction?.invoke(it) }) { p.choose(it) }
+                openPicker(p.label, p.items, p.selection, anchor, p.actions, { p.onAction?.invoke(it) }, p.warned) { p.choose(it) }
                 picker.done = { closePicker(); p.onChosenTap?.invoke(p.selection) }
             }
             t != null -> {
@@ -1783,11 +1797,12 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
 
     // the choices under the balloon `anchor`, as a wheel; a new choice: `chosen`
     private fun openPicker(title: String, items: List<String>, selection: Int, anchor: RectF,
-                           actions: (Int) -> List<String> = { emptyList() }, act: ((Int) -> Unit)? = null, chosen: (Int) -> Unit) {
+                           actions: (Int) -> List<String> = { emptyList() }, act: ((Int) -> Unit)? = null,
+                           warned: Set<Int> = emptySet(), chosen: (Int) -> Unit) {
         pickerAt = anchor
         picker.done = { closePicker() }
         picker.contentDescription = title
-        picker.set(items, selection, chosen, anchor.width())
+        picker.set(items, selection, chosen, anchor.width(), warned)
         // (the centre's choice's actions under the wheel, as it turns)
         picker.onCentre = { k -> showExtras(actions(k), act) }
         showExtras(actions(selection), act)

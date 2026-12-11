@@ -139,4 +139,8 @@ class Status(v: DoubleArray) {
     val lensMoving = v[30] != 0.0
     val wbKelvin = v.getOrElse(31) { 0.0 }.toInt()   // the white balance's temperature, lately (0: unknown)
     val level = v.getOrElse(32) { 0.0 }              // the raw frames' mean over black, of white over black, lately
+    // the recordings stopped and still being written: how many, their bytes left (about)
+    val saving = v.getOrElse(33) { 0.0 }.toInt()
+    val savingBytes = v.getOrElse(34) { 0.0 }
+    val stillMs = v.getOrElse(35) { 0.0 }   // a still's encoding and writing, lately (0: none yet)
 }

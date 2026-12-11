@@ -184,19 +184,32 @@ you leave it. Tap it again to close it.</p>
 
 <h2 id="record">Recording</h2>
 <p>Press <span class="b">REC</span>. The button glows red and the time counts up. Press it again to
-stop. A long recording may take a moment to save; the warning line under the settings says
-<em>saving</em> meanwhile, and you can go on using the camera.</p>
+stop. The frames still in the memory buffer are then written out, so a recording may take a moment
+to save. The warning line under the settings says how much is left and about how long it takes,
+for example <em>saving 340 MB · 4 s</em>, then <em>closing</em> while the file is finished. You can
+go on using the camera meanwhile, and even <strong>start the next recording</strong> while the last
+one saves, if the phone has the memory for a second buffer. Both then share the storage, so each
+writes more slowly.</p>
 <p>Each frame is written as the camera made it, so the data rate is high: hundreds of MB/s at full
 sensor size. Frames wait in a memory buffer when the storage is briefly slower. If the storage
 can't keep up for long, frames are <strong>dropped</strong>, never corrupted: the warning line tells you,
 and the file is marked as having dropped frames. See <a href="#tips">Tips</a> for keeping up.</p>
-<p>Before you start, the bottom line of the settings shows the expected MB/s and how many minutes
-fit in the free space.</p>
+<p>When the buffer is over half full, the storage is falling behind: <span class="b">REC</span> turns
+<span class="warn">amber</span> and the warning line shows how full it is. Stop soon, or frames will
+start to drop once it's full.</p>
+<p>Before you start, the info panel shows the expected MB/s and how many minutes fit in the free
+space. Once a recording has made the storage fall behind, the app knows how fast that storage
+really writes. The info panel then shows that speed too, in <span class="warn">amber</span> when the
+settings need more, and the formats, frame rates and codecs that need more are
+<span class="warn">amber</span> in their lists.</p>
 
 <h2 id="stills">Stills</h2>
 <p><span class="b">Still</span> saves the whole sensor frame as a DNG with the camera's colour
 calibration, noise profile and lens shading map, compressed losslessly (or uncompressed if the
 codec is <em>uncompressed</em>). It works while recording too, and opens in any raw developer.</p>
+<p>You can keep pressing it while the last ones are saved: up to four stills can be on their way
+to the storage at once. The warning line shows how many and about how long. When four are waiting,
+the button's ring turns <span class="warn">amber</span> and a press takes no still until one is saved.</p>
 
 <h2 id="exposure">Exposure</h2>
 <h3>Frame rate and shutter</h3>

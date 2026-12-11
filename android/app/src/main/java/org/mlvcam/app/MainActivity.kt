@@ -68,7 +68,7 @@ class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
     private lateinit var preview: PreviewView
     private lateinit var overlay: CropOverlay
-    private lateinit var recordButton: View
+    private lateinit var recordButton: RecordButton
     private lateinit var hud: Hud
     private lateinit var codecPill: Pill
     private var codec = 1   // CODECS' index: 0 uncompressed, 1 LJ92, 2 LJ92 fine, 3 LJ92 small
@@ -172,7 +172,18 @@ class MainActivity : Activity() {
     // (each open's number: a later open, a standby or a close stops an earlier's retries)
     private val openGen = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var recording = false
-    @Volatile private var saving = false   // a recording's last frames being written
+    // the recordings stopped, their last frames being written (a new one may start meanwhile, the
+    // memory allowing); their paths (a new one's name never one of theirs)
+    private val savingCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val saving get() = savingCount.get() > 0
+    private val savingPaths = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private var stillsPending = 0          // (as the status last said)
+    private var recWriteMBs = 0.0          // (the storage's speed as the recording writes, measured: speedStep)
+    private var speedFrom = 0L             // (its window: since when, the bytes written then)
+    private var speedBytes = 0.0
+    private var drainMBs = 0.0             // (the saving's: its bytes left going down a second)
+    private var drainFrom = 0L
+    private var drainBytes = 0.0
     private var lastStillShown = ""
     private var recordPath = ""
     private var dest = Destination("phone", File("/sdcard"), false)   // where recordings and stills go (chooseDestination)
@@ -1013,11 +1024,11 @@ class MainActivity : Activity() {
         val wasRecording = recording && !starting   // (one not begun yet, in its sound: nothing to stop)
         recording = false
         recordButton.isActivated = false
-        if (wasRecording) saving = true
+        if (wasRecording) savingCount.incrementAndGet()
         worker.execute {   // (the recording stopped first, then the camera: in order)
             if (wasRecording) {
                 Native.stopRecording()
-                saving = false
+                savingCount.decrementAndGet()
             }
             Native.close()
         }
@@ -1677,10 +1688,14 @@ class MainActivity : Activity() {
     private fun toggleRecording() {
         if (!cameraOpen) return
         if (recording) return stopRecording()
-        if (saving) return toast("Still saving the last recording…")
         if (!storageReady(true)) return
         val a = recordArea() ?: return
-        val path = File(outputDir(), "M${stamp()}.MLV").absolutePath
+        if (saving && !roomForAnother(a)) return toast("Still saving the last recording: not enough memory for another yet")
+        // (a name of its own: one started in the second the last one did is the next letter's)
+        val base = "M${stamp()}"
+        var path = File(outputDir(), "$base.MLV").absolutePath
+        var next = 'A'
+        while (path in savingPaths || File(path).exists()) path = File(outputDir(), "$base${next++}.MLV").absolutePath
         recordPath = path
         recordDest = dest
         // a drive may be FAT32 (no file of 4 GB): split under it there, as ML on a card (.M00, .M01...)
@@ -1727,20 +1742,26 @@ class MainActivity : Activity() {
             return
         }
         recording = false
-        saving = true
+        savingCount.incrementAndGet()
         recordButton.isActivated = false
+        recordButton.warn = false
         setModeControls(true)
         // (its sound once the recording has let the microphone go: stopRecording does at once)
         ui.postDelayed({ beeps.recordStop() }, 150)
-        val path = recordPath   // (this one's: the next may start as soon as it's saved)
+        val path = recordPath   // (this one's: the next may start while it's saved)
         val where = recordDest ?: dest
+        savingPaths.add(path)
+        // (the storage's speed, as this one wrote: kept for its marks, once it has written enough)
+        if (recWriteMBs > 0) prefs.edit().putFloat(speedKey(where), recWriteMBs.toFloat()).apply()
+        recWriteMBs = 0.0
         worker.execute {   // (after a start still queued)
             Thread {
                 val t0 = System.nanoTime()
                 val ok = Native.stopRecording()
                 val e = if (ok) "" else Native.lastError()
                 Log.i(TAG, "stop took ${(System.nanoTime() - t0) / 1000000} ms")
-                saving = false
+                savingPaths.remove(path)
+                savingCount.decrementAndGet()
                 ui.post {
                     if (path.isNotEmpty() && where.drive == null) scan(path)
                     toast(if (ok) "Saved in ${where.label}: DCIM/MLVCam" else "Recording failed: $e")
@@ -1817,6 +1838,8 @@ class MainActivity : Activity() {
 
     private fun takeStill() {
         if (!cameraOpen || !storageReady(true)) return
+        // (four on their way to the storage already: none taken, no shutter's sound)
+        if (stillsPending >= STILLS_MAX) return toast("Still saving the last stills…")
         beeps.shutter(recording)
         val path = File(outputDir(), "IMG_${stamp()}_${System.currentTimeMillis() % 1000}.dng").absolutePath
         val lossless = codec != 0   // (the stills as the video: LJ92 unless uncompressed)
@@ -1841,9 +1864,83 @@ class MainActivity : Activity() {
     // MB/s a mode takes, about: the codec's bits a pixel at 10 bits (LJ92: real phone frames 3.9 to
     // 4.8; lossy LJ92 saves more the brighter the scene), a bit more a bit of depth past 10; packed
     // at its bits
-    private fun estimateMBs(w: Int, h: Int, bits: Int): Double {
-        val bpp = CODECS[codec].bitsPerPixel?.let { it + 0.7 * (bits - 10) } ?: bits.toDouble()
-        return w.toDouble() * h * fps * bpp / 8 / 1e6
+    private fun estimateMBs(w: Int, h: Int, bits: Int, rate: Int = fps, k: Int = codec): Double {
+        val bpp = CODECS[k].bitsPerPixel?.let { it + 0.7 * (bits - 10) } ?: bits.toDouble()
+        return w.toDouble() * h * rate * bpp / 8 / 1e6
+    }
+
+    // The storage's speed for recordings, MB/s, as the last recording there wrote (0: none yet)
+    private fun speedKey(d: Destination) = "writeMBs:" + (d.drive?.tree?.toString() ?: d.root.path)
+    private fun storageMBs(): Double = prefs.getFloat(speedKey(recordDest.takeIf { recording } ?: dest), 0f).toDouble()
+
+    // Another recording while one's still being written: its buffer as big as ever, if the phone has
+    // the memory for it (its buffer and staging frames, over Android's low-memory line twice over)
+    private fun roomForAnother(a: IntArray): Boolean {
+        val mi = ActivityManager.MemoryInfo()
+        (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+        val need = ringMb().toLong() shl 20
+        val staging = 6L * a[0] * a[1] * 2
+        return mi.availMem - need - staging > 2 * mi.threshold
+    }
+
+    // The storage's speed, as it is: the bytes a recording wrote a second while its writer was
+    // behind (its buffer a tenth full or more: writing all the time), in 2 s windows (kept for its
+    // marks as it stops); and a saving's, its bytes left going down a second (alone: none recording)
+    private fun speedStep(s: Status) {
+        val now = SystemClock.uptimeMillis()
+        if (s.recording && s.ringSize > 0 && s.ringUsed * 10 >= s.ringSize) {
+            if (speedFrom == 0L) { speedFrom = now; speedBytes = s.bytes.toDouble() }
+            else if (now - speedFrom >= 2000) {
+                val mbs = (s.bytes - speedBytes) / 1e6 / ((now - speedFrom) / 1e3)
+                if (mbs > 0) recWriteMBs = if (recWriteMBs > 0) recWriteMBs * 0.7 + mbs * 0.3 else mbs
+                speedFrom = now
+                speedBytes = s.bytes.toDouble()
+            }
+        } else speedFrom = 0L
+        if (s.saving > 0 && !s.recording && s.savingBytes >= 1e6) {
+            if (drainFrom == 0L) { drainFrom = now; drainBytes = s.savingBytes }
+            else if (now - drainFrom >= 1000) {
+                val mbs = (drainBytes - s.savingBytes) / 1e6 / ((now - drainFrom) / 1e3)
+                if (mbs > 0) drainMBs = if (drainMBs > 0) drainMBs * 0.6 + mbs * 0.4 else mbs
+                drainFrom = now
+                drainBytes = s.savingBytes
+            }
+        } else {
+            drainFrom = 0L
+            if (s.saving == 0) drainMBs = 0.0
+        }
+    }
+
+    // "saving 340 MB · 4 s" (two or more: "saving 2 · …"): the recordings stopped, their bytes still
+    // to write, at the storage's speed as they write; no time while another records (it shares the
+    // storage); its frames all written, "saving · closing" (the file's last flush and its headers;
+    // before the native side has it: "saving…")
+    private fun savingText(s: Status): String {
+        if (s.saving <= 0) return "saving…"
+        val count = if (s.saving > 1) "saving ${s.saving} · " else "saving "
+        val mb = s.savingBytes / 1e6
+        if (mb < 1) return (if (s.saving > 1) count else "saving · ") + "closing"
+        val speed = if (drainMBs > 0) drainMBs else storageMBs()
+        val left = if (speed > 0 && !s.recording) String.format(Locale.US, " · %.0f s", kotlin.math.ceil(mb / speed)) else ""
+        return count + String.format(Locale.US, "%.0f MB", mb) + left
+    }
+
+    // The choices that would record faster than the storage writes (its speed measured: none
+    // before a recording there): amber in their drop-downs. Formats at the rate and codec as they
+    // are, rates at the format and codec, codecs at the format and rate
+    private fun markRates() {
+        val speed = storageMBs()
+        val bits = rawBits.coerceAtLeast(10)
+        fun dims(f: Format?): Pair<Int, Int>? = when {
+            f == null -> null
+            f.free -> freeCrop[0] to freeCrop[1]
+            else -> minOf(f.cropWidth, f.raw.width) to minOf(f.cropHeight, f.raw.height)
+        }
+        fun over(d: Pair<Int, Int>?, rate: Int, k: Int) = speed > 0 && d != null && estimateMBs(d.first, d.second, bits, rate, k) > speed
+        val now = dims(format)
+        formatPill.warned = modes.formats.indices.filter { i -> modes.formats[i].let { over(dims(it), minOf(fps, it.raw.maxFps), codec) } }.toSet()
+        fpsPill.warned = fpsChoices().indices.filter { over(now, fpsChoices()[it], codec) }.toSet()
+        codecPill.warned = CODECS.indices.filter { over(now, fps, it) }.toSet()
     }
 
     private var closedTicks = 0
@@ -1853,6 +1950,12 @@ class MainActivity : Activity() {
         val s = Status(Native.status())
         if (s.open && !manual && s.iso > 0) lastExposureNs = s.exposureNs
         if (s.open && s.iso > 0) { seenIso = s.iso; seenNs = s.exposureNs }
+        stillsPending = s.stillsPending
+        speedStep(s)
+        // (the buffer over half full: the storage behind, REC amber)
+        recordButton.warn = recording && s.recording && s.ringUsed * 2 > s.ringSize
+        hud.still.warn = s.stillsPending >= STILLS_MAX
+        if (ticks % 4 == 0) markRates()
         capAe(s)
         priorityStep(s)
         if (s.bits > 0) rawBits = s.bits
@@ -1932,7 +2035,11 @@ class MainActivity : Activity() {
                 val mbs = estimateMBs(a[0], a[1], s.bits)
                 line.add(Seg("${a[0]}×${a[1]}", "format", samples = listOf("8888×8888")))
                 line.add(Seg(CODECS[codec].label, "codec", samples = CODECS.map { it.label }))
-                line(String.format(Locale.US, "%s ≈%.0f MB/s", rate, mbs))
+                // (over the storage's speed, as measured there: amber, and the speed)
+                val speed = storageMBs()
+                val over = speed > 0 && mbs > speed
+                line(String.format(Locale.US, "%s ≈%.0f MB/s", rate, mbs) +
+                    (if (speed > 0) String.format(Locale.US, ", storage %.0f", speed) else ""), if (over) Look.WARN else null)
                 val to = recordDest.takeIf { recording } ?: dest
                 // (a drive's free space is from its start: the recording's bytes off it)
                 val free = if (to.drive != null && s.recording) freeBytes - s.bytes else freeBytes
@@ -1958,8 +2065,14 @@ class MainActivity : Activity() {
             if (magnify > 1) alerts.add(Seg(String.format(Locale.US, "MAGNIFIED ×%.0f", magnify), "rec", Look.WARN, samples = listOf("MAGNIFIED ×88")))
             if (s.recording && s.dropped > 0) alerts.add(Seg("${s.dropped} DROPPED", "rec", Look.WARN, samples = listOf("88888 DROPPED")))
             if (s.recording && s.ringUsed * 2 > s.ringSize) alerts.add(Seg("BUFFER ${100 * s.ringUsed / s.ringSize.coerceAtLeast(1)}%", "rec", Look.WARN, samples = listOf("BUFFER 100%")))
-            if (saving) alerts.add(Seg("saving…", "rec", Look.WARN))
-            if (s.stillsPending > 0) alerts.add(Seg("still…", "rec"))
+            // (the recordings still being written: what's left and how long, at the storage's speed
+            // as they write)
+            if (saving) alerts.add(Seg(savingText(s), "rec", Look.WARN, samples = listOf("saving 2 · 8888 MB · 88 s")))
+            if (s.stillsPending > 0) {
+                val left = if (s.stillMs > 0) String.format(Locale.US, " · %.0f s", kotlin.math.ceil(s.stillsPending * s.stillMs / 1000)) else ""
+                alerts.add(Seg((if (s.stillsPending == 1) "saving still" else "saving ${s.stillsPending} stills") + left, "rec",
+                    if (s.stillsPending >= STILLS_MAX) Look.WARN else null, samples = listOf("saving 4 stills · 88 s")))
+            }
             // (false colour on: its legend, in stops from the clip, middle grey where the panel says)
             if (aid == 2) {
                 fun st(v: Float) = (if (v == Math.round(v).toFloat()) "${Math.round(v)}" else String.format(Locale.US, "%.1f", v)).replace("-", "−")
@@ -2035,6 +2148,9 @@ class MainActivity : Activity() {
 data class Destination(val label: String, val root: File, val removable: Boolean, val drive: Drive? = null) {
     fun same(o: Destination) = label == o.label && root == o.root && drive?.tree == o.drive?.tree
 }
+
+// (the stills on their way to the storage at most: the native queue's 3 and the one being written)
+private const val STILLS_MAX = 4
 
 // (the recording state's balloon: as wide as its widest)
 private val REC_W = listOf("● REC 88:88:88", "● STBY")

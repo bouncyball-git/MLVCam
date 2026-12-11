@@ -1199,7 +1199,7 @@ void Camera::Result(PhoneFrame f) {
         // (the recording's, and the one stopping's: its last frames' results come after their pictures)
         std::lock_guard<std::mutex> lk(recMutex_);
         if (recorder_) recorder_->pushMetadata(Stored(f, area_));
-        if (closing_) closing_->pushMetadata(Stored(f, closingArea_));
+        for (auto& [r, a] : closing_) r->pushMetadata(Stored(f, a));
     }
     {
         std::lock_guard<std::mutex> lk(mutex_);
@@ -1397,13 +1397,17 @@ bool Camera::setSoundDevice(int deviceId, std::string* error) {
 std::unique_ptr<Recorder> Camera::detachRecorder() {
     recording_ = false;
     std::lock_guard<std::mutex> lk(recMutex_);
-    if (recorder_) closing_ = recorder_.get(), closingArea_ = area_;
+    if (recorder_) closing_.emplace_back(recorder_.get(), area_);
     return std::move(recorder_);
 }
 
 void Camera::recorderStopped(const Recorder* r) {
     std::lock_guard<std::mutex> lk(recMutex_);
-    if (closing_ == r) closing_ = nullptr;
+    for (auto it = closing_.begin(); it != closing_.end(); ++it)
+        if (it->first == r) {
+            closing_.erase(it);
+            break;
+        }
 }
 
 bool Camera::stopRecording(std::string* error) {
@@ -1507,6 +1511,7 @@ void Camera::StillLoop() {
             }
             job = std::move(stills_.front());
             stills_.pop_front();
+            stillWriting_ = true;
         }
         const PhoneCamera& cam = *job.camera;
         if (!haveMeta) {
@@ -1534,13 +1539,18 @@ void Camera::StillLoop() {
         s.lossless = job.lossless;
         std::string err;
         const int64_t t0 = Now();
-        if (job.open ? WriteStillTo(job.open, job.path, s, &err) : dng::writeStill(job.path, s, &err)) {
-            LOGI("still %s in %.0f ms", job.path.c_str(), (Now() - t0) / 1e6);
+        const bool ok = job.open ? WriteStillTo(job.open, job.path, s, &err) : dng::writeStill(job.path, s, &err);
+        const double ms = (Now() - t0) / 1e6;
+        {
             std::lock_guard<std::mutex> lk(mutex_);
-            lastStill_ = job.path;
-        } else {
-            SetError("still: " + err);
+            stillWriting_ = false;
+            if (ok) {
+                lastStill_ = job.path;
+                stillMs_ = stillMs_ > 0 ? stillMs_ * 0.7 + ms * 0.3 : ms;
+            }
         }
+        if (ok) LOGI("still %s in %.0f ms", job.path.c_str(), ms);
+        else SetError("still: " + err);
     }
 }
 
@@ -1574,7 +1584,8 @@ Status Camera::status() {
         s.afState = afState_;
         s.lastStill = lastStill_;
         s.error = error_;
-        s.stillsPending = int(stills_.size());
+        s.stillsPending = int(stills_.size()) + (stillWriting_ ? 1 : 0);
+        s.stillMs = stillMs_;
     }
     s.sound = sound_.running();
     s.soundChannels = sound_.channels();
@@ -1586,6 +1597,12 @@ Status Camera::status() {
             s.recording = true;
             s.rec = recorder_->stats();
             s.recordSeconds = (Now() - recStartNs_) / 1e9;
+        }
+        for (auto& [r, a] : closing_) {
+            const RecorderStats c = r->stats();
+            const double frame = c.written ? double(c.bytes) / c.written : 0;
+            ++s.saving;
+            s.savingBytes += double(c.ringUsed) + c.stagingUsed * frame;
         }
     }
     return s;

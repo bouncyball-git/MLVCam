@@ -98,13 +98,18 @@ struct Status {
     RecorderStats rec;
     double recordSeconds = 0;
     std::string lastStill, error;  // the last still written; the last error
-    int stillsPending = 0;
+    int stillsPending = 0;         // taken, not written yet (the one being written too: at most 4)
+    double stillMs = 0;            // a still's encoding and writing, lately (0: none yet)
     bool sound = false;            // the microphone on
     int soundChannels = 0;
     double soundDb = -99;          // its peak since the last status
     uint64_t soundOverruns = 0;
     int wbKelvin = 0;              // the white balance's temperature, lately (the frames' neutral's; 0: unknown)
     double level = 0;              // the raw frames' mean over black, of white over black, lately (0 to 1)
+    // the recordings stopped and still being written: how many, their bytes still to write (the
+    // buffer's and the frames waiting for an encoder, about)
+    int saving = 0;
+    double savingBytes = 0;
 };
 
 class Camera {
@@ -375,8 +380,8 @@ private:
 
     // recording
     std::unique_ptr<Recorder> recorder_;
-    Recorder* closing_ = nullptr;   // (detached, stopping: still given its frames' results; recMutex_)
-    Area closingArea_;              // (its area)
+    // (detached, stopping: still given their frames' results, each with its area; recMutex_)
+    std::vector<std::pair<Recorder*, Area>> closing_;
     std::atomic<bool> recording_{false};
     std::mutex recMutex_;   // recorder_ start/stop against the callbacks
     int64_t recStartNs_ = 0;
@@ -401,6 +406,8 @@ private:
         int64_t timestamp = -1;   // -1: waiting for a frame
     };
     std::deque<StillJob> stills_;   // (under mutex_)
+    double stillMs_ = 0;            // (a still's time to write, lately; mutex_)
+    bool stillWriting_ = false;     // (one taken off stills_, being written; mutex_)
     std::condition_variable stillCv_;
     std::thread stillThread_;
     bool stillQuit_ = false;
