@@ -87,48 +87,113 @@ object Library {
         return i
     }
 
-    // Its first frame, its longer side at most `side`: from the cache, else made (slow: off the UI thread)
-    fun thumb(context: Context, item: Item, side: Int): Thumb {
+    // Its first frame, its longer side at most `side`, made for the screen as the player's (`screen`:
+    // Screens.forBitmaps' kind; middle grey `grey`, Assist.GREY_AT's index): from the cache, else
+    // made (slow: off the UI thread). A DNG not ours: Android's, in sRGB.
+    fun thumb(context: Context, item: Item, side: Int, screen: Int, grey: Int): Thumb {
         val dir = File(context.cacheDir, "thumbs").apply { mkdirs() }
-        val png = File(dir, item.key + ".png")
+        val px = File(dir, "${item.key}.s$screen.g$grey.px")
         val txt = File(dir, item.key + ".txt")
-        if (png.exists() && txt.exists()) {
-            // (an older cache's, without the version, or a damaged one: made again)
+        if (px.exists() && txt.exists()) {
+            // (a damaged one: made again)
             runCatching {
-                val b = android.graphics.BitmapFactory.decodeFile(png.path)
+                val b = readPixels(px)
                 val f = txt.readText().trim().split(' ')
                 if (b != null && f.size >= 7)
                     return Thumb(b, Facts(f[0].toInt(), f[1].toInt(), f[2].toInt(), f[3].toDouble(), f[4] == "1", f[5].toInt(), f[6].toInt()))
             }
         }
+        // (its others gone: for another screen or grey, or an older cache's PNG)
+        dir.listFiles()?.forEach { f ->
+            if (f.name == item.key + ".png" || (f.name.startsWith(item.key + ".s") && f.name.endsWith(".px"))) f.delete()
+        }
+        val greyStops = Assist.GREY_AT[grey.coerceIn(0, Assist.GREY_AT.size - 1)]
         val made = try {
-            if (item.isMlv) mlvThumb(context, item, side) else dngThumb(context, item, side)
+            if (item.isMlv) mlvThumb(context, item, side, screen, greyStops)
+            else stillThumb(context, item, side, screen, greyStops) ?: dngThumb(context, item, side)
         } catch (e: Exception) {
             null
         } ?: return Thumb(null, null)
         // (each written whole, then renamed: one cut short, the browser closed meanwhile, not taken)
         try {
-            val pngPart = File(dir, png.name + ".part")
-            pngPart.outputStream().use { made.bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val pxPart = File(dir, px.name + ".part")
+            writePixels(made.bitmap!!, pxPart)
             val f = made.facts!!
             val txtPart = File(dir, txt.name + ".part")
             txtPart.writeText("${f.width} ${f.height} ${f.frames} ${f.fps} ${if (f.sound) 1 else 0} ${f.codec} ${f.version}")
-            if (!pngPart.renameTo(png) || !txtPart.renameTo(txt)) png.delete()
+            if (!pxPart.renameTo(px) || !txtPart.renameTo(txt)) px.delete()
         } catch (_: Exception) {
         }
         return made
     }
 
-    private fun mlvThumb(context: Context, item: Item, side: Int): Thumb? {
+    // (the cache's: the bitmap's own memory, compressed, after its size and kind (a Screens kind):
+    // 10 bits a colour kept, as a PNG wouldn't)
+    private const val PIXELS_MAGIC = 0x4D4C5450   // "MLTP"
+
+    private fun writePixels(b: Bitmap, file: File) {
+        val kind = when {
+            b.config == Bitmap.Config.ARGB_8888 -> SCREEN_SRGB
+            Build.VERSION.SDK_INT >= 34 && b.colorSpace == android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.BT2020_HLG) -> SCREEN_HLG
+            else -> SCREEN_P3
+        }
+        val buf = java.nio.ByteBuffer.allocate(b.byteCount)
+        b.copyPixelsToBuffer(buf)
+        java.io.DataOutputStream(java.util.zip.GZIPOutputStream(file.outputStream().buffered(), 1 shl 16)).use {
+            it.writeInt(PIXELS_MAGIC)
+            it.writeInt(b.width)
+            it.writeInt(b.height)
+            it.writeInt(kind)
+            it.write(buf.array(), 0, b.byteCount)
+        }
+    }
+
+    private fun readPixels(file: File): Bitmap? =
+        java.io.DataInputStream(java.util.zip.GZIPInputStream(file.inputStream().buffered(), 1 shl 16)).use {
+            if (it.readInt() != PIXELS_MAGIC) return null
+            val w = it.readInt()
+            val h = it.readInt()
+            val kind = it.readInt()
+            if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return null
+            val b = Screens.bitmap(kind, w, h) ?: return null
+            if (b.width != w || b.height != h) return null
+            val bytes = ByteArray(b.byteCount)
+            it.readFully(bytes)
+            b.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(bytes))
+            b
+        }
+
+    // (Native's pixels, after `head` ints, into a bitmap of the screen's kind: its memory as they are)
+    private fun pixelsBitmap(a: IntArray, head: Int, w: Int, h: Int, screen: Int): Bitmap? {
+        val b = Screens.bitmap(screen, w, h) ?: return null
+        b.copyPixelsFromBuffer(java.nio.IntBuffer.wrap(a.copyOfRange(head, head + w * h)))
+        return b
+    }
+
+    private fun mlvThumb(context: Context, item: Item, side: Int, screen: Int, greyStops: Float): Thumb? {
         val main = item.files.firstOrNull { it.name == item.name }
-        val a = if (main != null) Native.mlvThumb(main.absolutePath, null, side)
-                else Native.mlvThumb(item.name, Drive(context.contentResolver, item.tree!!).reader(), side)
+        val a = if (main != null) Native.mlvThumb(main.absolutePath, null, side, screen, greyStops)
+                else Native.mlvThumb(item.name, Drive(context.contentResolver, item.tree!!).reader(), side, screen, greyStops)
         a ?: return null
         val w = a[0]
         val h = a[1]
         if (w <= 0 || h <= 0) return null
-        val b = Bitmap.createBitmap(a, 9, w, w, h, Bitmap.Config.ARGB_8888)
+        val b = pixelsBitmap(a, 9, w, h, screen) ?: return null
         return Thumb(b, Facts(a[5], a[6], a[2], a[3] / 1000.0, a[4] != 0, a[7], a[8]))
+    }
+
+    // (our own DNG: made from its raw data as the player's; null: not ours)
+    private fun stillThumb(context: Context, item: Item, side: Int, screen: Int, greyStops: Float): Thumb? {
+        val file = item.files.firstOrNull()
+        val a = if (file != null) Native.stillThumb(file.absolutePath, null, side, screen, greyStops)
+                else if (item.tree != null) Native.stillThumb(item.name, Drive(context.contentResolver, item.tree).reader(), side, screen, greyStops)
+                else null
+        a ?: return null
+        val w = a[0]
+        val h = a[1]
+        if (w <= 0 || h <= 0) return null
+        val b = pixelsBitmap(a, 4, w, h, screen) ?: return null
+        return Thumb(b, Facts(a[2], a[3]))
     }
 
     private fun dngThumb(context: Context, item: Item, side: Int): Thumb? {
@@ -136,13 +201,15 @@ object Library {
             ?: ImageDecoder.createSource(context.contentResolver, item.docs.first())
         var w = 0
         var h = 0
-        val b = ImageDecoder.decodeBitmap(src) { d, info, _ ->
+        val decoded = ImageDecoder.decodeBitmap(src) { d, info, _ ->
             w = info.size.width
             h = info.size.height
             val k = maxOf(1, maxOf(w, h) / side)
             d.setTargetSampleSize(k)
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            d.setTargetColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))
         }
+        val b = if (decoded.config == Bitmap.Config.ARGB_8888) decoded else decoded.copy(Bitmap.Config.ARGB_8888, false) ?: return null
         return Thumb(b, Facts(w, h))
     }
 
@@ -156,8 +223,9 @@ object Library {
         } catch (_: Exception) {
             ok = false
         }
-        File(File(context.cacheDir, "thumbs"), item.key + ".png").delete()
-        File(File(context.cacheDir, "thumbs"), item.key + ".txt").delete()
+        File(context.cacheDir, "thumbs").listFiles()?.forEach { f ->
+            if (f.name == item.key + ".png" || f.name == item.key + ".txt" || (f.name.startsWith(item.key + ".s") && f.name.endsWith(".px"))) f.delete()
+        }
         return ok
     }
 }

@@ -45,9 +45,6 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 // (the screens, as Native.playerOpen numbers them)
-private const val SCREEN_SRGB = 1
-private const val SCREEN_P3 = 2
-private const val SCREEN_HLG = 3
 
 class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun dpi(v: Float) = (v * resources.displayMetrics.density).roundToInt()
@@ -185,25 +182,10 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     // Our stills for the screen as the clips are (the same development, the same screen: HDR where
     // it can, else wide colour, else sRGB), where a bitmap can hold it: 10 bits from Android 13, HLG's
     // colours from 14
-    private val stillScreen by lazy {
-        when {
-            screen == SCREEN_HLG && Build.VERSION.SDK_INT >= 34 -> SCREEN_HLG
-            screen != SCREEN_SRGB && Build.VERSION.SDK_INT >= 33 -> SCREEN_P3
-            else -> SCREEN_SRGB
-        }
-    }
+    private val stillScreen by lazy { Screens.forBitmaps(screen) }
 
     // (its bitmap: HLG's or P3's colours in 10 bits, else sRGB's in 8; null: no memory for it)
-    private fun stillBitmapFor(w: Int, h: Int): android.graphics.Bitmap? = runCatching {
-        if (stillScreen != SCREEN_SRGB && Build.VERSION.SDK_INT >= 33) {
-            val space = android.graphics.ColorSpace.get(
-                if (stillScreen == SCREEN_HLG && Build.VERSION.SDK_INT >= 34) android.graphics.ColorSpace.Named.BT2020_HLG
-                else android.graphics.ColorSpace.Named.DISPLAY_P3)
-            android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.RGBA_1010102, false, space)
-        } else {
-            android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-        }
-    }.getOrNull()
+    private fun stillBitmapFor(w: Int, h: Int) = Screens.bitmap(stillScreen, w, h)
 
     // our still, kept to be made again as the look changes
     private var stillId = 0
@@ -275,20 +257,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     private var neighboursKnown = false
     private var after: Library.Item? = null
 
-    // The screen (Native.playerOpen's display): HDR if it shows HLG (Android 14 on: an app's HDR
-    // drawn into its window), wide colour if it has it, else sRGB
+    // The screen (Native.playerOpen's display: Screens')
     private var screen = SCREEN_SRGB
-    private fun screenKind(): Int {
-        @Suppress("DEPRECATION")
-        val d = (if (Build.VERSION.SDK_INT >= 30) display else null) ?: windowManager.defaultDisplay ?: return SCREEN_SRGB
-        @Suppress("DEPRECATION")
-        val hlg = d.isHdr && d.hdrCapabilities?.supportedHdrTypes?.contains(android.view.Display.HdrCapabilities.HDR_TYPE_HLG) == true
-        return when {
-            hlg && Build.VERSION.SDK_INT >= 34 -> SCREEN_HLG
-            d.isWideColorGamut -> SCREEN_P3
-            else -> SCREEN_SRGB
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -296,12 +266,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         // the pictures for this phone's screen, all the frames hold as well as it shows them: HDR
         // (HLG) where it can, else wide colour (P3), else sRGB; the window told, so Android maps
         // them to the screen as it is (its gamut, its brightness, its HDR headroom)
-        screen = screenKind()
-        window.colorMode = when (screen) {
-            SCREEN_HLG -> android.content.pm.ActivityInfo.COLOR_MODE_HDR
-            SCREEN_P3 -> android.content.pm.ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
-            else -> android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT
-        }
+        screen = Screens.kind(this)
+        Screens.show(window, screen)
         // a file by path, or a drive's document (opened through the drive's tree)
         val path = intent.getStringExtra("path")
         val tree = intent.getStringExtra("tree")?.let { Uri.parse(it) }

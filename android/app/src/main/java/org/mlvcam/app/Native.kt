@@ -74,7 +74,8 @@ object Native {
     @JvmStatic external fun playerClose(id: Int)
     // a recording's first frame, small, and what it is (the file browser's; any thread):
     // {width, height, frames, fps × 1000, sound, raw width, raw height, codec, MLV version × 10} then ARGB pixels
-    @JvmStatic external fun mlvThumb(path: String, opener: FileOpener?, maxSide: Int): IntArray?
+    @JvmStatic external fun mlvThumb(path: String, opener: FileOpener?, maxSide: Int, display: Int, greyStops: Float): IntArray?
+    @JvmStatic external fun stillThumb(path: String, opener: FileOpener?, maxSide: Int, display: Int, greyStops: Float): IntArray?
     // {width, height, bits, frames, pictureWidth, pictureHeight, fps, sound}
     @JvmStatic external fun playerInfo(id: Int): DoubleArray
     // MLVCam's own DNG still, developed as the player's frames (null: not one of ours, or

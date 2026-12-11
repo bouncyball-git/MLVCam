@@ -637,12 +637,58 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerOpen(JNIEnv* env, jclass
     return gPlayerIds;
 }
 
-// A recording's first frame, small (its longer side at most `maxSide`), and what it is, for the
-// file browser: {width, height, frames, fps x 1000, sound, raw width, raw height, codec (0
-// uncompressed, 1 LJ92, 2 LJ92 lossy), MLV version x 10 (MLVI's "v2.1": 21)} then width x height
-// ARGB pixels; null: lastError(). Any
-// thread; no player's state.
-JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_mlvThumb(JNIEnv* env, jclass, jstring path, jobject opener, jint maxSide) {
+}  // extern "C"
+
+namespace {
+// A thumbnail: the picture made as the player's for `display` (1 sRGB, 2 Display P3, 3 HDR (HLG),
+// as stillRender's), middle grey `greyStops` under the clip, down to its longer side at most
+// `maxSide` (each pixel its box's mean); after `head` ints in `out`, as the bitmap's memory holds
+// them (RGBA8888, or RGBA1010102 for P3 and HLG; R lowest)
+void ThumbPixels(const uint16_t* raw, int width, int height, mlvcam::play::Look l, int maxSide, int display, float greyStops,
+                 size_t head, std::vector<jint>& out, int* outWidth, int* outHeight) {
+    const mlvcam::play::Display d = display == 3 ? mlvcam::play::Display::Hlg
+                                    : display == 2 ? mlvcam::play::Display::P3 : mlvcam::play::Display::Sdr;
+    mlvcam::play::setDisplay(l, d, greyStops);
+    int pw = 0, ph = 0;
+    mlvcam::play::pictureSize(l, width, height, &pw, &ph);
+    std::vector<uint32_t> pic(size_t(pw) * ph);
+    mlvcam::play::renderHalf(raw, width, height, l, pic.data(), pw);
+    const int k = std::max(1, (std::max(pw, ph) + maxSide - 1) / std::max(1, maxSide));
+    const int tw = std::max(1, pw / k), th = std::max(1, ph / k);
+    const bool ten = mlvcam::play::tenBits(d);
+    const int shift = ten ? 10 : 8;
+    const uint32_t mask = ten ? 0x3FFu : 0xFFu;
+    const uint32_t alpha = ten ? 3u << 30 : 0xFFu << 24;
+    out.assign(head + size_t(tw) * th, 0);
+    const uint32_t n = uint32_t(k * k);
+    for (int y = 0; y < th; ++y)
+        for (int x = 0; x < tw; ++x) {
+            uint32_t r = 0, g = 0, b = 0;
+            for (int j = 0; j < k; ++j) {
+                const uint32_t* row = pic.data() + size_t(y * k + j) * pw + size_t(x) * k;
+                for (int i = 0; i < k; ++i) {
+                    r += row[i] & mask;
+                    g += (row[i] >> shift) & mask;
+                    b += (row[i] >> 2 * shift) & mask;
+                }
+            }
+            r = (r + n / 2) / n, g = (g + n / 2) / n, b = (b + n / 2) / n;
+            out[head + size_t(y) * tw + x] = jint(alpha | r | (g << shift) | (b << 2 * shift));
+        }
+    *outWidth = tw;
+    *outHeight = th;
+}
+}  // namespace
+
+extern "C" {
+
+// A recording's first frame, small (its longer side at most `maxSide`), made for the screen
+// (`display`, middle grey `greyStops`: as ThumbPixels), and what it is, for the file browser:
+// {width, height, frames, fps x 1000, sound, raw width, raw height, codec (0 uncompressed, 1
+// LJ92, 2 LJ92 lossy), MLV version x 10 (MLVI's "v2.1": 21)} then width x height pixels, as the
+// bitmap's memory holds them (ThumbPixels'); null: lastError(). Any thread; no player's state.
+JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_mlvThumb(JNIEnv* env, jclass, jstring path, jobject opener, jint maxSide,
+                                                                jint display, jfloat greyStops) {
     mlvcam::Reader reader;
     std::string err;
     bool ok;
@@ -663,38 +709,19 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_mlvThumb(JNIEnv* env, jcl
     std::vector<uint16_t> raw;
     if (!reader.readFrame(0, raw, &err)) { Fail(err); return nullptr; }
     const mlvcam::play::Look l = mlvcam::play::makeLook(reader.camera(), reader.frameMeta(0), w, h, bits);
-    int pw = 0, ph = 0;
-    mlvcam::play::pictureSize(l, w, h, &pw, &ph);
-    std::vector<uint32_t> pic(size_t(pw) * ph);
-    mlvcam::play::renderHalf(raw.data(), w, h, l, pic.data(), pw);
-    // (down to maxSide: each pixel the mean of its box)
-    const int k = std::max(1, (std::max(pw, ph) + maxSide - 1) / std::max(1, int(maxSide)));
-    const int tw = pw / k, th = ph / k;
     const int head = 9;
+    std::vector<jint> out;
+    int tw = 0, th = 0;
+    ThumbPixels(raw.data(), w, h, l, maxSide, display, greyStops, head, out, &tw, &th);
     // (MLVI's version, "vM.N": M * 10 + N; 0 unknown)
     const char* vs = reinterpret_cast<const char*>(mlvi.versionString);
     const int version = vs[0] == 'v' && vs[1] >= '0' && vs[1] <= '9' && vs[2] == '.' && vs[3] >= '0' && vs[3] <= '9'
                             ? (vs[1] - '0') * 10 + (vs[3] - '0') : 0;
-    std::vector<jint> out(size_t(head) + size_t(tw) * th);
     const double fps = mlvi.sourceFpsDenom ? double(mlvi.sourceFpsNom) / mlvi.sourceFpsDenom : 0;
     const int codec = (mlvi.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92) ? (reader.curve().empty() ? 1 : 2) : 0;
     const jint hv[head] = {tw, th, jint(reader.frames().size()), jint(fps * 1000 + 0.5),
                            jint(reader.hasWavi() && !reader.audio().empty()), w, h, codec, version};
     std::copy(hv, hv + head, out.begin());
-    for (int y = 0; y < th; ++y)
-        for (int x = 0; x < tw; ++x) {
-            uint32_t r = 0, g = 0, b = 0;
-            for (int j = 0; j < k; ++j) {
-                const uint32_t* row = pic.data() + size_t(y * k + j) * pw + size_t(x) * k;
-                for (int i = 0; i < k; ++i) {
-                    r += row[i] & 0xFF;
-                    g += (row[i] >> 8) & 0xFF;
-                    b += (row[i] >> 16) & 0xFF;
-                }
-            }
-            const uint32_t n = uint32_t(k * k);
-            out[head + size_t(y) * tw + x] = jint(0xFF000000u | ((r / n) << 16) | ((g / n) << 8) | (b / n));
-        }
     jintArray a = env->NewIntArray(jsize(out.size()));
     env->SetIntArrayRegion(a, 0, jsize(out.size()), out.data());
     return a;
@@ -721,31 +748,19 @@ OpenStill FindStill(int id) {
     return it == gStills.end() ? OpenStill{} : it->second;
 }
 
-OpenStill TakeStill(int id) {
-    std::lock_guard<std::mutex> lk(gStillMutex);
-    OpenStill s;
-    auto it = gStills.find(id);
-    if (it == gStills.end()) return s;
-    s = std::move(it->second);
-    gStills.erase(it);
-    return s;
-}
-}  // namespace
-
-extern "C" {
-
-JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillOpen(JNIEnv* env, jclass, jstring path, jobject opener) {
+// Our DNG (by path, or a drive's by its name through `opener`) read into `s`; false: not one of
+// ours, or unreadable (`err`)
+bool ReadStillFile(JNIEnv* env, jstring path, jobject opener, mlvcam::dng::RawStill& s, std::string* err) {
     const std::string p = Str(env, path);
-    std::string err;
     int fd;
     if (opener) {
         const size_t slash = p.find_last_of('/');
-        fd = Opener(env, opener)(slash == std::string::npos ? p : p.substr(slash + 1), &err);
+        fd = Opener(env, opener)(slash == std::string::npos ? p : p.substr(slash + 1), err);
     } else {
         fd = ::open(p.c_str(), O_RDONLY | O_CLOEXEC);
-        if (fd < 0) err = std::string("can't open ") + p + ": " + std::strerror(errno);
+        if (fd < 0) *err = std::string("can't open ") + p + ": " + std::strerror(errno);
     }
-    if (fd < 0) { Fail(err); return nullptr; }
+    if (fd < 0) return false;
     std::vector<uint8_t> file;
     struct stat st{};
     if (::fstat(fd, &st) == 0 && st.st_size > 0 && st.st_size < (int64_t(1) << 31)) {
@@ -760,8 +775,26 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillOpen(JNIEnv* env, jc
         file.resize(done);
     }
     ::close(fd);
+    return mlvcam::dng::readStill(file.data(), file.size(), s, err);
+}
+
+OpenStill TakeStill(int id) {
+    std::lock_guard<std::mutex> lk(gStillMutex);
+    OpenStill s;
+    auto it = gStills.find(id);
+    if (it == gStills.end()) return s;
+    s = std::move(it->second);
+    gStills.erase(it);
+    return s;
+}
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillOpen(JNIEnv* env, jclass, jstring path, jobject opener) {
+    std::string err;
     auto s = std::make_unique<mlvcam::dng::RawStill>();
-    if (!mlvcam::dng::readStill(file.data(), file.size(), *s, &err)) { Fail(err); return nullptr; }
+    if (!ReadStillFile(env, path, opener, *s, &err)) { Fail(err); return nullptr; }
     mlvcam::play::Look l = mlvcam::play::makeLook(s->camera, &s->frame, s->width, s->height, s->bits);
     l.rotation = s->rotation;
     int w = 0, h = 0;
@@ -775,6 +808,28 @@ JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillOpen(JNIEnv* env, jc
     const jint v[3] = {w, h, id};
     jintArray a = env->NewIntArray(3);
     env->SetIntArrayRegion(a, 0, 3, v);
+    return a;
+}
+
+// Our still, small, for the file browser, as mlvThumb's (made for the screen, `display` and
+// `greyStops`): {width, height, the picture's width and height at full size, upright} then width x
+// height pixels; null: not one of ours (Android's decoder then), or unreadable
+JNIEXPORT jintArray JNICALL Java_org_mlvcam_app_Native_stillThumb(JNIEnv* env, jclass, jstring path, jobject opener, jint maxSide,
+                                                                  jint display, jfloat greyStops) {
+    std::string err;
+    mlvcam::dng::RawStill s;
+    if (!ReadStillFile(env, path, opener, s, &err)) { Fail(err); return nullptr; }
+    mlvcam::play::Look l = mlvcam::play::makeLook(s.camera, &s.frame, s.width, s.height, s.bits);
+    l.rotation = s.rotation;
+    int w = 0, h = 0;
+    mlvcam::play::fullPictureSize(l, s.width, s.height, &w, &h);
+    const int head = 4;
+    std::vector<jint> out;
+    int tw = 0, th = 0;
+    ThumbPixels(s.raw.data(), s.width, s.height, l, maxSide, display, greyStops, head, out, &tw, &th);
+    out[0] = tw, out[1] = th, out[2] = w, out[3] = h;
+    jintArray a = env->NewIntArray(jsize(out.size()));
+    env->SetIntArrayRegion(a, 0, jsize(out.size()), out.data());
     return a;
 }
 

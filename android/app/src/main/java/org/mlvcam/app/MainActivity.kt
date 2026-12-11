@@ -592,6 +592,7 @@ class MainActivity : Activity() {
         hud.onFilesClosed = {
             filesBack?.let { if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it as android.window.OnBackInvokedCallback) }
             filesBack = null
+            Screens.show(window, SCREEN_SRGB)
             openIfReady()   // (the camera back: off while browsing)
         }
         orientation = object : OrientationEventListener(this) {
@@ -1792,6 +1793,9 @@ class MainActivity : Activity() {
     private var filesBack: Any? = null   // (Back closing the browser: API 33's callback)
 
     private fun openFiles() {
+        // (the window HDR while browsing: the thumbnails as the player shows them, and the screen's
+        // brightness steady going to the player and back; the camera's screen as ever after)
+        Screens.show(window, hud.filesPanel.screen)
         hud.openFiles()
         standbyCamera()   // (its preview keeps the last frame; back on as the browser closes)
         if (Build.VERSION.SDK_INT >= 33 && filesBack == null) {

@@ -52,6 +52,10 @@ class FilesPanel(context: Context) : FrameLayout(context) {
     private var filter = 0   // 0 all, 1 videos, 2 stills
     private val prefs = context.getSharedPreferences("mlvcam", Context.MODE_PRIVATE)
     private var grid = prefs.getBoolean("filesGrid", false)   // (pictures in columns, else rows)
+    // the thumbnails made for the screen as the player's (HDR on an HDR one), at Assist's middle
+    // grey: those made at another grey dropped
+    val screen = Screens.forBitmaps(Screens.kind(context))
+    private var thumbGrey = prefs.getInt("grey", 1)
     private var scanning = false
     private var again = false   // (a refresh asked while scanning)
     // (the files selected, by key, in the order chosen: a long press starts it, none ends it)
@@ -212,6 +216,12 @@ class FilesPanel(context: Context) : FrameLayout(context) {
 
     // Looks again (on opening, and back from the player)
     fun refresh() {
+        val grey = prefs.getInt("grey", 1)
+        if (grey != thumbGrey) {
+            thumbGrey = grey
+            thumbs.evictAll()
+            failed.clear()
+        }
         if (scanning) {   // (once this one's done: again, it may have missed a change)
             again = true
             return
@@ -307,7 +317,7 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         val key = item.key
         if (thumbs.get(key) != null || key in failed || !pending.add(key)) return
         loader.execute {
-            val t = Library.thumb(context, item, thumbSide)
+            val t = Library.thumb(context, item, thumbSide, screen, thumbGrey)
             post {
                 pending.remove(key)
                 if (t.bitmap != null) thumbs.put(key, t.bitmap) else failed.add(key)
