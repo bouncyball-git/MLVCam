@@ -94,6 +94,7 @@ struct Status {
     int64_t exposureNs = 0;
     float focusDiopters = 0;       // the lens's, lately
     int afState = 0;               // CONTROL_AF_STATE
+    int aeState = 0;               // CONTROL_AE_STATE (2 converged, 4 converged but dark: "flash required")
     bool lensMoving = false;
     RecorderStats rec;
     double recordSeconds = 0;
@@ -288,6 +289,7 @@ private:
     void Shown(double* x, double* y, double* w, double* h) const;
     void SetCropEntries();                      // to request_
     std::atomic<int> afState_{0};
+    std::atomic<int> aeState_{0};
     bool ApplyExposure(std::string* error);   // to request_, the repeating request again
     void SetFocusEntries(bool trigger);         // to request_
     bool Repeat(std::string* error);            // request_ as the repeating request

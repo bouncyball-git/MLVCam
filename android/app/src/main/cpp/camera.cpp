@@ -1172,6 +1172,7 @@ void Camera::OnResult(void* self, ACameraCaptureSession*, ACaptureRequest*, cons
     if (!c->resultsOpen_) return;
     ACameraMetadata_const_entry e;
     if (Entry(result, ACAMERA_CONTROL_AF_STATE, &e)) c->afState_ = e.data.u8[0];
+    if (Entry(result, ACAMERA_CONTROL_AE_STATE, &e)) c->aeState_ = e.data.u8[0];
     c->LogOis(result);
     c->KeepTransform(result);
     c->Result(c->FrameOf(result));
@@ -1187,6 +1188,7 @@ void Camera::OnLogicalResult(void* self, ACameraCaptureSession*, ACaptureRequest
         if (physicalIds[i] && c->physicalId_ == physicalIds[i]) mine = physicalResults[i];
     ACameraMetadata_const_entry e;
     if (Entry(mine, ACAMERA_CONTROL_AF_STATE, &e) || Entry(result, ACAMERA_CONTROL_AF_STATE, &e)) c->afState_ = e.data.u8[0];
+    if (Entry(mine, ACAMERA_CONTROL_AE_STATE, &e) || Entry(result, ACAMERA_CONTROL_AE_STATE, &e)) c->aeState_ = e.data.u8[0];
     c->LogOis(mine ? mine : result);
     c->KeepTransform(mine ? mine : result);
     c->Result(mine ? c->FrameOf(mine, result) : c->FrameOf(result));
@@ -1592,6 +1594,7 @@ Status Camera::status() {
             s.wbKelvin = int(std::lround(color::kelvinOf(camera_, n)));
         }
         s.afState = afState_;
+        s.aeState = aeState_;
         s.lastStill = lastStill_;
         s.error = error_;
         s.stillsPending = int(stills_.size()) + (stillWriting_ ? 1 : 0);

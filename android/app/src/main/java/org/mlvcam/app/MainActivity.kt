@@ -133,6 +133,7 @@ class MainActivity : Activity() {
     private var tvIso = 0.0                // (the shutter's: the ISO we set; 0: auto metering first)
     private var tvLevel = 0.0              // (the frames' level auto gave them: kept to)
     private var tvSince = 0L               // (the last change, or the metering's start)
+    private var tvSettled = 0L             // (metering: since when auto has been converged; 0: not)
     private var seenIso = 0                // (the camera's, lately, whatever the mode)
     private var seenNs = 0L
     private var mlv21 = false              // MLV v2.1: PCAM, PFRM blocks of their own (else 2.0, DEBG)
@@ -874,10 +875,23 @@ class MainActivity : Activity() {
         val top = (if (aeCap) modes.isoAnalog else modes.isoMax).toDouble()
         val lo = modes.isoMin.toDouble()
         if (tvIso <= 0) {
-            if (tvSince == 0L) tvSince = now
-            if (now - tvSince < 1000 || s.iso <= 0 || s.exposureNs <= 0 || s.level <= 0) return
+            // (auto's level once it has settled: converged a while, its level then the frames'; 4 s at
+            // most. Not a black picture's (the lens covered, the phone face down: auto "converged" at
+            // its top, ~0.0001): auto kept until there's something to see, else every scene after
+            // would be held that dark)
+            if (tvSince == 0L || (s.level in 0.0..0.001 && s.iso > 0)) {   // (black: the wait starts as light comes)
+                tvSince = now
+                tvSettled = 0L
+                return
+            }
+            val settled = s.aeState == 2 || s.aeState == 3 || s.aeState == 4
+            if (!settled) tvSettled = 0L else if (tvSettled == 0L) tvSettled = now
+            val ready = (tvSettled > 0 && now - tvSettled >= 400 && now - tvSince >= 700) || now - tvSince >= 4000
+            if (!ready || s.iso <= 0 || s.exposureNs <= 0 || s.level < 0.001) return
             tvLevel = s.level.coerceIn(0.01, 0.3)
             tvIso = (s.iso.toDouble() * s.exposureNs / ns).coerceIn(lo, maxOf(lo, top))
+            Log.i(TAG, "shutter: metered level %.4f (auto: ISO %d, %.2f ms, AE state %d, after %d ms): ISO %.0f".format(
+                s.level, s.iso, s.exposureNs / 1e6, s.aeState, now - tvSince, tvIso))
             tvSince = now
             applyExposure()
             return
@@ -890,6 +904,15 @@ class MainActivity : Activity() {
         tvIso = next
         tvSince = now
         applyExposure()
+    }
+
+    // The shutter's exposure metered again (auto a moment, priorityStep then takes its level)
+    private fun remeter() {
+        tvIso = 0.0
+        tvLevel = 0.0
+        tvSince = 0L
+        tvSettled = 0L
+        if (priority) applyExposure()
     }
 
     // The shutter's exposure time (180°: half the frame's)
@@ -974,6 +997,8 @@ class MainActivity : Activity() {
         cameraOpen = true
         standby = false   // (the same camera: its device taken up again)
         val gen = openGen.incrementAndGet()
+        // the shutter's level metered again by auto (a new scene, maybe: the last one's kept no more)
+        remeter()
         // (the preview keeps its last frame until the new session's first, then takes its shape)
         preview.beginSwitch()
         worker.execute {

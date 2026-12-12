@@ -158,4 +158,6 @@ class Status(v: DoubleArray) {
     val saving = v.getOrElse(33) { 0.0 }.toInt()
     val savingBytes = v.getOrElse(34) { 0.0 }
     val stillMs = v.getOrElse(35) { 0.0 }   // a still's encoding and writing, lately (0: none yet)
+    // CONTROL_AE_STATE: 2 converged, 4 converged but dark ("flash required"), 1 searching
+    val aeState = v.getOrElse(36) { 0.0 }.toInt()
 }

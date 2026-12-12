@@ -553,7 +553,7 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_takeScopeData(JNIEnv* env, jcl
 // The status as numbers (Native.kt names them). Never waits for a call in progress (opening the
 // camera, a recording's last frames being written): then the last numbers again.
 JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_status(JNIEnv* env, jclass) {
-    static std::vector<jdouble> last(36, 0.0);   // (as many as below: before the first, zeros)
+    static std::vector<jdouble> last(37, 0.0);   // (as many as below: before the first, zeros)
     std::unique_lock<std::mutex> lk(gMutex, std::try_to_lock);
     if (lk.owns_lock()) {
         mlvcam::app::Status s;
@@ -572,7 +572,7 @@ JNIEXPORT jdoubleArray JNICALL Java_org_mlvcam_app_Native_status(JNIEnv* env, jc
                 double(s.sound ? s.soundChannels : 0), s.soundDb, double(s.soundOverruns),
                 double(s.rec.soundSilence + s.rec.soundSkipped), double(s.rec.soundCorrections), double(s.rec.encoders),
                 double(s.rec.failed), double(s.focusDiopters), double(s.afState), double(s.lensMoving), double(s.wbKelvin), s.level,
-                double(s.saving), s.savingBytes, s.stillMs};
+                double(s.saving), s.savingBytes, s.stillMs, double(s.aeState)};
         const std::string e = gCamera ? gCamera->takeError() : std::string();
         std::lock_guard<std::mutex> tl(gTextMutex);
         gLastStill = s.lastStill;
