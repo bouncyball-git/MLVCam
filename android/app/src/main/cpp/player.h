@@ -34,9 +34,9 @@ namespace mlvcam::app {
 
 // A raw frame's scopes, a clip's or a still's: `l` its look (makeLook's), `meta` its metadata, the
 // picture turned by `rotation`; `what` (scope::What), `grey` (stops under the clip); `adjust`: the
-// picture's values (Look: the look's, for `display`), null: the raw's
+// picture's values (Look: the look's, for `display`), null: the raw's; in `threads` bands of rows
 std::shared_ptr<const scope::Result> RawScopes(const uint16_t* raw, int width, int height, const play::Look& l, const PhoneFrame* meta,
-                                               int rotation, int what, float grey, const play::Adjust* adjust, play::Display display);
+                                               int rotation, int what, float grey, const play::Adjust* adjust, play::Display display, int threads = 1);
 
 class Player {
 public:
@@ -96,7 +96,7 @@ private:
     static constexpr uint64_t kScopeLook = uint64_t(1) << 63;   // (the key's: the picture's)
     uint64_t ScopeKey(int what, float grey, bool look) const;   // (mutex_: the look's generation in it, Look's)
     // A frame's scopes from its raw values (null: none asked)
-    std::shared_ptr<const scope::Result> MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key);
+    std::shared_ptr<const scope::Result> MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key, int threads = 1);
     void ScopeLoop();
     void Publish(const Picture& p);   // (under mutex_: a shown picture's scopes, if as asked)
     // (a worker's, mutex_ not held; the look it's made with; `kept`: the frame's raw values, or

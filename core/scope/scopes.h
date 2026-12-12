@@ -70,6 +70,7 @@ struct Develop {
 struct Settings {
     int what = 0;           // (What, or'ed)
     int step = 4;           // (a cell every `step` pixels: even)
+    int threads = 1;        // (the rows in this many bands, a thread each; 1 .. 8)
     int axis = 0;           // the waveform's across: 0 the frame's x, 1 its y
     bool reversed = false;  // (right to left, bottom to top)
     float grey = -3.5f;     // middle grey, stops under the clip: the vectorscope's picture

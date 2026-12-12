@@ -193,6 +193,8 @@ class AssistPanel(context: Context) : LinearLayout(context) {
 
 // The scope: drawn from the raw frames' latest (Native.takeScopeData, polled ten times a second
 // while shown; the player's, its own), as a picture on glass with its graticule
+private val LN1P by lazy { FloatArray(65536) { ln(1f + it) } }
+
 class ScopeView(context: Context) : View(context) {
     var source: (Int, IntArray, IntArray) -> Int = { seen, data, info -> Native.takeScopeData(seen, data, info) }
     var kind = 0               // (Assist.SCOPES' index; 0: none)
@@ -226,7 +228,8 @@ class ScopeView(context: Context) : View(context) {
     private val noiseLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FFFFFF.toInt(); style = Paint.Style.STROKE }
     private val curve = android.graphics.Path()
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
-    private val tick = Runnable { poll() }
+    // (looked for at each of the screen's frames: a new one drawn as soon as it's made)
+    private val tick = android.view.Choreographer.FrameCallback { poll() }
 
     init {
         text.textSize = dp(8.5f)
@@ -244,10 +247,10 @@ class ScopeView(context: Context) : View(context) {
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); poll() }
-    override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { android.view.Choreographer.getInstance().removeFrameCallback(tick); super.onDetachedFromWindow() }
 
     private fun poll() {
-        removeCallbacks(tick)
+        android.view.Choreographer.getInstance().removeFrameCallback(tick)
         if (kind == 0 || !isAttachedToWindow) return
         val n = source(seen, data, info)
         if (n != 0) {
@@ -260,7 +263,7 @@ class ScopeView(context: Context) : View(context) {
                 build(want, info[1])
             }
         }
-        postDelayed(tick, 100)
+        android.view.Choreographer.getInstance().postFrameCallback(tick)
     }
 
     private fun build(what: Int, cells: Int) {
@@ -286,7 +289,7 @@ class ScopeView(context: Context) : View(context) {
                 pixels.fill(0)
                 var top = 1
                 for (i in 0 until planes * Assist.COLS * Assist.LEVELS) top = max(top, data[i])
-                val norm = 1f / ln(1f + top)
+                val norm = 1f / lnOf(top)
                 val colours = if (planes == 3) intArrayOf(0xFF5050, 0x50FF50, 0x6080FF) else intArrayOf(0xE8F0E8)
                 for (p in 0 until planes) for (col in 0 until Assist.COLS) {
                     // (the parade: each channel in a third, two columns a pixel)
@@ -294,7 +297,7 @@ class ScopeView(context: Context) : View(context) {
                     for (lv in 0 until Assist.LEVELS) {
                         val n = data[(p * Assist.COLS + col) * Assist.LEVELS + lv]
                         if (n == 0) continue
-                        val a = (min(1f, 0.25f + 0.75f * ln(1f + n) * norm) * 255).toInt()
+                        val a = (min(1f, 0.25f + 0.75f * lnOf(n) * norm) * 255).toInt()
                         val at = (Assist.LEVELS - 1 - lv) * bw + x
                         pixels[at] = max(pixels[at] ushr 24, a) shl 24 or colours[p]
                     }
@@ -306,11 +309,11 @@ class ScopeView(context: Context) : View(context) {
                 pixels.fill(0)
                 var top = 1
                 for (i in 0 until Assist.VEC * Assist.VEC) top = max(top, data[i])
-                val norm = 1f / ln(1f + top)
+                val norm = 1f / lnOf(top)
                 for (i in 0 until Assist.VEC * Assist.VEC) {
                     val n = data[i]
                     if (n == 0) continue
-                    val a = (min(1f, 0.3f + 0.7f * ln(1f + n) * norm) * 255).toInt()
+                    val a = (min(1f, 0.3f + 0.7f * lnOf(n) * norm) * 255).toInt()
                     pixels[i] = a shl 24 or 0xE8F0E8
                 }
                 picture!!.setPixels(pixels, 0, Assist.VEC, 0, 0, Assist.VEC, Assist.VEC)
@@ -318,6 +321,10 @@ class ScopeView(context: Context) : View(context) {
         }
         invalidate()
     }
+
+    // ln(1 + n): by a table for the counts (the waveform's and the vectorscope's: 16 bits), a load
+    // and not a log a bin
+    private fun lnOf(n: Int) = if (n in 0..65535) LN1P[n] else ln(1f + n)
 
     private fun makePicture(w: Int, h: Int) {
         val p = picture

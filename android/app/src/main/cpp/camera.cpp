@@ -604,26 +604,27 @@ int Camera::takeRawWindow(int seen, const std::function<void(const RawWindow&)>&
 }
 
 // One frame's overlay, and its scopes when `all` (OnImage's: the overlay each frame, the scopes
-// about ten a second): its cells gathered (a 2x2 cell every 4 pixels, from the first red), each CFA
-// position's black, the white balance and the colour matrix as the latest result has them; the
-// rest on the scopes' thread. Busy: nothing (false)
+// about 25 a second, 10 while recording): its cells gathered (a 2x2 cell every 4 pixels, from the
+// first red; the scopes alone, every 6: as many as fill them), each CFA position's black, the white
+// balance and the colour matrix as the latest result has them; the rest on the scopes' thread, in
+// four bands (one while recording: the recorder's cores its own). Busy: nothing (false)
 bool Camera::Scopes(const uint16_t* px, size_t stride, bool all) {
     {
         std::lock_guard<std::mutex> lk(scopeMutex_);
         if (scopeBusy_) return false;
     }
-    constexpr int kStep = 4;
-    const int cw = rawW_ / kStep, ch = rawH_ / kStep;
+    const int every = (scopeWhat_ & scope::kOverlay) ? 4 : 6;
+    const int cw = rawW_ / every, ch = rawH_ / every;
     if (cw <= 0 || ch <= 0) return false;
     scopeCells_.resize(size_t(cw) * ch * 4);
     const uint16_t* base = px + size_t(offY_) * stride + offX_;
     for (int cy = 0; cy < ch; ++cy) {
-        const uint16_t* r0 = base + size_t(cy) * kStep * stride;
+        const uint16_t* r0 = base + size_t(cy) * every * stride;
         const uint16_t* r1 = r0 + stride;
         uint16_t* d0 = &scopeCells_[size_t(2 * cy) * 2 * cw];
         uint16_t* d1 = d0 + 2 * cw;
         for (int cx = 0; cx < cw; ++cx) {
-            const int x = cx * kStep;
+            const int x = cx * every;
             d0[2 * cx] = r0[x], d0[2 * cx + 1] = r0[x + 1];
             d1[2 * cx] = r1[x], d1[2 * cx + 1] = r1[x + 1];
         }
@@ -675,6 +676,7 @@ bool Camera::Scopes(const uint16_t* px, size_t stride, bool all) {
     scopeSettings_.reversed = scopeReversed_;
     scopeSettings_.grey = scopeGrey_;
     scopeSettings_.step = 2;   // (the cells side by side)
+    scopeSettings_.threads = recording_ ? 1 : 4;
     {
         std::lock_guard<std::mutex> lk(scopeMutex_);
         scopeBusy_ = true;
@@ -1055,9 +1057,9 @@ void Camera::OnImage(void* self, AImageReader* reader) {
             // (the magnifier's window: each frame while magnified)
             if (c->magnify_ > 1 && c->magnifyRaw_) c->Window(px, stride);
             // (zebras' and false colour's overlay each frame, when asked and the last one's done;
-            // the scopes about ten a second)
+            // the scopes about 25 a second, while recording about ten)
             const int what = c->scopeWhat_;
-            const bool due = ts - c->scopeLastTs_ >= 90'000'000;
+            const bool due = ts - c->scopeLastTs_ >= (c->recording_ ? 90'000'000 : 36'000'000);
             if (what != 0 && (due || (what & scope::kOverlay))) {
                 if (c->Scopes(px, stride, due) && due) c->scopeLastTs_ = ts;
             }

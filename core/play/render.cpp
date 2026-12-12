@@ -186,11 +186,19 @@ private:
 
 }  // namespace
 
+struct Developer::Made {
+    Look look;
+    Encoder encode;   // (its tables the look's: made after it)
+    explicit Made(const Look& l) : look(l), encode(look) {}
+};
+
+Developer::Developer(const Look& look) : made_(std::make_shared<const Made>(look)) {}
+
 void Developer::operator()(float rgb[3]) const {
-    const float* m = look_.matrix;
+    const float* m = made_->look.matrix;
     const float r = std::min(rgb[0], 1.0f), g = std::min(rgb[1], 1.0f), b = std::min(rgb[2], 1.0f);
     float R = m[0] * r + m[1] * g + m[2] * b, G = m[3] * r + m[4] * g + m[5] * b, B = m[6] * r + m[7] * g + m[8] * b;
-    Encoder(look_).floats(R, G, B);
+    made_->encode.floats(R, G, B);
     rgb[0] = R, rgb[1] = G, rgb[2] = B;
 }
 

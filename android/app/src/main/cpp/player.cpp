@@ -227,7 +227,8 @@ void Player::Publish(const Picture& p) {
 // shown (turned by `rotation`). `adjust`: the picture's values (Look: the look's for `display`,
 // grey `grey` stops under the clip); null: the raw's
 std::shared_ptr<const scope::Result> RawScopes(const uint16_t* raw, int width, int height, const play::Look& l, const PhoneFrame* meta,
-                                               int rotation, int what, float grey, const play::Adjust* adjust, play::Display display) {
+                                               int rotation, int what, float grey, const play::Adjust* adjust, play::Display display,
+                                               int threads) {
     if (what == 0 || !raw) return nullptr;
     scope::Frame f;
     f.pixels = raw;
@@ -297,6 +298,7 @@ std::shared_ptr<const scope::Result> RawScopes(const uint16_t* raw, int width, i
     }
     s.step = 4;
     while (double(width / s.step) * (height / s.step) > 250000.0) s.step += 2;
+    s.threads = threads;
     // (the waveform's across: the picture's left to right, the frame turned by `rotation` clockwise)
     switch (rotation) {
         case 90: s.axis = 1, s.reversed = true; break;
@@ -310,7 +312,7 @@ std::shared_ptr<const scope::Result> RawScopes(const uint16_t* raw, int width, i
 }
 
 // A frame's scopes, as asked (`key`)
-std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key) {
+std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16_t>& raw, int index, uint64_t key, int threads) {
     if (key == 0 || raw.size() < size_t(info_.width) * info_.height) return nullptr;
     const PhoneFrame* meta = reader_.frameMetaNearest(uint32_t(index));
     const play::Look l = play::makeLook(reader_.camera(), meta, info_.width, info_.height, info_.bits);
@@ -320,7 +322,7 @@ std::shared_ptr<const scope::Result> Player::MakeScopes(const std::vector<uint16
         a = look_;
     }
     return RawScopes(raw.data(), info_.width, info_.height, l, meta, rotation_, int((key & ~kScopeLook) >> 32),
-                     float(int16_t(key & 0xFFFF)) / 100.0f, (key & kScopeLook) ? &a : nullptr, display_);
+                     float(int16_t(key & 0xFFFF)) / 100.0f, (key & kScopeLook) ? &a : nullptr, display_, threads);
 }
 
 // Paused, the scopes asked anew (or not made with the frame shown): the shown frame's made again
@@ -339,7 +341,8 @@ void Player::ScopeLoop() {
         lk.unlock();
         std::string err;
         std::shared_ptr<const scope::Result> r;
-        if (reader_.readFrame(size_t(frame), raw, &err)) r = MakeScopes(raw, frame, key);
+        // (paused: the frame's scopes in four bands; while playing, the decoders each make their own)
+        if (reader_.readFrame(size_t(frame), raw, &err)) r = MakeScopes(raw, frame, key, 4);
         lk.lock();
         if (r && shown_ == frame && scopeKey_ == key) {
             scopes_ = r;

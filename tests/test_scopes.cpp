@@ -9,6 +9,7 @@
 #include "scope/scopes.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -407,6 +408,60 @@ int main() {
         const int last = (out.width ? out.width : W / 4) - 1;
         CHECK(out.waveform[size_t(last * scope::kCols / (W / 4)) * scope::kLevels + scope::kLevels - 1] > 0);
         std::printf("look: grey level %.3f\n", out.greyLevel);
+    }
+
+    // in bands on threads: the same scopes as on one (the waveform's dither apart: its total the
+    // same); a camera's frame (4080 x 2294, a shading map, every scope) timed both ways
+    {
+        constexpr int BW = 4080, BH = 2294;
+        std::vector<uint16_t> px(size_t(BW) * BH);
+        uint32_t r = 12345;
+        for (int y = 0; y < BH; ++y)
+            for (int x = 0; x < BW; ++x) {
+                r = r * 1664525u + 1013904223u;
+                const float v = float(x) / BW * float(y + 200) / BH;   // (a ramp, the clip in its corner)
+                px[size_t(y) * BW + x] = uint16_t(std::min(1023.0f, kBlack + v * 1100.0f + float(r >> 29)));
+            }
+        std::vector<float> shading(size_t(4) * 17 * 13);
+        for (size_t i = 0; i < shading.size(); ++i) shading[i] = 1.0f + float(i % 17) * 0.05f;
+        scope::Frame f;
+        f.pixels = px.data();
+        f.stride = BW;
+        f.width = BW, f.height = BH;
+        for (float& b : f.black) b = kBlack;
+        f.white = kWhite;
+        f.gain[0] = 2.0f, f.gain[2] = 1.6f;
+        const float m[9] = {1.6f, -0.5f, -0.1f, -0.2f, 1.4f, -0.2f, 0.0f, -0.5f, 1.5f};
+        std::copy(m, m + 9, f.toSrgb);
+        f.shading = shading.data();
+        f.mapW = 17, f.mapH = 13;
+        auto timed = [&](const scope::Settings& s, scope::Result& out) {
+            scope::Sample(f, s, out);   // (its tables made)
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 5; ++i) scope::Sample(f, s, out);
+            return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 5;
+        };
+        for (int what : {int(scope::kOverlay), scope::kHistogram | scope::kOverlay, scope::kParade | scope::kVector,
+                         scope::kWaveform | scope::kHistogram}) {
+            scope::Settings s;
+            s.what = what;
+            s.step = 4;
+            scope::Result one, four;
+            const double ms1 = timed(s, one);
+            s.threads = 4;
+            const double ms4 = timed(s, four);
+            CHECK(one.histogram == four.histogram);
+            CHECK(one.overlay == four.overlay);
+            CHECK(one.vector == four.vector);
+            CHECK(std::equal(one.clipped, one.clipped + 3, four.clipped));
+            CHECK(one.cells == four.cells);
+            CHECK(one.waveform.size() == four.waveform.size());
+            uint64_t a = 0, b = 0;
+            for (uint16_t v : one.waveform) a += v;
+            for (uint16_t v : four.waveform) b += v;
+            CHECK(a == 0 ? b == 0 : std::fabs(double(a) - double(b)) / double(a) < 0.001);
+            std::printf("bands (what %d): one thread %.1f ms, four %.1f ms\n", what, ms1, ms4);
+        }
     }
 
     if (failures) {

@@ -882,7 +882,7 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillScopes(JNIEnv* env, j
     a.exposure = exposure, a.contrast = contrast, a.saturation = saturation, a.vibrance = vibrance;
     a.grade = GradeOf(env, grade);
     auto r = mlvcam::app::RawScopes(s->raw.data(), s->width, s->height, o.look, &s->frame, s->rotation, what, greyStops, look ? &a : nullptr,
-                                    StillDisplay(display));
+                                    StillDisplay(display), 4);
     if (!r) return JNI_FALSE;
     jint head[kScopeHead] = {};
     std::vector<jint> out;

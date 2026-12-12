@@ -75,11 +75,12 @@ struct Look {
 // screen's encoded values, 0 .. 1, in place
 class Developer {
 public:
-    explicit Developer(const Look& look) : look_(look) {}
+    explicit Developer(const Look& look);
     void operator()(float rgb[3]) const;
 
 private:
-    Look look_;
+    struct Made;   // (the look and its encoder, made once: a cell at a time after)
+    std::shared_ptr<const Made> made_;
 };
 
 // The look for a screen: `greyStops` middle grey under the clip (the camera's exposure: Assist's

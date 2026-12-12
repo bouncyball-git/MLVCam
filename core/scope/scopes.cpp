@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <thread>
 
 namespace mlvcam::scope {
 
@@ -75,6 +76,25 @@ inline uint8_t CodeOf(const uint8_t* table, float v) {
 }
 
 constexpr int kBlock = 4;   // the vectorscope's cells averaged, each way
+
+}  // namespace
+
+namespace {
+
+// f(0) .. f(n - 1), each on a thread of its own (f(0) the caller's); back when all are done. (The
+// threads take the caller's priority: Linux's nice a thread's, its new threads' too)
+template <class F>
+void RunBands(int n, F&& f) {
+    if (n <= 1) {
+        f(0);
+        return;
+    }
+    std::vector<std::thread> t;
+    t.reserve(size_t(n - 1));
+    for (int b = 1; b < n; ++b) t.emplace_back([&f, b] { f(b); });
+    f(0);
+    for (std::thread& x : t) x.join();
+}
 
 }  // namespace
 
@@ -160,6 +180,11 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     uint8_t* o = overlay ? out.overlay.data() : nullptr;
     uint16_t* wf = planes ? out.waveform.data() : nullptr;
     uint16_t* vs = vec ? out.vector.data() : nullptr;
+    uint32_t* const band0RawN = rawN;
+    uint32_t* const band0DevH = devH;
+    uint16_t* const band0Wf = wf;
+    uint16_t* const band0Vs = vs;
+    uint32_t* const band0Clipped = clippedN;
     const size_t stride = f.stride;
     const int b0 = black[0], b1 = black[1], b2 = black[2], b3 = black[3];
     auto clampv = [irange](int v) { return v < 0 ? 0 : v > irange ? irange : v; };
@@ -171,17 +196,15 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     std::vector<uint32_t> colN(wf ? size_t(kCols) : 0);
     // (one draw a cell, three 10-bit parts of it; and every other cell row, or column when the
     // columns are rows, the parade every fourth: enough to fill the bins, the columns evened after)
-    uint32_t rnd = 0x9E3779B9u;
     auto part = [](uint32_t r, int at) { return float((r >> (2 + 10 * at)) & 1023) * (1.0f / 1024.0f) - 0.5f; };
     // (the vectorscope's: balanced, to sRGB, of the range, middle grey brought to 18%; a block of
     // kBlock x kBlock cells averaged: one cell's a pixel a channel, its colour mostly noise)
     const float inv = 0.18f / std::exp2(s.grey) * std::exp2(s.exposure) / range;
     const int blocksW = vs ? cw / kBlock : 0;
-    std::vector<float> acc(size_t(blocksW) * 4);   // (R, G, B, any clipped)
     // the shading map's gains at each cell: its columns' places once, each row's map lerped once
     const bool shaded = f.shading && f.mapW >= 2 && f.mapH >= 2;
     std::vector<int> mapX;
-    std::vector<float> mapA, mapRow;
+    std::vector<float> mapA;
     if (shaded) {
         mapX.resize(size_t(cw));
         mapA.resize(size_t(cw));
@@ -190,14 +213,17 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
             mapX[size_t(cx)] = std::min(int(fx), f.mapW - 2);
             mapA[size_t(cx)] = fx - float(mapX[size_t(cx)]);
         }
-        mapRow.resize(size_t(f.mapW) * 4);
     }
-    float gR = 1, gG1 = 1, gG2 = 1, gB = 1;
+    // (the rows in bands, one a thread (Settings' threads): each band's counts its own, added after;
+    // the vectorscope's blocks of rows whole in a band; band 0's straight into `out`)
+    const int unit = vs ? kBlock : 2;
+    const int bands = std::clamp(std::min(s.threads, ch / (unit * 16)), 1, 8);
+    const int perBand = (ch / unit + bands - 1) / bands * unit;
+    auto rowsOf = [&](int b, int& from, int& to) { from = std::min(ch, b * perBand), to = b == bands - 1 ? ch : std::min(ch, (b + 1) * perBand); };
 
     // the overlay alone (zebras or false colour, each frame): a loop of its own, nothing else's
     // bookkeeping in it; the shading's gains and the luminance's weights made one per cell, once a row
     if (o && !rawN && !wf && !vs) {
-        std::vector<float> wR(size_t(cw), lr), wG1(size_t(cw), lg), wG2(size_t(cw), lg), wB(size_t(cw), lb);
         // (the shading: each map row's gains across the cells once, times the channel's weight;
         // a cell row then blends two of them, straight along)
         std::vector<float> across;
@@ -215,8 +241,12 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
                     }
                 }
         }
+        RunBands(bands, [&](int band) {
+        std::vector<float> wR(size_t(cw), lr), wG1(size_t(cw), lg), wG2(size_t(cw), lg), wB(size_t(cw), lb);
         float* w[4] = {wR.data(), wG1.data(), wG2.data(), wB.data()};
-        for (int cy = 0; cy < ch; ++cy) {
+        int from, to;
+        rowsOf(band, from, to);
+        for (int cy = from; cy < to; ++cy) {
             const uint16_t* r0 = f.pixels + size_t(cy) * step * stride;
             const uint16_t* r1 = r0 + stride;
             if (shaded) {
@@ -242,6 +272,7 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
                 row[4 * cx + 2] = 0;
             }
         }
+        });
         out.cells = uint32_t(cw) * uint32_t(ch);
         return;
     }
@@ -249,10 +280,42 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
     // (the waveform's cells; when it's all that's asked, the rest not looked at)
     auto wfTakes = [parade](int i) { return parade ? (i & 3) == 0 : (i & 1) == 0; };
     const bool wfOnly = wf && !o && !rawN && !devH && !vs;
-    for (int cy = 0; cy < ch; ++cy) {
+    // (the other bands' counts, added to band 0's after)
+    struct Part {
+        std::vector<uint32_t> rawN, devH, colN;
+        std::vector<uint16_t> wf, vs;
+        uint32_t clipped[3] = {0, 0, 0};
+    };
+    std::vector<Part> parts(size_t(bands - 1));
+    RunBands(bands, [&](int band) {
+    Part* part0 = band ? &parts[size_t(band - 1)] : nullptr;
+    uint32_t* rawN = band0RawN;
+    uint32_t* devH = band0DevH;
+    uint16_t* wf = band0Wf;
+    uint16_t* vs = band0Vs;
+    uint32_t* clippedN = band0Clipped;
+    uint32_t* colNp = colN.data();
+    if (part0) {
+        Part& pt = *part0;
+        if (rawN) pt.rawN.assign(out.rawCounts.size(), 0), rawN = pt.rawN.data();
+        if (devH) pt.devH.assign(out.histogram.size(), 0), devH = pt.devH.data();
+        if (wf) pt.wf.assign(out.waveform.size(), 0), wf = pt.wf.data();
+        if (vs) pt.vs.assign(out.vector.size(), 0), vs = pt.vs.data();
+        pt.colN.assign(colN.size(), 0);
+        colNp = pt.colN.data();
+        clippedN = pt.clipped;
+    }
+    uint32_t rnd = 0x9E3779B9u + uint32_t(band) * 0x6A09E667u;
+    std::vector<float> acc(size_t(blocksW) * 4);   // (R, G, B, any clipped)
+    std::vector<float> mapRow(shaded ? size_t(f.mapW) * 4 : 0);
+    float gR = 1, gG1 = 1, gG2 = 1, gB = 1;
+    int from, to;
+    rowsOf(band, from, to);
+    for (int cy = from; cy < to; ++cy) {
         if (wfOnly && s.axis == 0 && !wfTakes(cy)) continue;
         const uint16_t* r0 = f.pixels + size_t(cy) * step * stride;
         const uint16_t* r1 = r0 + stride;
+        uint8_t* o = overlay ? out.overlay.data() + size_t(cy) * cw * 4 : nullptr;
         const int rowCol = s.axis == 1 ? cy * kCols / across : 0;
         if (shaded) {
             const float fy = (cy + 0.5f) / ch * float(f.mapH - 1);
@@ -316,7 +379,7 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
                 rnd = rnd * 1664525u + 1013904223u;
                 int col = s.axis == 0 ? cx * kCols / across : rowCol;
                 if (s.reversed) col = kCols - 1 - col;
-                ++colN[size_t(col)];
+                ++colNp[size_t(col)];
                 if (dev && parade) {
                     for (int c = 0; c < 3; ++c) bump(wf[(size_t(c) * kCols + col) * kLevels + devLevel(d[c])]);
                 } else if (dev) {
@@ -381,6 +444,16 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
                 bump(vs[size_t(vy) * kVec + vx]);
             }
         }
+    }
+    });
+    // (the bands' counts added up)
+    for (const Part& pt : parts) {
+        for (size_t i = 0; i < pt.rawN.size(); ++i) band0RawN[i] += pt.rawN[i];
+        for (size_t i = 0; i < pt.devH.size(); ++i) band0DevH[i] += pt.devH[i];
+        for (size_t i = 0; i < pt.wf.size(); ++i) band0Wf[i] = uint16_t(std::min(65535u, uint32_t(band0Wf[i]) + pt.wf[i]));
+        for (size_t i = 0; i < pt.vs.size(); ++i) band0Vs[i] = uint16_t(std::min(65535u, uint32_t(band0Vs[i]) + pt.vs[i]));
+        for (size_t i = 0; i < pt.colN.size(); ++i) colN[i] += pt.colN[i];
+        for (int c = 0; c < 3; ++c) clippedN[c] += pt.clipped[c];
     }
     // the waveform's columns evened: each as if it had the most cells (across 860 cells, 256
     // columns get 3 or 4: stripes)
