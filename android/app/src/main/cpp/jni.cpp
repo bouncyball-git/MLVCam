@@ -1013,7 +1013,7 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_fileInfo(JNIEnv* env, jclas
         int valueBits = 0;
         while (valueBits < 16 && (1 << valueBits) <= ri.raw_info.white_level) ++valueBits;
         line("Bits", valueBits && valueBits != ri.raw_info.bits_per_pixel
-                         ? Fmt("%d (RAWI: %d, as MLV-App's LJ92 takes)", valueBits, ri.raw_info.bits_per_pixel)
+                         ? Fmt("%d (RAWI: %d, as Magic Lantern writes LJ92)", valueBits, ri.raw_info.bits_per_pixel)
                          : Fmt("%d", ri.raw_info.bits_per_pixel));
         line("Codec", (m.videoClass & MLV_VIDEO_CLASS_FLAG_LJ92) ? (r.curve().empty() ? "LJ92 lossless" : "LJ92 lossy (CURV)") : "uncompressed");
         line("Frames", Fmt("%zu", frames));
