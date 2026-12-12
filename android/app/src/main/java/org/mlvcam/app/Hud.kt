@@ -2220,6 +2220,15 @@ class Hud(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, at
         // (each in its lines, shrunk as a whole where they'd need more: see Balloons)
         val statusBottom = top + topRow.place(left, top, right - left)
         val infoTop = bottom - bottomRow.place(left, bottom, right - left, fromBottom = true)
+        // (in landscape: Exit out to the end, its edge in line with the settings' last balloon's)
+        exitBalloon.translationX = 0f
+        if (landscape && exitBalloon.visibility == VISIBLE) {
+            val last = (topRow.childCount - 1 downTo 0).map { topRow.getChildAt(it) }.firstOrNull { it.visibility != GONE }
+            if (last != null) {
+                val dx = (topRow.rectOf(last).right - bottomRow.rectOf(exitBalloon).right) / bottomRow.fit
+                if (dx > 0) exitBalloon.translationX = dx   // (only further out: never onto its neighbour)
+            }
+        }
         val alertsBottom = if (alerts.visibility == VISIBLE) {
             place(alerts, left, statusBottom + gap)
             statusBottom + gap + alerts.measuredHeight
