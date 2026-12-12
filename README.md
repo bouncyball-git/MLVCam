@@ -29,7 +29,7 @@ Lantern's tools, and stills as **DNG**, which open in any raw developer.
 |:---:|:---:|
 | ![The camera: the settings along the top, the histogram, a thirds grid, AF-C's focus box, the status bar](doc/screenshots/camera.jpg) | ![Manual focus: the distance wheel round the record and still buttons, with focus marks](doc/screenshots/manual-focus.jpg) |
 | The camera: histogram, thirds grid, AF-C | Manual focus: the distance wheel and focus marks |
-| ![The files: recordings and stills, newest first, with their details](doc/screenshots/files.jpg) | ![The player: an MLV clip, paused at full size, with its timeline and controls](doc/screenshots/player.jpg) |
+| ![The files: recordings and stills, newest first, with their details](doc/screenshots/files.jpg) | ![The player: an MLV clip, paused at full size, with its histogram, timeline and controls](doc/screenshots/player.jpg) |
 | The file browser | The player |
 
 ## Features
