@@ -110,7 +110,7 @@ Once, in the first file, after the standard headers.
 | string | manufacturer | "Google" |
 | string | model | "Pixel 9 Pro XL" |
 | string | cameraId | the camera Android recorded with: the physical camera's ID if known, else the logical one |
-| string | software | what wrote the file: "MLVCam 1.1.0" |
+| string | software | what wrote the file: "MLVCam 1.2.0" |
 
 ## PFRM, version 1: a frame
 
