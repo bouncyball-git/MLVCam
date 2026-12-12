@@ -264,6 +264,14 @@ void Writer::frameMeta(const PhoneFrame& frame, uint64_t timestampUs, std::vecto
     appendRecordBlock(info_.metaForm, "PFRM", kPfrmVersion, body, timestampUs, out);
 }
 
+void Writer::level(int32_t roll, int32_t pitch, uint64_t timestampUs, std::vector<uint8_t>& out) {
+    auto b = Block<mlv_elvl_hdr_t>("ELVL");
+    b.timestamp = timestampUs;
+    b.roll = uint32_t((roll % 36000 + 36000) % 36000);
+    b.pitch = uint32_t((pitch % 36000 + 36000) % 36000);
+    Append(out, b);
+}
+
 Writer::Slot Writer::layoutVideo(size_t metaBytes) const {
     Slot s;
     s.metaBytes = metaBytes;

@@ -218,6 +218,14 @@ typedef struct {
 } mlv_wbal_hdr_t;
 
 typedef struct {
+    uint8_t blockType[4]; /* ELVL: the electronic level (the camera's tilt) */
+    uint32_t blockSize;
+    uint64_t timestamp;
+    uint32_t roll;  /* hundredths of a degree, 0..35999: the camera turned clockwise (seen from behind) */
+    uint32_t pitch; /* hundredths of a degree, 0..35999: the lens tilted up (down: 36000 less) */
+} mlv_elvl_hdr_t;
+
+typedef struct {
     uint8_t blockType[4]; /* DEBG */
     uint32_t blockSize;
     uint64_t timestamp;
@@ -260,6 +268,7 @@ MLV_STATIC_ASSERT(sizeof(mlv_lens_hdr_t) == 0x60, "LENS");
 MLV_STATIC_ASSERT(sizeof(mlv_rtci_hdr_t) == 0x2c, "RTCI");
 MLV_STATIC_ASSERT(sizeof(mlv_idnt_hdr_t) == 0x54, "IDNT");
 MLV_STATIC_ASSERT(sizeof(mlv_wbal_hdr_t) == 0x2c, "WBAL");
+MLV_STATIC_ASSERT(sizeof(mlv_elvl_hdr_t) == 0x18, "ELVL");
 MLV_STATIC_ASSERT(sizeof(mlv_debg_hdr_t) == 0x18, "DEBG");
 MLV_STATIC_ASSERT(sizeof(mlv_vers_hdr_t) == 0x14, "VERS");
 

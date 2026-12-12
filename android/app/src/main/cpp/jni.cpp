@@ -1022,6 +1022,12 @@ JNIEXPORT jstring JNICALL Java_org_mlvcam_app_Native_fileInfo(JNIEnv* env, jclas
         size_t without = 0;
         for (const auto& fr : r.frames()) without += r.frameMeta(fr.number) == nullptr;
         if (r.hasCamera()) line("Frames' metadata", without ? Fmt("%zu of %zu without", without, frames) : "every frame");
+        if (r.hasLevel()) {
+            // (pitch as above or below the horizon)
+            const mlv_elvl_hdr_t& l = r.firstLevel();
+            const int pitch = int(l.pitch % 36000 > 18000 ? l.pitch % 36000 - 36000 : l.pitch % 36000);
+            line("Level", Fmt("roll %.2f°, pitch %.2f° (the first frame's)", l.roll % 36000 / 100.0, pitch / 100.0));
+        }
         if (r.hasCamera())
             line("Metadata blocks", Fmt("%d", r.metaDebgBlocks() + r.metaNativeBlocks()) +
                                          (r.metaNativeBlocks() ? " native (PCAM, PFRM)" : " in DEBG"));

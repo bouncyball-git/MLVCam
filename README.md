@@ -46,6 +46,8 @@ Lantern's tools, and stills as **DNG**, which open in any raw developer.
   never corrupted. The expected MB/s and the minutes left are shown before you start.
 - The phone's metadata in every file: colour matrices, white balance per frame, black and white
   levels, noise profile and lens shading map.
+- The camera's tilt for every frame (roll and pitch from the gravity sensor), in Magic Lantern's
+  standard ELVL block.
 
 ### Stills
 - The whole sensor frame as DNG, losslessly compressed, with the camera's colour calibration,

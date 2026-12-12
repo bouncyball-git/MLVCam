@@ -174,6 +174,11 @@ bool Reader::ScanFile(uint16_t fileNum, std::string* error) {
                 if (!ReadAt(fd, curve_.data(), n * 2, at + sizeof h)) return fail("CURV unreadable");
                 curveEntries_ = n;
             }
+        } else if (t == "ELVL") {
+            if (!hasElvl_) {
+                if (!ReadBlock(fd, at, h.blockSize, &elvl_)) return fail("ELVL too short");
+                hasElvl_ = true;
+            }
         } else if (t == "WAVI") {
             if (!ReadBlock(fd, at, h.blockSize, &wavi_)) return fail("WAVI too short");
             hasWavi_ = true;

@@ -59,6 +59,9 @@ public:
     // Its own, else the nearest frame's before it, else after it (null: none in the file): for a
     // frame written without its own (MLVCam's before 9 December 2026 lost the last one's)
     const PhoneFrame* frameMetaNearest(uint32_t number) const;
+    // The first ELVL block (the camera's tilt: roll and pitch in hundredths of a degree, 0..35999)
+    bool hasLevel() const { return hasElvl_; }
+    const mlv_elvl_hdr_t& firstLevel() const { return elvl_; }
     int metaDebgBlocks() const { return metaDebg_; }
     int metaNativeBlocks() const { return metaNative_; }
 
@@ -81,7 +84,8 @@ private:
     mlv_rawi_hdr_t rawi_{};
     mlv_idnt_hdr_t idnt_{};
     mlv_wavi_hdr_t wavi_{};
-    bool hasRawi_ = false, hasWavi_ = false, hasCamera_ = false;
+    mlv_elvl_hdr_t elvl_{};
+    bool hasRawi_ = false, hasWavi_ = false, hasCamera_ = false, hasElvl_ = false;
     std::string vers_;
     std::vector<uint16_t> curve_;   // CURV: each code's value (65536: 0 past the block's entries)
     size_t curveEntries_ = 0;

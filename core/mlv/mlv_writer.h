@@ -9,7 +9,7 @@
 //
 // A video frame's slot, in the recorder's memory and so in the file:
 //
-//   [ PFRM block (optional) ][ VIDF header | frameSpace ][ frame data ......... ][ NULL block ]
+//   [ PFRM, ELVL blocks (optional) ][ VIDF header | frameSpace ][ frame data ......... ][ NULL block ]
 //   ^ slot start              ^ vidfOffset                ^ payloadOffset (aligned)               ^ multiple of blockAlign
 //
 // layoutVideo() says where things go before the frame data is written (packed or compressed
@@ -100,7 +100,7 @@ public:
                                  uint32_t fileFlags);
 
     struct Slot {
-        size_t metaBytes = 0;      // the PFRM block at the slot's start
+        size_t metaBytes = 0;      // the PFRM and ELVL blocks at the slot's start
         size_t vidfOffset = 0;     // the VIDF (or AUDF) header
         size_t payloadOffset = 0;  // the frame data
     };
@@ -110,8 +110,12 @@ public:
     // A frame's PFRM block (its timestamp `timestampUs`), to go at its slot's start.
     void frameMeta(const PhoneFrame& frame, uint64_t timestampUs, std::vector<uint8_t>& out) const;
 
+    // An ELVL block (the camera's tilt: `roll`, `pitch` in hundredths of a degree, any value: taken
+    // to 0..35999) appended to `out`: a frame's, after its PFRM
+    static void level(int32_t roll, int32_t pitch, uint64_t timestampUs, std::vector<uint8_t>& out);
+
     Slot layoutVideo(size_t metaBytes) const;
-    // Writes the PFRM block (`meta`, `slot.metaBytes` of them; may be null if none), the VIDF
+    // Writes the PFRM and ELVL blocks (`meta`, `slot.metaBytes` of them; may be null if none), the VIDF
     // header and the padding around the frame data (`payloadBytes`, already in place). Returns the
     // slot's bytes (to write to the file).
     size_t finishVideo(uint8_t* slotStart, const Slot& slot, const uint8_t* meta, uint32_t frameNumber,

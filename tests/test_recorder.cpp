@@ -52,6 +52,7 @@ struct Case {
     uint64_t split = 0;
     bool direct = false;
     bool opener = false;        // the files opened by a FileOpener (a USB drive's documents), not by path
+    bool level = false;         // ELVL blocks (none known for every 5th frame)
 };
 
 void Run(const std::string& dir, const Case& c) {
@@ -73,6 +74,15 @@ void Run(const std::string& dir, const Case& c) {
     cfg.file.direct = c.direct;
     cfg.file.writeBehind = 1u << 20;   // (exercised: the recordings are a few dozen MB)
     cfg.testWriteDelayMs = c.writeDelayMs;
+    const int64_t t0 = 5'000'000'000;
+    if (c.level)   // (frame i: roll -i degrees, pitch i hundredths)
+        cfg.level = [t0](int64_t t, int32_t& roll, int32_t& pitch) {
+            const int i = int((t - t0) / kFrameNs);
+            if (i % 5 == 0) return false;
+            roll = -100 * i;
+            pitch = i;
+            return true;
+        };
 
     const std::string path = dir + "/R_" + c.name + ".MLV";
     std::vector<std::string> opened;
@@ -93,7 +103,6 @@ void Run(const std::string& dir, const Case& c) {
     const size_t stride = c.stride ? c.stride : size_t(o.width);
     std::vector<uint16_t> buf(stride * o.height);
     std::vector<bool> taken(size_t(c.frames));
-    const int64_t t0 = 5'000'000'000;
     auto meta = [&](int i) {
         PhoneFrame m = synthFrameMeta(i, true);
         m.frameNumber = 0xFFFFFFFF;  // the recorder numbers it
@@ -178,6 +187,24 @@ void Run(const std::string& dir, const Case& c) {
         }
     }
     CHECK(withMeta + s.withoutMeta == s.written);
+    // ELVL: one for each frame with a level, the first one's
+    uint32_t levels = 0, expected = 0;
+    for (const auto& b : r.blockCounts())
+        if (b.type == "ELVL") levels = b.count;
+    for (int i : recorded) expected += i % 5 != 0;
+    CHECK(levels == (c.level ? expected : 0));
+    CHECK(r.hasLevel() == (c.level && expected > 0));
+    if (r.hasLevel()) {
+        int i = 0;
+        for (int k : recorded)
+            if (k % 5) {
+                i = k;
+                break;
+            }
+        CHECK(r.firstLevel().roll == uint32_t((36000 - 100 * i % 36000) % 36000));
+        CHECK(r.firstLevel().pitch == uint32_t(i));
+        CHECK(r.firstLevel().blockSize == sizeof(mlv_elvl_hdr_t));
+    }
     if (!c.metaMissingEvery) CHECK(s.withoutMeta == 0);
     else CHECK(s.withoutMeta == uint64_t((c.frames + c.metaMissingEvery - 1) / c.metaMissingEvery));
     if (!c.writeDelayMs) CHECK(s.dropped == 0);
@@ -426,6 +453,7 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(dir);
 
     Case packed{"packed"};
+    packed.level = true;
     Run(dir, packed);
 
     Case lj{"lj92"};
@@ -439,6 +467,7 @@ int main(int argc, char** argv) {
     late.metaLate = 3;
     late.metaMissingEvery = 7;
     late.pushDelayMs = 8;  // (results 3 frames late hold 3 of the 6 staging buffers)
+    late.level = true;     // (ELVL with and without a PFRM before it)
     Run(dir, late);
 
     Case one{"one_thread"};
@@ -452,6 +481,7 @@ int main(int argc, char** argv) {
     opener.lj92 = true;
     opener.opener = true;
     opener.split = 2u << 20;
+    opener.level = true;
     Run(dir, opener);
 
     Case direct{"direct"};

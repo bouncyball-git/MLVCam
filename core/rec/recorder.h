@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -56,7 +57,11 @@ struct RecorderConfig {
     int stagingFrames = 6;             // raw frames waiting for an encoder
     size_t ringBytes = 512u << 20;     // encoded frames waiting for the writer
     int64_t metaWaitNs = 300'000'000;  // how long a frame waits for its capture result
-    size_t maxMetaBytes = 64 * 1024;   // a PFRM's room (a shading map of up to ~60 x 60)
+    size_t maxMetaBytes = 64 * 1024;   // a PFRM's room (a shading map of up to ~60 x 60), its ELVL's
+    // The camera's tilt when a frame (its sensor timestamp) was taken, for its ELVL block: roll and
+    // pitch in hundredths of a degree (mlv_elvl_hdr_t); false: none known (no ELVL). Called from
+    // the encoder threads. None: no ELVL blocks.
+    std::function<bool(int64_t sensorTimestampNs, int32_t& roll, int32_t& pitch)> level;
     size_t maxWriteBytes = 32u << 20;  // a write's bytes at most (a run of frames)
     FileSink::Options file;
     int testWriteDelayMs = 0;          // tests: a slow storage (the writer sleeps after each write)

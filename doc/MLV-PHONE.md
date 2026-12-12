@@ -164,12 +164,26 @@ values and where they come from.
 
 Each file starts with MLVI; the first file then has RAWI, RAWC, IDNT, EXPO, LENS, RTCI, WBAL, WAVI
 (if there is sound), VERS and PCAM; a NULL block pads the headers to the block alignment (4096
-bytes by default). Then frames, each a PFRM, a VIDF and a NULL block up to the block alignment,
+bytes by default). Then frames, each a PFRM, an ELVL (below), a VIDF and a NULL block up to the block alignment,
 and AUDF blocks, each with its NULL block. A VIDF ends at its frame data rounded up to 4 bytes, an
 AUDF exactly at its sound: readers take a block's bytes after `frameSpace` as the frame or the
 sound (Magic Lantern's mlv_lite pads frames inside the VIDF; padding in an AUDF would be heard). Splitting
 makes `.M00`, `.M01`... after the `.MLV`, each with its own MLVI (the same GUID), as Magic Lantern
 does; `fileCount` is set in every file when the recording ends.
+
+## The tilt: ELVL
+
+Magic Lantern's electronic level block (`mlv_elvl_hdr_t`, 24 bytes), one before each frame's VIDF,
+its timestamp the VIDF's: the phone's gravity sensor (else its accelerometer) at 50 Hz, the sample
+nearest the frame's sensor timestamp. Left out for a frame with none within half a second (the
+first frames, while the sensor starts) and on a phone with neither sensor.
+
+| Type | Field | |
+|---|---|---|
+| u32 | roll | hundredths of a degree, 0..35999: the camera turned clockwise, seen from behind, from the **stored** frame's horizon level; the angle the stored frame is to be turned clockwise by for its horizon to be level (a phone held upright, a back camera's 90° sensor: about 9000) |
+| u32 | pitch | hundredths of a degree, 0..35999: the lens tilted up from the horizon (down: 36000 less, so 10° down is 35000) |
+
+Roll is undefined with the lens straight up or down (then 0).
 
 ## Lossy LJ92
 

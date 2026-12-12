@@ -329,6 +329,10 @@ void Recorder::EncoderLoop() {
         } else {
             ++withoutMeta_;
         }
+        const bool pfrm = !meta.empty();
+        int32_t roll, pitch;
+        if (config_.level && meta.size() + sizeof(mlv_elvl_hdr_t) <= config_.maxMetaBytes && config_.level(s.timestamp, roll, pitch))
+            Writer::level(roll, pitch, s.timeUs, meta);
         const Writer::Slot slot = writer_->layoutVideo(meta.size());
         const lj92::Image image{staging_[size_t(s.buffer)].data(), info.width, info.height, size_t(info.width), info.bitsPerPixel};
         const size_t bytes = failed_ ? 0 : encoder.encode(image, scratch.data() + slot.payloadOffset, maxFrame);
@@ -343,7 +347,7 @@ void Recorder::EncoderLoop() {
             e.ok = true;
             e.bytes = total;
             e.vidfAt = slot.vidfOffset;
-            if (!meta.empty()) e.pfrmNumberAt = recordBodyOffset(info.metaForm);
+            if (pfrm) e.pfrmNumberAt = recordBodyOffset(info.metaForm);
         }
         const uint64_t ns = uint64_t(SteadyNs() - t0);
         encodeNs_ += ns;

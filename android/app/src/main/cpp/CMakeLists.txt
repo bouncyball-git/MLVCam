@@ -12,7 +12,7 @@ set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)   # (the encoder is slow uno
 set(MLVCAM_TOOLS OFF CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../.. MLVCam)
 
-add_library(mlvcam_jni SHARED camera.cpp jni.cpp player.cpp player_audio.cpp sound_input.cpp)
+add_library(mlvcam_jni SHARED camera.cpp jni.cpp motion.cpp player.cpp player_audio.cpp sound_input.cpp)
 # (the version, Gradle's: the software named in the files)
 set(MLVCAM_VERSION "0.0.0" CACHE STRING "the app's version")
 target_compile_definitions(mlvcam_jni PRIVATE MLVCAM_VERSION="${MLVCAM_VERSION}")
