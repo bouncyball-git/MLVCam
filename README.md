@@ -46,8 +46,8 @@ Lantern's tools, and stills as **DNG**, which open in any raw developer.
   never corrupted. The expected MB/s and the minutes left are shown before you start.
 - The phone's metadata in every file: colour matrices, white balance per frame, black and white
   levels, noise profile and lens shading map.
-- The camera's tilt for every frame (roll and pitch from the gravity sensor), in Magic Lantern's
-  standard ELVL block.
+- With MLV 2.1, the camera's tilt for every frame (roll and pitch from the gravity sensor), in
+  Magic Lantern's standard ELVL block.
 
 ### Stills
 - The whole sensor frame as DNG, losslessly compressed, with the camera's colour calibration,
@@ -137,9 +137,10 @@ shading map. MLVCam stores them in two records of its own, **PCAM** (the camera,
 |---|---|---|
 | The file says | `v2.0` | `v2.1` |
 | The phone's records | inside `DEBG` blocks, which every MLV reader skips | as blocks of their own, `PCAM` and `PFRM` |
+| The camera's tilt (`ELVL`, each frame) | not written | written |
 | Opens in | every MLV reader: MLV App, `mlv_dump`, FFmpeg | only software that supports MLV 2.1 (none released yet); MLV App and FFmpeg don't read it |
 
-The picture and sound are the same in both: only where the phone's metadata sits differs. Use
+The picture and sound are the same in both: only the phone's metadata differs. Use
 **MLV 2.0**: MLV 2.1 is for software that supports it, and none is released yet. The records are defined in
 [doc/MLV-PHONE.md](doc/MLV-PHONE.md).
 

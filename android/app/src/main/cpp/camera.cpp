@@ -1341,10 +1341,13 @@ bool Camera::startRecording(const std::string& path, const RecordOptions& o, std
     cfg.file.splitBytes = o.splitBytes;
     cfg.file.open = o.open;
     cfg.metaWaitNs = 500'000'000;
-    // the tilt (ELVL), from the gravity sensor while the recorder lives (its encoders ask it)
-    auto motion = std::make_shared<Motion>(camera_.sensorOrientation, frontFacing_, timestampClock_);
-    if (motion->start())
-        cfg.level = [motion](int64_t t, int32_t& roll, int32_t& pitch) { return motion->levelAt(t, roll, pitch); };
+    // the tilt (ELVL), an MLV v2.1's alone: from the gravity sensor while the recorder lives (its
+    // encoders ask it)
+    if (o.nativeMeta) {
+        auto motion = std::make_shared<Motion>(camera_.sensorOrientation, frontFacing_, timestampClock_);
+        if (motion->start())
+            cfg.level = [motion](int64_t t, int32_t& roll, int32_t& pitch) { return motion->levelAt(t, roll, pitch); };
+    }
 
     auto rec = std::make_unique<Recorder>();
     if (!rec->start(path, cfg, error)) return false;

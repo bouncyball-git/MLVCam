@@ -164,7 +164,7 @@ values and where they come from.
 
 Each file starts with MLVI; the first file then has RAWI, RAWC, IDNT, EXPO, LENS, RTCI, WBAL, WAVI
 (if there is sound), VERS and PCAM; a NULL block pads the headers to the block alignment (4096
-bytes by default). Then frames, each a PFRM, an ELVL (below), a VIDF and a NULL block up to the block alignment,
+bytes by default). Then frames, each a PFRM, an ELVL (MLV v2.1 only: below), a VIDF and a NULL block up to the block alignment,
 and AUDF blocks, each with its NULL block. A VIDF ends at its frame data rounded up to 4 bytes, an
 AUDF exactly at its sound: readers take a block's bytes after `frameSpace` as the frame or the
 sound (Magic Lantern's mlv_lite pads frames inside the VIDF; padding in an AUDF would be heard). Splitting
@@ -173,9 +173,9 @@ does; `fileCount` is set in every file when the recording ends.
 
 ## The tilt: ELVL
 
-Magic Lantern's electronic level block (`mlv_elvl_hdr_t`, 24 bytes), one before each frame's VIDF,
-its timestamp the VIDF's: the phone's gravity sensor (else its accelerometer) at 50 Hz, the sample
-nearest the frame's sensor timestamp. Left out for a frame with none within half a second (the
+In an MLV v2.1 only (an MLV v2.0 has none): Magic Lantern's electronic level block
+(`mlv_elvl_hdr_t`, 24 bytes), one before each frame's VIDF, its timestamp the VIDF's: the phone's
+gravity sensor (else its accelerometer) at 50 Hz, the sample nearest the frame's sensor timestamp. Left out for a frame with none within half a second (the
 first frames, while the sensor starts) and on a phone with neither sensor.
 
 | Type | Field | |
