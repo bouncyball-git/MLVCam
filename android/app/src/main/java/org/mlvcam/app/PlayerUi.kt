@@ -548,12 +548,11 @@ class CentreTrack(context: Context) : android.graphics.drawable.Drawable() {
     @Deprecated("Drawable's") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }
 
-// The look over the data (the player's: every clip's and still's alike), on two tabs. Sliders, in
-// two columns (one, the second under it, if narrow): exposure (in tenths of a stop), contrast,
-// vibrance, saturation (-128 .. 128); blacks, whites, shadows, highlights (-100 .. 100). Wheels:
-// lift, gamma, gain and offset, each a colour (its puck, x and y: -100 .. 100 across the disc) and a
-// level (-100 .. 100). `values`: those 20 (the first column's 4, each wheel's x, y, level, then the
-// second column's 4); all 0: the data's own. A small card that floats: dragged anywhere by any of it but its sliders, wheels and buttons
+// The look over the data (the player's: every clip's and still's alike), on two tabs. Sliders:
+// exposure (in tenths of a stop), contrast, vibrance, saturation (-128 .. 128). Wheels: lift, gamma,
+// gain and offset, each a colour (its puck, x and y: -100 .. 100 across the disc) and a level
+// (-100 .. 100). `values`: those 16 (the sliders' 4, then each wheel's x, y, level); all 0: the data's
+// own. A small card that floats: dragged anywhere by any of it but its sliders, wheels and buttons
 // (`onDrag` each step's offset); a tap on a value, a double tap on a slider or a wheel puts it back
 // to 0, Reset the tab's all.
 class LookPanel(context: Context, values: IntArray, wheelsFirst: Boolean) : LinearLayout(context) {
@@ -564,13 +563,9 @@ class LookPanel(context: Context, values: IntArray, wheelsFirst: Boolean) : Line
     var wheels = wheelsFirst   // (the tab shown)
         private set
     private val values = values.copyOf(LOOK_VALUES)
-    // (each slider: its name, its span either way, its place in `values`)
-    private val ranges = listOf(Triple("Exposure", 30, 0), Triple("Contrast", 128, 1), Triple("Vibrance", 128, 2),
-        Triple("Saturation", 128, 3), Triple("Blacks", 100, 16), Triple("Whites", 100, 17), Triple("Shadows", 100, 18),
-        Triple("Highlights", 100, 19))
-    private val rows = ranges.map { (name, _, _) -> sliderRow(context, name, 68f) }
-    private val columns = List(2) { LinearLayout(context).apply { orientation = VERTICAL } }
-    private val sliders = LinearLayout(context).apply { orientation = HORIZONTAL }
+    private val ranges = listOf("Exposure" to 30, "Contrast" to 128, "Vibrance" to 128, "Saturation" to 128)
+    private val rows = ranges.map { (name, _) -> sliderRow(context, name, 68f) }
+    private val sliders = LinearLayout(context).apply { orientation = VERTICAL }
     private val wheelBox = LinearLayout(context).apply { orientation = HORIZONTAL; setPadding(0, dpi(4f), 0, dpi(2f)) }
     private val wheelViews = WHEEL_NAMES.mapIndexed { w, name ->
         ColorWheel(context, name).apply {
@@ -592,33 +587,14 @@ class LookPanel(context: Context, values: IntArray, wheelsFirst: Boolean) : Line
         }
     }
 
-    // (`i`: the slider's row)
-    private fun shown(i: Int) = values[ranges[i].third].let { v ->
+    private fun shown(i: Int) = values[i].let { v ->
         if (i == 0) String.format(Locale.US, if (v == 0) "0 EV" else "%+.1f EV", v / 10f) else if (v == 0) "0" else String.format(Locale.US, "%+d", v)
     }
 
     private fun set(i: Int, v: Int, bar: Boolean) {
-        values[ranges[i].third] = v
+        values[i] = v
         rows[i].second.text = shown(i)
         if (bar) rows[i].third.progress = v + ranges[i].second
-    }
-
-    // The sliders' columns side by side, or the second under the first
-    private fun sideBySide(two: Boolean) {
-        val want = if (two) HORIZONTAL else VERTICAL
-        if (sliders.orientation == want && sliders.childCount == 2) return
-        sliders.orientation = want
-        columns.forEachIndexed { i, c ->
-            c.layoutParams = (if (two) LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                else LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)).apply {
-                if (two && i == 1) marginStart = dpi(14f)
-            }
-        }
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        sideBySide(MeasureSpec.getSize(widthMeasureSpec) >= dpi(520f))
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     private fun showTab(w: Boolean) {
@@ -648,12 +624,12 @@ class LookPanel(context: Context, values: IntArray, wheelsFirst: Boolean) : Line
             minHeight = dpi(28f)
             background = panelDrawable(this, 14f, Look.PANEL)
             setOnClickListener {   // (the tab shown: its values)
-                val part = if (wheels) (4 until 16).toList() else ranges.map { it.third }
+                val part = if (wheels) 4 until LOOK_VALUES else ranges.indices
                 if (part.any { this@LookPanel.values[it] != 0 }) {
                     if (wheels) {
                         for (i in part) this@LookPanel.values[i] = 0
                         for (v in wheelViews) v.set(0, 0, 0)
-                    } else for (i in ranges.indices) set(i, 0, true)
+                    } else for (i in part) set(i, 0, true)
                     onChange?.invoke(this@LookPanel.values.copyOf())
                 }
             }
@@ -665,11 +641,10 @@ class LookPanel(context: Context, values: IntArray, wheelsFirst: Boolean) : Line
             val span = ranges[i].second
             bar.progressDrawable = CentreTrack(context)
             bar.max = 2 * span
-            val at = ranges[i].third
-            set(i, values[at].coerceIn(-span, span), true)
+            set(i, values[i].coerceIn(-span, span), true)
             bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(b: android.widget.SeekBar, p: Int, user: Boolean) {
-                    if (!user || p - span == this@LookPanel.values[at]) return
+                    if (!user || p - span == this@LookPanel.values[i]) return
                     set(i, p - span, false)
                     onChange?.invoke(this@LookPanel.values.copyOf())
                 }
@@ -677,13 +652,11 @@ class LookPanel(context: Context, values: IntArray, wheelsFirst: Boolean) : Line
                 override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
             })
             // (a tap on the value, a double tap on the slider: back to 0)
-            fun zero() { if (this@LookPanel.values[at] != 0) { set(i, 0, true); onChange?.invoke(this@LookPanel.values.copyOf()) } }
+            fun zero() { if (this@LookPanel.values[i] != 0) { set(i, 0, true); onChange?.invoke(this@LookPanel.values.copyOf()) } }
             value.setOnClickListener { zero() }
             bar.resetOnDoubleTap { zero() }
-            columns[i / 4].addView(line)
+            sliders.addView(line)
         }
-        for (c in columns) sliders.addView(c)
-        sideBySide(true)
         addView(sliders)
         for (v in wheelViews) wheelBox.addView(v, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(wheelBox)
@@ -710,15 +683,15 @@ class LookPanel(context: Context, values: IntArray, wheelsFirst: Boolean) : Line
     }
 
     companion object {
-        const val LOOK_VALUES = 20
+        const val LOOK_VALUES = 16
         val WHEEL_NAMES = listOf("Lift", "Gamma", "Gain", "Offset")
 
-        // The wheels' and the tones' values (LookPanel's 4 .. 19) as the native grade: lift, gamma's
-        // power, gain, offset, each R, G, B; then blacks, whites, shadows, highlights (-1 .. 1). A puck's colour: its direction a hue (clockwise from the top: red,
+        // The wheels' values (LookPanel's 4 .. 15) as the native grade: lift, gamma's power, gain,
+        // offset, each R, G, B. A puck's colour: its direction a hue (clockwise from the top: red,
         // yellow, green, cyan, blue, magenta, as the disc shows them), its distance how much; each
         // channel by the cosine to its hue (the three sum to 0: the level kept), the level to all
         fun grade(v: IntArray): FloatArray {
-            val out = FloatArray(16)
+            val out = FloatArray(12)
             for (w in 0 until 4) {
                 val x = v[4 + 3 * w] / 100.0
                 val y = v[5 + 3 * w] / 100.0
@@ -735,7 +708,6 @@ class LookPanel(context: Context, values: IntArray, wheelsFirst: Boolean) : Line
                     }.toFloat()
                 }
             }
-            for (t in 0 until 4) out[12 + t] = v[16 + t] / 100f   // (the tones: blacks, whites, shadows, highlights)
             return out
         }
     }

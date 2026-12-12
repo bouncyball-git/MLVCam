@@ -87,8 +87,7 @@ object Native {
     // `greyStops` under the clip; the look's exposure, contrast, saturation, vibrance as
     // playerLook's); stillClose when done. `opener`: a drive's.
     @JvmStatic external fun stillOpen(path: String, opener: FileOpener?): IntArray?
-    // grade: the wheels' and tones' (LookPanel.grade's 16: lift, gamma's power, gain, offset, each R, G, B;
-    // blacks, whites, shadows, highlights; null: none)
+    // grade: the wheels' (LookPanel.grade's 12: lift, gamma's power, gain, offset, each R, G, B; null: none)
     @JvmStatic external fun stillRender(id: Int, bitmap: android.graphics.Bitmap, display: Int, greyStops: Float, exposure: Float, contrast: Float,
                                         saturation: Float, vibrance: Float, grade: FloatArray?): Boolean
     @JvmStatic external fun stillClose(id: Int)

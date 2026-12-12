@@ -421,26 +421,6 @@ int main() {
             g.power[0] = g.power[1] = g.power[2] = 0.5f;
             CHECK(C(graded(g, Grey(greyAt)), 1) > C(pa[0], 1) + 30);
             std::printf("grade: grey %d, red gained %d, lifted black %d\n", C(pa[0], 1), red, C(v, 1));
-
-            // the tones: blacks up lifts the black (0.15 of white), whites down the white (to
-            // 0.85); shadows up the grey brighter, highlights down it darker, the clip kept
-            g = {};
-            g.blacks = 1;
-            const int black = C(graded(g, Grey(0)), 1);
-            CHECK(std::abs(black - 38) <= 2);
-            g = {};
-            g.whites = -1;
-            const int white = C(graded(g, clipped), 1);
-            CHECK(std::abs(white - 217) <= 2);
-            g = {};
-            g.shadows = 1;
-            const int shadows = C(graded(g, Grey(greyAt)), 1);
-            CHECK(shadows > C(pa[0], 1) + 15);
-            g = {};
-            g.highlights = -1;
-            CHECK(C(graded(g, Grey(greyAt)), 1) < C(pa[0], 1) - 10);
-            CHECK(C(graded(g, clipped), 1) == 255);
-            std::printf("tones: black %d, white %d, grey with shadows %d\n", black, white, shadows);
         }
     }
 
