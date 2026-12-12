@@ -607,7 +607,7 @@ int Camera::takeRawWindow(int seen, const std::function<void(const RawWindow&)>&
 // about 25 a second, 10 while recording): its cells gathered (a 2x2 cell every 4 pixels, from the
 // first red; the scopes alone, every 6: as many as fill them), each CFA position's black, the white
 // balance and the colour matrix as the latest result has them; the rest on the scopes' thread, in
-// four bands (one while recording: the recorder's cores its own). Busy: nothing (false)
+// four bands (two while recording: the recorder's cores mostly its own). Busy: nothing (false)
 bool Camera::Scopes(const uint16_t* px, size_t stride, bool all) {
     {
         std::lock_guard<std::mutex> lk(scopeMutex_);
@@ -676,7 +676,7 @@ bool Camera::Scopes(const uint16_t* px, size_t stride, bool all) {
     scopeSettings_.reversed = scopeReversed_;
     scopeSettings_.grey = scopeGrey_;
     scopeSettings_.step = 2;   // (the cells side by side)
-    scopeSettings_.threads = recording_ ? 1 : 4;
+    scopeSettings_.threads = recording_ ? 2 : 4;
     {
         std::lock_guard<std::mutex> lk(scopeMutex_);
         scopeBusy_ = true;
