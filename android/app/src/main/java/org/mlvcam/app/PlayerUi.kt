@@ -548,17 +548,44 @@ class CentreTrack(context: Context) : android.graphics.drawable.Drawable() {
     @Deprecated("Drawable's") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }
 
-// The look over the data (the player's: every clip's and still's alike): exposure (in tenths of a
-// stop), contrast, vibrance, saturation (-128 .. 128); all 0: the data's own. A small card that
-// floats: dragged anywhere by any of it but its sliders and buttons (`onDrag` each step's offset);
-// a tap on a value puts it back to 0, Reset all.
-class LookPanel(context: Context, values: IntArray) : LinearLayout(context) {
+// The look over the data (the player's: every clip's and still's alike), on two tabs. Sliders:
+// exposure (in tenths of a stop), contrast, vibrance, saturation (-128 .. 128). Wheels: lift, gamma,
+// gain and offset, each a colour (its puck, x and y: -100 .. 100 across the disc) and a level
+// (-100 .. 100). `values`: those 16 (the sliders' 4, then each wheel's x, y, level); all 0: the data's
+// own. A small card that floats: dragged anywhere by any of it but its sliders, wheels and buttons
+// (`onDrag` each step's offset); a tap on a value, a double tap on a slider or a wheel puts it back
+// to 0, Reset the tab's all.
+class LookPanel(context: Context, values: IntArray, wheels: Boolean) : LinearLayout(context) {
     var onChange: ((IntArray) -> Unit)? = null
     var onClose: (() -> Unit)? = null
     var onDrag: ((Float, Float) -> Unit)? = null
-    private val values = values.copyOf()
+    var onTab: ((Boolean) -> Unit)? = null   // (wheels or not: shown)
+    var wheels = wheels
+        private set
+    private val values = values.copyOf(LOOK_VALUES)
     private val ranges = listOf("Exposure" to 30, "Contrast" to 128, "Vibrance" to 128, "Saturation" to 128)
     private val rows = ranges.map { (name, _) -> sliderRow(context, name, 68f) }
+    private val sliders = LinearLayout(context).apply { orientation = VERTICAL }
+    private val wheelBox = LinearLayout(context).apply { orientation = HORIZONTAL; setPadding(0, dpi(4f), 0, dpi(2f)) }
+    private val wheelViews = WHEEL_NAMES.mapIndexed { w, name ->
+        ColorWheel(context, name).apply {
+            set(this@LookPanel.values[4 + 3 * w], this@LookPanel.values[5 + 3 * w], this@LookPanel.values[6 + 3 * w])
+            onChange = { x, y, level ->
+                this@LookPanel.values[4 + 3 * w] = x
+                this@LookPanel.values[5 + 3 * w] = y
+                this@LookPanel.values[6 + 3 * w] = level
+                this@LookPanel.onChange?.invoke(this@LookPanel.values.copyOf())
+            }
+        }
+    }
+    private val tabs = listOf("Sliders", "Wheels").mapIndexed { i, t ->
+        TextView(context).apply {
+            text = t; textSize = 12f; typeface = Look.SANS; gravity = Gravity.CENTER
+            setPadding(dpi(11f), 0, dpi(11f), 0)
+            minHeight = dpi(28f)
+            setOnClickListener { showTab(i == 1) }
+        }
+    }
 
     private fun shown(i: Int) = values[i].let { v ->
         if (i == 0) String.format(Locale.US, if (v == 0) "0 EV" else "%+.1f EV", v / 10f) else if (v == 0) "0" else String.format(Locale.US, "%+d", v)
@@ -570,6 +597,18 @@ class LookPanel(context: Context, values: IntArray) : LinearLayout(context) {
         if (bar) rows[i].third.progress = v + ranges[i].second
     }
 
+    private fun showTab(w: Boolean) {
+        wheels = w
+        tabs.forEachIndexed { i, t ->
+            val on = (i == 1) == w
+            t.setTextColor(if (on) Look.ON_TEXT else Look.TEXT)
+            t.background = panelDrawable(t, 14f, if (on) Look.ON else Look.PANEL)
+        }
+        sliders.visibility = if (w) GONE else VISIBLE
+        wheelBox.visibility = if (w) VISIBLE else GONE
+        onTab?.invoke(w)
+    }
+
     init {
         orientation = VERTICAL
         background = panelDrawable(this, 14f, 0xD9101214.toInt())
@@ -578,12 +617,17 @@ class LookPanel(context: Context, values: IntArray) : LinearLayout(context) {
         head.addView(TextView(context).apply {
             text = "Look"; textSize = 13f; typeface = Look.SANS_BOLD; setTextColor(Look.TEXT)
         }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        for (t in tabs) head.addView(t, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dpi(4f) })
         head.addView(TextView(context).apply {
             text = "Reset"; textSize = 12f; typeface = Look.SANS_BOLD; setTextColor(Look.TEXT)
-            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
-            setOnClickListener {
-                if (this@LookPanel.values.any { it != 0 }) {
-                    for (i in ranges.indices) set(i, 0, true)
+            setPadding(dpi(8f), dpi(6f), dpi(8f), dpi(6f))
+            setOnClickListener {   // (the tab shown: its values)
+                val part = if (wheels) 4 until LOOK_VALUES else ranges.indices
+                if (part.any { this@LookPanel.values[it] != 0 }) {
+                    if (wheels) {
+                        for (i in part) this@LookPanel.values[i] = 0
+                        for (v in wheelViews) v.set(0, 0, 0)
+                    } else for (i in part) set(i, 0, true)
                     onChange?.invoke(this@LookPanel.values.copyOf())
                 }
             }
@@ -609,8 +653,12 @@ class LookPanel(context: Context, values: IntArray) : LinearLayout(context) {
             fun zero() { if (this@LookPanel.values[i] != 0) { set(i, 0, true); onChange?.invoke(this@LookPanel.values.copyOf()) } }
             value.setOnClickListener { zero() }
             bar.resetOnDoubleTap { zero() }
-            addView(line)
+            sliders.addView(line)
         }
+        addView(sliders)
+        for (v in wheelViews) wheelBox.addView(v, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(wheelBox)
+        showTab(wheels)
         // (dragged by what's left: the title, the names, the card's edge; the point under the
         // finger stays under it)
         val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
@@ -629,6 +677,170 @@ class LookPanel(context: Context, values: IntArray) : LinearLayout(context) {
                 }
             }
             true
+        }
+    }
+
+    companion object {
+        const val LOOK_VALUES = 16
+        val WHEEL_NAMES = listOf("Lift", "Gamma", "Gain", "Offset")
+
+        // The wheels' values (LookPanel's 4 .. 15) as the native grade: lift, gamma's power, gain,
+        // offset, each R, G, B. A puck's colour: its direction a hue (clockwise from the top: red,
+        // yellow, green, cyan, blue, magenta, as the disc shows them), its distance how much; each
+        // channel by the cosine to its hue (the three sum to 0: the level kept), the level to all
+        fun grade(v: IntArray): FloatArray {
+            val out = FloatArray(12)
+            for (w in 0 until 4) {
+                val x = v[4 + 3 * w] / 100.0
+                val y = v[5 + 3 * w] / 100.0
+                val level = v[6 + 3 * w] / 100.0
+                val r = minOf(1.0, kotlin.math.hypot(x, y))
+                val hue = kotlin.math.atan2(x, -y)   // (clockwise from the top)
+                for (c in 0 until 3) {
+                    val d = r * kotlin.math.cos(hue - c * 2 * Math.PI / 3)
+                    out[3 * w + c] = when (w) {
+                        0 -> 0.25 * level + 0.2 * d                          // lift: the black's value
+                        1 -> Math.pow(2.0, -(0.8 * level + 0.5 * d))         // gamma: a power (under 1: brighter)
+                        2 -> Math.pow(2.0, level + 0.5 * d)                  // gain: the white's, ±1 stop
+                        else -> 0.2 * level + 0.1 * d                        // offset: added
+                    }.toFloat()
+                }
+            }
+            return out
+        }
+    }
+}
+
+// A colour wheel (the look's): its name; a disc of the hues (red at the top, clockwise to yellow,
+// green, cyan, blue, magenta; grey in the middle), a puck dragged on it (as far as the finger goes,
+// from where it was: no jump as it's touched; within the disc); its level on a slider under it.
+// A double tap on the disc: the puck back to the middle; on the slider: the level to 0.
+class ColorWheel(context: Context, name: String) : LinearLayout(context) {
+    var onChange: ((Int, Int, Int) -> Unit)? = null
+    private var puckX = 0
+    private var puckY = 0
+    private var level = 0
+    private val disc = Disc(context)
+    private val bar = android.widget.SeekBar(context).apply {
+        progressDrawable = CentreTrack(context)
+        thumbTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+        max = 200
+        setPadding(dpi(10f), 0, dpi(10f), 0)
+    }
+    private val label = TextView(context).apply {
+        text = name; textSize = 11.5f; typeface = Look.SANS; setTextColor(Look.TEXT); gravity = Gravity.CENTER
+    }
+    private val value = TextView(context).apply {
+        textSize = 10.5f; typeface = Look.SANS; fontFeatureSettings = "tnum"; setTextColor(Look.DIM); gravity = Gravity.CENTER
+    }
+
+    init {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        addView(label)
+        addView(disc, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(bar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(30f)))
+        addView(value)
+        bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: android.widget.SeekBar, p: Int, user: Boolean) {
+                if (!user || p - 100 == level) return
+                level = p - 100
+                show()
+                onChange?.invoke(puckX, puckY, level)
+            }
+            override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+            override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+        })
+        bar.resetOnDoubleTap { if (level != 0) { level = 0; bar.progress = 100; show(); onChange?.invoke(puckX, puckY, level) } }
+        value.setOnClickListener { if (level != 0) { level = 0; bar.progress = 100; show(); onChange?.invoke(puckX, puckY, level) } }
+    }
+
+    fun set(px: Int, py: Int, l: Int) {
+        puckX = px.coerceIn(-100, 100); puckY = py.coerceIn(-100, 100); level = l.coerceIn(-100, 100)
+        bar.progress = level + 100
+        show()
+    }
+
+    private fun show() {
+        value.text = if (level == 0) "0" else String.format(Locale.US, "%+d", level)
+        disc.invalidate()
+    }
+
+    private inner class Disc(context: Context) : View(context) {
+        private val hues = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val grey = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x66FFFFFF; strokeWidth = dp(1f) }
+        private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt(); strokeWidth = dp(1f) }
+        private val puck = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFFFFFFF.toInt(); strokeWidth = dp(2f) }
+        private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        private var lastX = 0f
+        private var lastY = 0f
+        private var fx = 0f   // (the puck as the finger has it: fractions, unrounded)
+        private var fy = 0f
+        private val taps = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (puckX != 0 || puckY != 0) { puckX = 0; puckY = 0; show(); onChange?.invoke(puckX, puckY, level) }
+                return true
+            }
+        })
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = MeasureSpec.getSize(widthMeasureSpec)
+            val side = minOf(w, dpi(96f))
+            setMeasuredDimension(w, side)
+        }
+
+        private fun radius() = minOf(width, height) / 2f - dp(4f)
+
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+            val cx = w / 2f
+            val cy = h / 2f
+            val colors = intArrayOf(0xFFE04848.toInt(), 0xFFE0D048.toInt(), 0xFF48C048.toInt(), 0xFF48C8D8.toInt(),
+                0xFF4868E0.toInt(), 0xFFD048D0.toInt(), 0xFFE04848.toInt())
+            hues.shader = android.graphics.SweepGradient(cx, cy, colors, null).apply {
+                setLocalMatrix(android.graphics.Matrix().apply { setRotate(-90f, cx, cy) })   // (red at the top)
+            }
+            val r = maxOf(1f, radius())
+            grey.shader = android.graphics.RadialGradient(cx, cy, r, intArrayOf(0xFF606060.toInt(), 0x00606060), null,
+                android.graphics.Shader.TileMode.CLAMP)
+        }
+
+        override fun onDraw(c: Canvas) {
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = radius()
+            hues.alpha = 0xB0
+            c.drawCircle(cx, cy, r, hues)
+            c.drawCircle(cx, cy, r, grey)
+            c.drawCircle(cx, cy, r, ring)
+            c.drawLine(cx - dp(4f), cy, cx + dp(4f), cy, mark)
+            c.drawLine(cx, cy - dp(4f), cx, cy + dp(4f), mark)
+            val px = cx + puckX / 100f * r
+            val py = cy + puckY / 100f * r
+            if (puckX != 0 || puckY != 0) c.drawLine(cx, cy, px, py, mark)
+            c.drawCircle(px, py, dp(6f), puck)
+        }
+
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            taps.onTouchEvent(e)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = e.x; lastY = e.y; fx = puckX / 100f; fy = puckY / 100f
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val r = maxOf(1f, radius())
+                    fx += (e.x - lastX) / r
+                    fy += (e.y - lastY) / r
+                    lastX = e.x; lastY = e.y
+                    val d = kotlin.math.hypot(fx, fy)
+                    if (d > 1) { fx /= d; fy /= d }
+                    val nx = (fx * 100).roundToInt()
+                    val ny = (fy * 100).roundToInt()
+                    if (nx != puckX || ny != puckY) { puckX = nx; puckY = ny; show(); onChange?.invoke(puckX, puckY, level) }
+                }
+            }
+            return true
         }
     }
 }

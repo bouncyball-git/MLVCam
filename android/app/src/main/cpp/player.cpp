@@ -289,6 +289,7 @@ std::shared_ptr<const scope::Result> RawScopes(const uint16_t* raw, int width, i
     if (adjust) {
         const play::Adjust& a = *adjust;
         s.saturation = a.saturation, s.vibrance = a.vibrance, s.contrast = a.contrast, s.exposure = a.exposure;
+        s.grade = a.grade;
         play::Look shown = l;
         play::setDisplay(shown, display, grey, a);
         develop = std::make_unique<Picture>(shown);
@@ -521,9 +522,7 @@ void Player::seek(int frame) {
 void Player::setLook(const play::Adjust& a) {
     {
         std::lock_guard<std::mutex> lk(mutex_);
-        if (a.exposure == look_.exposure && a.contrast == look_.contrast && a.saturation == look_.saturation &&
-            a.vibrance == look_.vibrance)
-            return;
+        if (a == look_) return;
         look_ = a;
         ++lookGen_;
         if (scopeKey_ & kScopeLook) {   // (the picture's scopes: made again with the look's generation)

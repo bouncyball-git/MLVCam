@@ -845,17 +845,42 @@ static mlvcam::play::Display StillDisplay(int display) {
 // A still stillOpen read, let go
 JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_stillClose(JNIEnv*, jclass, jint id) { TakeStill(id); }
 
+}  // extern "C"
+
+namespace {
+
+// The wheels' grade from Java's 12 floats: lift, gamma's power, gain, offset, each R, G, B (null or
+// short: none)
+mlvcam::color::Grade GradeOf(JNIEnv* env, jfloatArray a) {
+    mlvcam::color::Grade g;
+    if (!a || env->GetArrayLength(a) < 12) return g;
+    float v[12];
+    env->GetFloatArrayRegion(a, 0, 12, v);
+    for (int c = 0; c < 3; ++c) {
+        g.lift[c] = std::clamp(v[c], -1.0f, 1.0f);
+        g.power[c] = std::clamp(v[3 + c], 0.1f, 10.0f);
+        g.gain[c] = std::clamp(v[6 + c], 0.0f, 8.0f);
+        g.offset[c] = std::clamp(v[9 + c], -1.0f, 1.0f);
+    }
+    return g;
+}
+
+}  // namespace
+
+extern "C" {
+
 // The still's scopes (its raw data, as a clip's): `what` (scope's), middle grey `greyStops` under
 // the clip; `look`: the picture's values with the look (as stillRender's for `display`), else the
 // raw's. Into `data` and `info` as playerTakeScopes; false: no still
 JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillScopes(JNIEnv* env, jclass, jint id, jint what, jint display, jfloat greyStops, jboolean look,
                                                                   jfloat exposure, jfloat contrast, jfloat saturation, jfloat vibrance,
-                                                                  jintArray data, jintArray info) {
+                                                                  jfloatArray grade, jintArray data, jintArray info) {
     OpenStill o = FindStill(id);
     if (!o.still) return JNI_FALSE;
     const mlvcam::dng::RawStill* s = o.still.get();
     mlvcam::play::Adjust a;
     a.exposure = exposure, a.contrast = contrast, a.saturation = saturation, a.vibrance = vibrance;
+    a.grade = GradeOf(env, grade);
     auto r = mlvcam::app::RawScopes(s->raw.data(), s->width, s->height, o.look, &s->frame, s->rotation, what, greyStops, look ? &a : nullptr,
                                     StillDisplay(display));
     if (!r) return JNI_FALSE;
@@ -872,13 +897,15 @@ JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillScopes(JNIEnv* env, j
 // `greyStops` under the clip, and a look over the data (exposure in stops; contrast, saturation 1
 // and vibrance 0: none). Kept for another, till stillClose.
 JNIEXPORT jboolean JNICALL Java_org_mlvcam_app_Native_stillRender(JNIEnv* env, jclass, jint id, jobject bitmap, jint display, jfloat greyStops,
-                                                                  jfloat exposure, jfloat contrast, jfloat saturation, jfloat vibrance) {
+                                                                  jfloat exposure, jfloat contrast, jfloat saturation, jfloat vibrance,
+                                                                  jfloatArray grade) {
     OpenStill o = FindStill(id);
     if (!o.still) return Fail("no still read");
     const mlvcam::dng::RawStill* s = o.still.get();
     mlvcam::play::Look look = o.look;
     mlvcam::play::Adjust a;
     a.exposure = exposure, a.contrast = contrast, a.saturation = saturation, a.vibrance = vibrance;
+    a.grade = GradeOf(env, grade);
     const mlvcam::play::Display d = StillDisplay(display);
     mlvcam::play::setDisplay(look, d, greyStops, a);
     int w = 0, h = 0;
@@ -1181,11 +1208,13 @@ JNIEXPORT jint JNICALL Java_org_mlvcam_app_Native_playerTakeScopes(JNIEnv* env, 
 }
 
 // The sound's volume (a gain: 1 as recorded, above 1 a boost) and mute
-// A look over the data: exposure (stops), contrast, saturation (1: none), vibrance (0: none)
-JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerLook(JNIEnv*, jclass, jint id, jfloat exposure, jfloat contrast, jfloat saturation,
-                                                            jfloat vibrance) {
+// A look over the data: exposure (stops), contrast, saturation (1: none), vibrance (0: none); the
+// wheels' grade (GradeOf's 12 floats; null: none)
+JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_playerLook(JNIEnv* env, jclass, jint id, jfloat exposure, jfloat contrast, jfloat saturation,
+                                                            jfloat vibrance, jfloatArray grade) {
     mlvcam::play::Adjust a;
     a.exposure = exposure, a.contrast = contrast, a.saturation = saturation, a.vibrance = vibrance;
+    a.grade = GradeOf(env, grade);
     if (auto p = PlayerOf(id)) p->setLook(a);
 }
 

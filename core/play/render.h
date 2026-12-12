@@ -9,9 +9,11 @@
 // screen can show it (setDisplay). The player's (and its tests').
 #pragma once
 
+#include "color/grade.h"
 #include "mlv/mlv_phone.h"
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace mlvcam::play {
@@ -29,11 +31,18 @@ enum class Display { Srgb, Sdr, P3, Hlg };
 
 // A look over the data (the player's): exposure, contrast (the brightest channel's power round middle
 // grey: 1 none, over 1 more), saturation (about the luminance: 1 none), vibrance (more saturation
-// the less a colour has: 0 none; the strong ones kept from the gamut's edge)
+// the less a colour has: 0 none; the strong ones kept from the gamut's edge); the wheels' grade
+// (lift, gamma, gain, offset: on the encoded values, last)
 struct Adjust {
     float exposure = 0;   // stops: the whole picture brighter (over 0) or darker, before the rest
     float contrast = 1, saturation = 1, vibrance = 0;
+    color::Grade grade;
+    // (the sliders' part: the grade apart)
     bool neutral() const { return exposure == 0 && contrast == 1 && saturation == 1 && vibrance == 0; }
+    bool operator==(const Adjust& o) const {
+        return exposure == o.exposure && contrast == o.contrast && saturation == o.saturation && vibrance == o.vibrance &&
+               grade == o.grade;
+    }
 };
 inline bool tenBits(Display d) { return d == Display::P3 || d == Display::Hlg; }
 
@@ -56,6 +65,9 @@ struct Look {
     // colours, its weights here); the contrast folded into the gains, from 0 (knee 0)
     float saturation = 1, vibrance = 0;
     float luma[3] = {0, 0, 0};
+    // the wheels' grade (setDisplay's): the encoding's table for each channel, R's, G's and B's
+    // back to back, graded (none: the screen's own, alike)
+    std::shared_ptr<const std::vector<uint16_t>> graded;
 };
 
 // A pixel as the picture has it, in floats (the scopes' Look): white-balanced camera RGB of the

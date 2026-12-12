@@ -83,8 +83,9 @@ Lantern's tools, and stills as **DNG**, which open in any raw developer.
   paused, pinch to zoom.
 - The player and the browser's thumbnails show everything the recording holds, as well as your
   screen can: in HDR on an HDR screen, in wide colour on a wide-colour one, chosen by itself.
-- A look over the picture: exposure, contrast, vibrance and saturation, one for the clips and one
-  for the stills, without touching the files. The scopes, on clips and stills alike, show either the
+- A look over the picture: sliders for exposure, contrast, vibrance and saturation, and colour
+  wheels for lift, gamma, gain and offset; one for the clips and one for the stills, without
+  touching the files. The scopes, on clips and stills alike, show either the
   raw data or the picture as you see it.
 - A user's guide in the app (**Help**), offline.
 

@@ -61,35 +61,39 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
     // the look: its panel (lit while any of it isn't 0)
     private val lookButton by lazy { IconButton(this, Glyph.LOOK, small).apply { isToggle = true; contentDescription = "look" } }
 
-    // --- the look over the data: global (every clip's and still's), kept; the sliders' values:
-    // exposure in tenths of a stop, contrast, vibrance, saturation -128 .. 128; all 0 the data's own ---
+    // --- the look over the data: global (every clip's and still's), kept; LookPanel's values: the
+    // sliders' (exposure in tenths of a stop, contrast, vibrance, saturation -128 .. 128), then the
+    // wheels' (lift, gamma, gain, offset: x, y, level -100 .. 100); all 0 the data's own ---
 
     // (the clips' look and the stills' apart)
     private val lookKeys by lazy {
-        val keys = arrayOf("lookExposure", "lookContrast", "lookVibrance", "lookSaturation")
-        if (isStill) Array(4) { "still" + keys[it].replaceFirstChar { c -> c.uppercase() } } else keys
+        val keys = arrayOf("lookExposure", "lookContrast", "lookVibrance", "lookSaturation") +
+            LookPanel.WHEEL_NAMES.flatMap { w -> listOf("X", "Y", "Level").map { "look$w$it" } }
+        if (isStill) Array(keys.size) { "still" + keys[it].replaceFirstChar { c -> c.uppercase() } } else keys
     }
-    private val look by lazy { IntArray(4) { prefs.getInt(lookKeys[it], 0) } }
+    private val look by lazy { IntArray(LookPanel.LOOK_VALUES) { prefs.getInt(lookKeys[it], 0) } }
     private var lookPanel: LookPanel? = null
     private var lookBack: Any? = null   // (the OnBackInvokedCallback while it's open, API 33+)
     // (middle grey where the camera put it: Assist's setting, as the scopes)
     private val greyStops by lazy { Assist.GREY_AT[prefs.getInt("grey", 1).coerceIn(0, Assist.GREY_AT.size - 1)] }
 
     // (the native look: exposure in stops; contrast a power, each 100 twice or half (128: 2.4 or
-    // 0.41); saturation and vibrance +1 each 100 up (128: +1.28), down to none (-1) at -128)
+    // 0.41); saturation and vibrance +1 each 100 up (128: +1.28), down to none (-1) at -128; then the
+    // wheels' grade, 12 (LookPanel.grade: gradeOf))
     private fun lookArgs(): FloatArray {
         fun more(v: Int) = if (v >= 0) v / 100f else v / 128f
-        return floatArrayOf(look[0] / 10f, Math.pow(2.0, look[1] / 100.0).toFloat(), 1 + more(look[3]), more(look[2]))
+        return floatArrayOf(look[0] / 10f, Math.pow(2.0, look[1] / 100.0).toFloat(), 1 + more(look[3]), more(look[2])) + LookPanel.grade(look)
     }
+    private fun gradeOf(a: FloatArray) = a.copyOfRange(4, 16)
 
     private fun applyLook(id: Int) {
         val a = lookArgs()
-        Native.playerLook(id, a[0], a[1], a[2], a[3])
+        Native.playerLook(id, a[0], a[1], a[2], a[3], gradeOf(a))
     }
 
     private fun lookChanged(v: IntArray) {
         v.copyInto(look)
-        prefs.edit().apply { for (i in 0 until 4) putInt(lookKeys[i], look[i]) }.apply()
+        prefs.edit().apply { for (i in look.indices) putInt(lookKeys[i], look[i]) }.apply()
         lookButton.on = look.any { it != 0 }
         if (opened) applyLook(playerId)
         renderStill()
@@ -98,18 +102,22 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private fun openLook() {
         if (lookPanel != null) return
-        val panel = LookPanel(this, look).apply {
+        val panel = LookPanel(this, look, prefs.getBoolean("lookWheels", false)).apply {
             onChange = { lookChanged(it) }
             onClose = { closeLook() }
             onDrag = { dx, dy -> lookTx += dx; lookTy += dy; placeLook() }
+            // (the wheels wider: four across)
+            onTab = { w ->
+                prefs.edit().putBoolean("lookWheels", w).apply()
+                (layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.width = lookWidth(w); layoutParams = lp }
+            }
         }
         lookPanel = panel
         lookButton.on = true
         // (it floats where it was left (kept); at first at the bottom right, over the controls)
         lookTx = prefs.getFloat("lookX", Float.NaN)
         lookTy = prefs.getFloat("lookY", Float.NaN)
-        root.addView(panel, FrameLayout.LayoutParams(minOf(dpi(320f), root.width - 2 * (sideInset + dpi(10f))),
-            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        root.addView(panel, FrameLayout.LayoutParams(lookWidth(panel.wheels), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
         panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeLook() }
         panel.alpha = 0f
         panel.animate().alpha(1f).setDuration(150).start()
@@ -131,6 +139,9 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         panel.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(panel) }.start()
         poke()
     }
+
+    // The look card's width: the sliders' 320 dp, the wheels' 440; within the screen's margins
+    private fun lookWidth(wheels: Boolean) = minOf(dpi(if (wheels) 440f else 320f), root.width - 2 * (sideInset + dpi(10f)))
 
     // The look's card where it was dragged to (NaN: not yet: the bottom right, over the controls),
     // within the margins
@@ -170,7 +181,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         Thread {
             val d = IntArray(stillScopeData.size)
             val info = IntArray(5)
-            val ok = Native.stillScopes(id, what, stillScreen, greyStops, look, a[0], a[1], a[2], a[3], d, info)
+            val ok = Native.stillScopes(id, what, stillScreen, greyStops, look, a[0], a[1], a[2], a[3], gradeOf(a), d, info)
             ui.post {
                 stillScopeBusy = false
                 if (ok) { d.copyInto(stillScopeData); info.copyInto(stillScopeInfo); ++stillScopeSeq }
@@ -201,7 +212,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         stillBusy = true
         val a = lookArgs()
         Thread {
-            Native.stillRender(id, b, stillScreen, greyStops, a[0], a[1], a[2], a[3])
+            Native.stillRender(id, b, stillScreen, greyStops, a[0], a[1], a[2], a[3], gradeOf(a))
             ui.post {
                 stillBusy = false
                 stillImage?.invalidate()
@@ -905,7 +916,7 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
             val ours = size?.let { s ->
                 // (no memory for it: Android's decoder, smaller)
                 val b = stillBitmapFor(s[0], s[1])
-                if (b != null && Native.stillRender(s[2], b, stillScreen, greyStops, a[0], a[1], a[2], a[3])) b
+                if (b != null && Native.stillRender(s[2], b, stillScreen, greyStops, a[0], a[1], a[2], a[3], gradeOf(a))) b
                 else { Native.stillClose(s[2]); null }
             }
             if (ours == null) android.util.Log.i("MLVCam", "still $name: Android's decoder (${Native.lastError()})")

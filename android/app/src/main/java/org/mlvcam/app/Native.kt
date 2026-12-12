@@ -87,13 +87,14 @@ object Native {
     // `greyStops` under the clip; the look's exposure, contrast, saturation, vibrance as
     // playerLook's); stillClose when done. `opener`: a drive's.
     @JvmStatic external fun stillOpen(path: String, opener: FileOpener?): IntArray?
+    // grade: the wheels' (LookPanel.grade's 12: lift, gamma's power, gain, offset, each R, G, B; null: none)
     @JvmStatic external fun stillRender(id: Int, bitmap: android.graphics.Bitmap, display: Int, greyStops: Float, exposure: Float, contrast: Float,
-                                        saturation: Float, vibrance: Float): Boolean
+                                        saturation: Float, vibrance: Float, grade: FloatArray?): Boolean
     @JvmStatic external fun stillClose(id: Int)
     // the still's scopes (`what`: scope's; `look`: the picture's values with the look, else the
     // raw's) into data and info as playerTakeScopes; false: none
     @JvmStatic external fun stillScopes(id: Int, what: Int, display: Int, greyStops: Float, look: Boolean, exposure: Float, contrast: Float,
-                                        saturation: Float, vibrance: Float, data: IntArray, info: IntArray): Boolean
+                                        saturation: Float, vibrance: Float, grade: FloatArray?, data: IntArray, info: IntArray): Boolean
     // A recording's or a still's information: lines "#Section" and "label\tvalue"
     @JvmStatic external fun fileInfo(path: String, opener: FileOpener?): String
     @JvmStatic external fun playerText(id: Int): String   // codec, camera and MLVI's version ("v2.0"), a line each
@@ -112,7 +113,7 @@ object Native {
     // last call, after the volume {channels (0: none), dBFS L, R, L clipped (1), R clipped}
     @JvmStatic external fun playerVolume(id: Int, gain: Float, muted: Boolean)
     // a look over the data: exposure (stops), contrast, saturation (1: none), vibrance (0: none)
-    @JvmStatic external fun playerLook(id: Int, exposure: Float, contrast: Float, saturation: Float, vibrance: Float)
+    @JvmStatic external fun playerLook(id: Int, exposure: Float, contrast: Float, saturation: Float, vibrance: Float, grade: FloatArray?)
     @JvmStatic external fun playerPeaks(id: Int): DoubleArray
     @JvmStatic external fun soundMeter(): DoubleArray   // {channels, dB left, dB right}: peaks since the last call
     @JvmStatic external fun status(): DoubleArray

@@ -371,7 +371,9 @@ void Sample(const Frame& f, const Settings& s, Result& out) {
                 // picture's highlights roll off, not each channel clipped: that bends to yellow)
                 const float top = std::max(sr, std::max(sg, sb));
                 if (top > 1) sr /= top, sg /= top, sb /= top;
-                const float pr = curve(sr), pg = curve(sg), pb = curve(sb);
+                float pr = curve(sr), pg = curve(sg), pb = curve(sb);
+                if (!s.grade.neutral())
+                    pr = float(s.grade.apply(0, pr)), pg = float(s.grade.apply(1, pg)), pb = float(s.grade.apply(2, pb));
                 const float py = 0.2126f * pr + 0.7152f * pg + 0.0722f * pb;
                 const float u = (pb - py) / 1.8556f, w = (pr - py) / 1.5748f;   // (Cb, Cr: each -0.5 .. 0.5)
                 const int vx = std::clamp(int((u + 0.5f) * kVec), 0, kVec - 1);

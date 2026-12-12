@@ -387,6 +387,41 @@ int main() {
             CHECK(at(b) >= (ten ? 1000 : 254));
             std::printf("finished %s: shadow %d (plain %d), clip %d\n", ten ? "hlg" : "sdr", shadow, plainShadow, at(b));
         }
+
+        // the wheels' grade (on the encoded values, each channel alone): neutral changes nothing;
+        // gain on red alone: red brighter, green and blue as they were; lift: black lifted; offset
+        // down: darker; gamma's power under 1: the middle brighter
+        {
+            play::Look plain = play::makeLook(cam, &f, W, H, 10);
+            play::setDisplay(plain, play::Display::Sdr, -3.5f);
+            std::vector<uint32_t> pa(out.size()), b(out.size());
+            play::renderHalf(Grey(greyAt).data(), W, H, plain, pa.data(), W / 2);
+            auto graded = [&](const color::Grade& g, const std::vector<uint16_t>& raw) {
+                play::Look l = play::makeLook(cam, &f, W, H, 10);
+                play::Adjust a;
+                a.grade = g;
+                play::setDisplay(l, play::Display::Sdr, -3.5f, a);
+                play::renderHalf(raw.data(), W, H, l, b.data(), W / 2);
+                return b[0];
+            };
+            color::Grade g;
+            CHECK(graded(g, Grey(greyAt)) == pa[0]);
+            g.gain[0] = 1.5f;
+            uint32_t v = graded(g, Grey(greyAt));
+            const int red = C(v, 0);
+            CHECK(C(v, 0) > C(pa[0], 0) + 20 && C(v, 1) == C(pa[0], 1) && C(v, 2) == C(pa[0], 2));
+            g = {};
+            g.lift[0] = g.lift[1] = g.lift[2] = 0.2f;
+            v = graded(g, Grey(0));
+            CHECK(std::abs(C(v, 1) - 51) <= 2);
+            g = {};
+            g.offset[0] = g.offset[1] = g.offset[2] = -0.1f;
+            CHECK(std::abs(C(graded(g, Grey(greyAt)), 1) - (C(pa[0], 1) - 26)) <= 1);
+            g = {};
+            g.power[0] = g.power[1] = g.power[2] = 0.5f;
+            CHECK(C(graded(g, Grey(greyAt)), 1) > C(pa[0], 1) + 30);
+            std::printf("grade: grey %d, red gained %d, lifted black %d\n", C(pa[0], 1), red, C(v, 1));
+        }
     }
 
     // the Developer: the picture's values as floats, grey where the screen has it (SDR: 18%,

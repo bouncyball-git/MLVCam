@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #include <utility>
 
 #if defined(__aarch64__)
@@ -86,15 +87,37 @@ double HlgInverse(double s) { return s <= 0.5 ? s * s / 3 : (std::exp((s - kHlgC
 // The screens' encodings: linear 0..1 in kSteps steps to 8 or 10 bits (finer than the curve's
 // 4096: HLG's start is steep, and a 10-bit raw's darkest values a step apart there)
 constexpr int kSteps = 16384;
+double SrgbEncode(double v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055; }
 const uint16_t* Encoding(Display d) {
     auto make = [](double (*f)(double), int top) {
         std::vector<uint16_t> t(kSteps + 1);
         for (int i = 0; i <= kSteps; ++i) t[size_t(i)] = uint16_t(std::lround(std::clamp(f(double(i) / kSteps), 0.0, 1.0) * top));
         return t;
     };
-    static double (*const srgb)(double) = [](double v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055; };
-    static const std::vector<uint16_t> s8 = make(srgb, 255), s10 = make(srgb, 1023), h10 = make(Hlg, 1023);
+    static const std::vector<uint16_t> s8 = make(SrgbEncode, 255), s10 = make(SrgbEncode, 1023), h10 = make(Hlg, 1023);
     return d == Display::Sdr ? s8.data() : d == Display::P3 ? s10.data() : h10.data();
+}
+
+// A screen's encoding with the wheels' grade after it: a table per channel (R, G, B back to back).
+// The last ones made kept: the player makes a look for every frame, the grade the same.
+std::shared_ptr<const std::vector<uint16_t>> Graded(Display d, const color::Grade& grade) {
+    static std::mutex m;
+    static Display lastD = Display::Srgb;
+    static color::Grade lastGrade;
+    static std::shared_ptr<const std::vector<uint16_t>> last;
+    std::lock_guard<std::mutex> lk(m);
+    if (last && lastD == d && lastGrade == grade) return last;
+    const int top = tenBits(d) ? 1023 : 255;
+    double (*const f)(double) = d == Display::Hlg ? Hlg : SrgbEncode;
+    auto t = std::make_shared<std::vector<uint16_t>>(size_t(3) * (kSteps + 1));
+    for (int i = 0; i <= kSteps; ++i) {
+        const double e = std::clamp(f(double(i) / kSteps), 0.0, 1.0);
+        for (int c = 0; c < 3; ++c) (*t)[size_t(c) * (kSteps + 1) + size_t(i)] = uint16_t(std::lround(grade.apply(c, e) * top));
+    }
+    lastD = d;
+    lastGrade = grade;
+    last = t;
+    return last;
 }
 
 constexpr int kShoulderSteps = 1024;
@@ -104,21 +127,24 @@ constexpr int kShoulderSteps = 1024;
 class Encoder {
 public:
     explicit Encoder(const Look& l)
-        : t_(Encoding(l.display)), ten_(tenBits(l.display)), knee_(l.knee), top_(l.top), g_(l.shoulder.data()),
+        : t_{l.graded ? l.graded->data() : Encoding(l.display), l.graded ? l.graded->data() + (kSteps + 1) : Encoding(l.display),
+             l.graded ? l.graded->data() + 2 * (kSteps + 1) : Encoding(l.display)},
+          ten_(tenBits(l.display)), knee_(l.knee), top_(l.top), g_(l.shoulder.data()),
           per_(l.shoulder.size() > 1 ? float(l.shoulder.size() - 1) / (l.top - l.knee) : 0), sat_(l.saturation),
           vib_(l.vibrance), y_{l.luma[0], l.luma[1], l.luma[2]} {}
     uint32_t operator()(float r, float g, float b) const {
         Shape(r, g, b);
-        const uint32_t R = t_[int((r < 1 ? r : 1) * kSteps)], G = t_[int((g < 1 ? g : 1) * kSteps)], B = t_[int((b < 1 ? b : 1) * kSteps)];
+        const uint32_t R = t_[0][int((r < 1 ? r : 1) * kSteps)], G = t_[1][int((g < 1 ? g : 1) * kSteps)],
+                       B = t_[2][int((b < 1 ? b : 1) * kSteps)];
         return ten_ ? R | G << 10 | B << 20 | 3u << 30 : R | G << 8 | B << 16 | 0xFF000000u;
     }
     // (as floats: the codes over their top, 0 .. 1)
     void floats(float& r, float& g, float& b) const {
         Shape(r, g, b);
         const float per = ten_ ? 1.0f / 1023 : 1.0f / 255;
-        r = float(t_[int((r < 1 ? r : 1) * kSteps)]) * per;
-        g = float(t_[int((g < 1 ? g : 1) * kSteps)]) * per;
-        b = float(t_[int((b < 1 ? b : 1) * kSteps)]) * per;
+        r = float(t_[0][int((r < 1 ? r : 1) * kSteps)]) * per;
+        g = float(t_[1][int((g < 1 ? g : 1) * kSteps)]) * per;
+        b = float(t_[2][int((b < 1 ? b : 1) * kSteps)]) * per;
     }
 
 private:
@@ -149,7 +175,7 @@ private:
         }
     }
 
-    const uint16_t* t_;
+    const uint16_t* t_[3];   // (each channel's encoding: the screen's, or graded)
     bool ten_;
     float knee_, top_;
     const float* g_;
@@ -174,7 +200,9 @@ void setDisplay(Look& l, Display d, float greyStops, const Adjust& adjust) {
     l.shoulder.clear();
     l.saturation = 1;
     l.vibrance = 0;
+    l.graded.reset();
     if (d == Display::Srgb) return;
+    if (!adjust.grade.neutral()) l.graded = Graded(d, adjust.grade);
     // grey (a share of the clip) to the screen's: 18% (HLG: of its reference white, signal 75%)
     const double grey = std::pow(2.0, std::clamp(double(greyStops), -8.0, -1.0));
     // (the look's exposure: all of it brighter or darker, the contrast and the shoulder after)

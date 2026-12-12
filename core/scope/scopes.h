@@ -23,6 +23,8 @@
 // stops as a developed picture has them, not the corners' fall-off.
 #pragma once
 
+#include "color/grade.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -77,6 +79,7 @@ struct Settings {
     // ratio to it); 1, 0, 1: none
     float saturation = 1, vibrance = 0, contrast = 1;
     float exposure = 0;     // (its stops: brighter or darker first)
+    color::Grade grade;     // (the wheels': on its encoded values, last)
     // the histogram, waveform and parade of the picture as it's shown (its encoded values: kBins
     // and kLevels evenly over 0 .. 1; the clipped: at the raw's clip or the picture's top), not
     // the raw's stops; null: the raw's
