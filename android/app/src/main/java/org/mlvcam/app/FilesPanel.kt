@@ -94,13 +94,8 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         contentDescription = "list or grid"
         setOnClickListener { setGrid(!grid); prefs.edit().putBoolean("filesGrid", grid).apply() }
     }
-    private val close = TextView(context).apply {
-        text = "✕"
-        textSize = 18f
-        setTextColor(Look.TEXT)
-        gravity = Gravity.CENTER
-        minWidth = dpx(40f)
-        minHeight = dpx(36f)
+    private val close = CloseIcon(context).apply {
+        contentDescription = "close"
         setOnClickListener { onClose?.invoke() }
     }
     private val list = GridView(context).apply {
@@ -162,7 +157,7 @@ class FilesPanel(context: Context) : FrameLayout(context) {
         head.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         for (c in chips) head.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dpx(4f) })
         head.addView(mode, LinearLayout.LayoutParams(dpx(36f), dpx(30f)).apply { marginStart = dpx(6f) })
-        head.addView(close)
+        head.addView(close, LinearLayout.LayoutParams(dpx(30f), dpx(30f)).apply { marginStart = dpx(6f) })   // (a circle)
         card.addView(head)
         val body = FrameLayout(context)
         body.addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -522,5 +517,25 @@ class ModeIcon(context: Context) : View(context) {
                 c.drawRoundRect(RectF(l, t, l + s - g / 2, t + s - g / 2), 1.2f * d, 1.2f * d, paint)
             }
         }
+    }
+}
+
+// The browser's close button: an X in a circle of the chips' glass
+class CloseIcon(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Look.TEXT
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 1.8f * context.resources.displayMetrics.density
+    }
+
+    init { background = panelDrawable(this, 15f, Look.PANEL) }
+
+    override fun onDraw(c: Canvas) {
+        val s = 5f * resources.displayMetrics.density   // (half the mark)
+        val cx = width / 2f
+        val cy = height / 2f
+        c.drawLine(cx - s, cy - s, cx + s, cy + s, paint)
+        c.drawLine(cx - s, cy + s, cx + s, cy - s, paint)
     }
 }
