@@ -1226,7 +1226,8 @@ class MainActivity : Activity() {
     // is taken over (an MF drag's many steps, one call)
     private class FocusAsk(val mode: Int, val diopters: Float, val x: Float, val y: Float, val trigger: Boolean)
     private val focusAsk = AtomicReference<FocusAsk?>(null)
-    private class MagnifyAsk(val factor: Float, val x: Float, val y: Float, val sx: Float, val sy: Float, val raw: Boolean, val turn: Int)
+    private class MagnifyAsk(val factor: Float, val x: Float, val y: Float, val sx: Float, val sy: Float, val raw: Boolean, val turn: Int,
+                             val focusScale: Float)
     private val magnifyAsk = AtomicReference<MagnifyAsk?>(null)
     @Volatile private var magnifyTurn = 0   // (a camera closed: a magnifier asked before it not applied)
 
@@ -1247,11 +1248,11 @@ class MainActivity : Activity() {
     private fun setMagnify(factor: Float, x: Float, y: Float) {
         if (!cameraOpen) return
         val (sx, sy) = overlay.toSensor(x, y, modes.sensorOrientation, modes.front)
-        val ask = MagnifyAsk(factor, x, y, sx, sy, magnifier == 0, magnifyTurn)
+        val ask = MagnifyAsk(factor, x, y, sx, sy, magnifier == 0, magnifyTurn, overlay.boxScale())
         if (magnifyAsk.getAndSet(ask) == null) worker.execute {
             val a = magnifyAsk.getAndSet(null) ?: return@execute
             if (a.turn != magnifyTurn) return@execute
-            val f = Native.setMagnify(a.factor, a.sx, a.sy, a.raw)
+            val f = Native.setMagnify(a.factor, a.sx, a.sy, a.raw, a.focusScale)
             val e = if (f <= 0) Native.lastError() else ""
             ui.post { magnified(a, f, e) }
         }
@@ -1522,6 +1523,7 @@ class MainActivity : Activity() {
     private fun setFullScreen(on: Boolean) {
         overlay.fullScreen = on
         prefs.edit().putBoolean("fullScreen", on).apply()
+        if (magnify > 1) setMagnify(magnify, magnifyX, magnifyY)   // (the focus region's size: as the box's, boxScale)
         if (on && format?.cropped != true) hud.message("full screen: in a crop")
     }
 

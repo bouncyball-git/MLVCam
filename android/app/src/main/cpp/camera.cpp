@@ -398,7 +398,7 @@ void Camera::SetFocusEntries(bool trigger) {
         const double aw = regionArray_[0], ah = regionArray_[1];
         double vx, vy, vw, vh;
         Shown(&vx, &vy, &vw, &vh);
-        const double cx = vx + f.x * vw, cy = vy + f.y * vh, half = std::min(vw, vh) / 24 / magnify_;   // (as shown)
+        const double cx = vx + f.x * vw, cy = vy + f.y * vh, half = std::min(vw, vh) / 24 / magnify_ * (magnify_ > 1 ? focusScale_ : 1);   // (as shown)
         int32_t region[5] = {int32_t(std::max(0.0, cx - half)), int32_t(std::max(0.0, cy - half)), int32_t(std::min(aw - 1, cx + half)),
                              int32_t(std::min(ah - 1, cy + half)), 1000};
         ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AF_REGIONS, 5, region);
@@ -431,8 +431,9 @@ void Camera::SetCropEntries() {
     ACaptureRequest_setEntry_i32(request_, ACAMERA_SCALER_CROP_REGION, 4, crop);
 }
 
-float Camera::setMagnify(float factor, float x, float y, bool raw, std::string* error) {
+float Camera::setMagnify(float factor, float x, float y, bool raw, float focusScale, std::string* error) {
     magnifyRaw_ = raw;
+    focusScale_ = std::clamp(focusScale, 1.0f, 4.0f);
     magnify_ = std::clamp(factor, 1.0f, raw ? 8.0f : maxZoom_);
     magnifyX_ = std::clamp(x, 0.0f, 1.0f);
     magnifyY_ = std::clamp(y, 0.0f, 1.0f);

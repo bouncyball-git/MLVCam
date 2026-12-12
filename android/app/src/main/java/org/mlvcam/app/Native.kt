@@ -36,7 +36,8 @@ object Native {
     // the preview magnified (1: whole) about a point (fractions of the frame as the sensor sees it);
     // raw: from the raw frames (takeRawWindow), else Android's (the camera's crop region, its
     // processed picture); the recording stays whole; the factor applied (0: failed)
-    @JvmStatic external fun setMagnify(factor: Float, x: Float, y: Float, raw: Boolean): Float
+    // focusScale: the focus region's growth while magnified (its box kept the size it has without)
+    @JvmStatic external fun setMagnify(factor: Float, x: Float, y: Float, raw: Boolean, focusScale: Float): Float
     // the magnifier's latest raw window, if newer than `seen`: its values (16 bits: black off,
     // white-balanced, of the range / 4; R at its corner) into `buffer`, info {w, h, x, y, frame
     // width, frame height} (its place in the raw frame, and that frame's size), the colour matrix (row by row) into `matrix`; its number, or 0

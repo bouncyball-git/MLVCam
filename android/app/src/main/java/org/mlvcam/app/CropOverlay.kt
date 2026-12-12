@@ -208,6 +208,18 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private var focusY = -1f
     private val focusBox = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 2 * resources.displayMetrics.density }
 
+    // The focus box's growth while the whole picture's shown for the magnifier (cropHidden): its
+    // size kept as without (full screen: the recorded part's larger picture's), so it doesn't change
+    // on screen; the camera's region the same (setMagnify's focusScale). 1: no full screen.
+    fun boxScale(): Float {
+        if (!fullScreen || !shown || editing) return 1f
+        val a = RectF()
+        val b = RectF()
+        if (!placePicture(width, height, streamW, streamH, RectF(area), a) ||
+            !placePicture(width, height, streamW, streamH, RectF(0f, 0f, 1f, 1f), b)) return 1f
+        return (minOf(a.width(), a.height()) / minOf(b.width(), b.height())).coerceAtLeast(1f)
+    }
+
     // The point focused on (picture fractions; negative: none); its box's colour
     fun showFocus(x: Float, y: Float, color: Int = 0xFFFFFFFF.toInt()) {
         if (x == focusX && y == focusY && color == focusBox.color) return
@@ -542,7 +554,8 @@ class CropOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs)
         if (editing) return drawEdit(canvas)
         drawMeasure(canvas)
         if (focusX >= 0 && focusY >= 0) {
-            val half = minOf(pic.width(), pic.height()) / 24f   // (the camera's region: a twelfth of the short side)
+            // (the camera's region: a twelfth of the short side; magnified, the size it has without)
+            val half = minOf(pic.width(), pic.height()) / 24f * (if (cropHidden) boxScale() else 1f)
             val cx = pic.left + focusX * pic.width()
             val cy = pic.top + focusY * pic.height()
             corners(canvas, cx - half, cy - half, cx + half, cy + half, half * 0.45f, focusBox)
