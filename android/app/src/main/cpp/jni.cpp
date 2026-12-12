@@ -849,19 +849,22 @@ JNIEXPORT void JNICALL Java_org_mlvcam_app_Native_stillClose(JNIEnv*, jclass, ji
 
 namespace {
 
-// The wheels' grade from Java's 12 floats: lift, gamma's power, gain, offset, each R, G, B (null or
-// short: none)
+// The grade from Java's 16 floats: the wheels' lift, gamma's power, gain, offset, each R, G, B;
+// then the tones: blacks, whites, shadows, highlights, -1 .. 1 (null or short: none)
 mlvcam::color::Grade GradeOf(JNIEnv* env, jfloatArray a) {
     mlvcam::color::Grade g;
-    if (!a || env->GetArrayLength(a) < 12) return g;
-    float v[12];
-    env->GetFloatArrayRegion(a, 0, 12, v);
+    if (!a || env->GetArrayLength(a) < 16) return g;
+    float v[16];
+    env->GetFloatArrayRegion(a, 0, 16, v);
     for (int c = 0; c < 3; ++c) {
         g.lift[c] = std::clamp(v[c], -1.0f, 1.0f);
         g.power[c] = std::clamp(v[3 + c], 0.1f, 10.0f);
         g.gain[c] = std::clamp(v[6 + c], 0.0f, 8.0f);
         g.offset[c] = std::clamp(v[9 + c], -1.0f, 1.0f);
     }
+    // (a NaN to none)
+    auto tone = [](float t) { return std::isfinite(t) ? std::clamp(t, -1.0f, 1.0f) : 0.0f; };
+    g.blacks = tone(v[12]), g.whites = tone(v[13]), g.shadows = tone(v[14]), g.highlights = tone(v[15]);
     return g;
 }
 

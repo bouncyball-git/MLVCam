@@ -63,12 +63,14 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
 
     // --- the look over the data: global (every clip's and still's), kept; LookPanel's values: the
     // sliders' (exposure in tenths of a stop, contrast, vibrance, saturation -128 .. 128), then the
-    // wheels' (lift, gamma, gain, offset: x, y, level -100 .. 100); all 0 the data's own ---
+    // wheels' (lift, gamma, gain, offset: x, y, level -100 .. 100), then the tones' (blacks, whites,
+    // shadows, highlights -100 .. 100); all 0 the data's own ---
 
     // (the clips' look and the stills' apart)
     private val lookKeys by lazy {
         val keys = arrayOf("lookExposure", "lookContrast", "lookVibrance", "lookSaturation") +
-            LookPanel.WHEEL_NAMES.flatMap { w -> listOf("X", "Y", "Level").map { "look$w$it" } }
+            LookPanel.WHEEL_NAMES.flatMap { w -> listOf("X", "Y", "Level").map { "look$w$it" } } +
+            arrayOf("lookBlacks", "lookWhites", "lookShadows", "lookHighlights")
         if (isStill) Array(keys.size) { "still" + keys[it].replaceFirstChar { c -> c.uppercase() } } else keys
     }
     private val look by lazy { IntArray(LookPanel.LOOK_VALUES) { prefs.getInt(lookKeys[it], 0) } }
@@ -79,12 +81,12 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
 
     // (the native look: exposure in stops; contrast a power, each 100 twice or half (128: 2.4 or
     // 0.41); saturation and vibrance +1 each 100 up (128: +1.28), down to none (-1) at -128; then the
-    // wheels' grade, 12 (LookPanel.grade: gradeOf))
+    // wheels' and the tones' grade, 16 (LookPanel.grade: gradeOf))
     private fun lookArgs(): FloatArray {
         fun more(v: Int) = if (v >= 0) v / 100f else v / 128f
         return floatArrayOf(look[0] / 10f, Math.pow(2.0, look[1] / 100.0).toFloat(), 1 + more(look[3]), more(look[2])) + LookPanel.grade(look)
     }
-    private fun gradeOf(a: FloatArray) = a.copyOfRange(4, 16)
+    private fun gradeOf(a: FloatArray) = a.copyOfRange(4, 20)
 
     private fun applyLook(id: Int) {
         val a = lookArgs()
@@ -140,8 +142,9 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         poke()
     }
 
-    // The look card's width: the sliders' 320 dp, the wheels' 440; within the screen's margins
-    private fun lookWidth(wheels: Boolean) = minOf(dpi(if (wheels) 440f else 320f), root.width - 2 * (sideInset + dpi(10f)))
+    // The look card's width: the sliders' 600 dp (two columns), the wheels' 440; within the screen's
+    // margins (the sliders then in one column, if narrow)
+    private fun lookWidth(wheels: Boolean) = minOf(dpi(if (wheels) 440f else 600f), root.width - 2 * (sideInset + dpi(10f)))
 
     // The look's card where it was dragged to (NaN: not yet: the bottom right, over the controls),
     // within the margins
