@@ -140,8 +140,8 @@ class PlayerActivity : Activity(), TextureView.SurfaceTextureListener {
         poke()
     }
 
-    // The look card's width: the sliders' 320 dp, the wheels' 440; within the screen's margins
-    private fun lookWidth(wheels: Boolean) = minOf(dpi(if (wheels) 440f else 320f), root.width - 2 * (sideInset + dpi(10f)))
+    // The look card's width: the sliders' 320 dp, the wheels' 380; within the screen's margins
+    private fun lookWidth(wheels: Boolean) = minOf(dpi(if (wheels) 380f else 320f), root.width - 2 * (sideInset + dpi(10f)))
 
     // The look's card where it was dragged to (NaN: not yet: the bottom right, over the controls),
     // within the margins

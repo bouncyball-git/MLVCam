@@ -604,8 +604,8 @@ class LookPanel(context: Context, values: IntArray, wheelsFirst: Boolean) : Line
             t.setTextColor(if (on) Look.ON_TEXT else Look.TEXT)
             t.background = panelDrawable(t, 14f, if (on) Look.ON else Look.PANEL)
         }
-        sliders.visibility = if (w) GONE else VISIBLE
-        wheelBox.visibility = if (w) VISIBLE else GONE
+        sliders.visibility = if (w) INVISIBLE else VISIBLE
+        wheelBox.visibility = if (w) VISIBLE else INVISIBLE
         onTab?.invoke(w)
     }
 
@@ -657,9 +657,13 @@ class LookPanel(context: Context, values: IntArray, wheelsFirst: Boolean) : Line
             bar.resetOnDoubleTap { zero() }
             sliders.addView(line)
         }
-        addView(sliders)
+        // (the two tabs one over the other, the hidden one kept in place: the card as tall on
+        // either, the taller's height, each in its middle)
+        val body = FrameLayout(context)
+        body.addView(sliders, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
         for (v in wheelViews) wheelBox.addView(v, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(wheelBox)
+        body.addView(wheelBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
+        addView(body)
         showTab(wheelsFirst)
         // (dragged by what's left: the title, the names, the card's edge; the point under the
         // finger stays under it)
@@ -787,9 +791,8 @@ class ColorWheel(context: Context, name: String) : LinearLayout(context) {
         })
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val w = MeasureSpec.getSize(widthMeasureSpec)
-            val side = minOf(w, dpi(96f))
-            setMeasuredDimension(w, side)
+            // (as tall whatever its width: the card's height the same on either tab)
+            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dpi(76f))
         }
 
         private fun radius() = minOf(width, height) / 2f - dp(4f)
